@@ -125,6 +125,14 @@ Deno.serve(async (req) => {
   if (userErr || !userData.user) {
     return json({ error: 'unauthorized' }, 401);
   }
+  // An account whose app metadata takes staff management away whatever its role (migration
+  // 20261123100000: the demo store's shared admin login, 2026-11-23). This function writes with the
+  // service role, which the staff_members trigger does not judge, so it asks here. getUser() reads
+  // the account as it is now, not the caller's token.
+  const denied = (userData.user.app_metadata as Record<string, unknown> | undefined)?.denied_capabilities;
+  if (Array.isArray(denied) && denied.includes('staff.manage')) {
+    return json({ error: 'forbidden', reason: 'capability_denied' }, 403);
+  }
 
   const body = (await req.json().catch(() => null)) as Body | null;
   if (!body?.email || !body?.role || !body?.restaurant_id) {

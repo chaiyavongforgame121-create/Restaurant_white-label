@@ -8,7 +8,7 @@ branch), active, email confirmed, **no password** (one `demo_staff_created` audi
 
 | Login | Role | Lands on | Sees |
 |---|---|---|---|
-| admin@favornoms.com | Admin | Back office dashboard | Everything the owner sees except Plan & billing and HQ: menu, orders, refunds, staff (can invite everyone but admins), branch settings, payments, reports |
+| admin@favornoms.com | Admin | Back office dashboard | Everything the owner sees except Plan & billing, HQ and, since 2026-11-23, the Staff page: menu, orders, refunds, branch settings, riders, payments, reports, time log |
 | manager@favornoms.com | Manager | Back office dashboard | Menu, orders and refunds, promos, inventory, reports, delivery, time log; no staff management or branch settings |
 | cashier@favornoms.com | Cashier | Counter (till) | Till, orders, customers, payments to verify, promos to apply, receipts; the back office dashboard |
 | server@favornoms.com | Server | Counter | Taking orders and seeing their own; kitchen status |
@@ -20,9 +20,26 @@ Not created, on purpose:
 - **Driver**: a driver online receives real delivery offers from real restaurants nearby
   (Thai Burrito is in Texas too).
 
+## The demo admin may not manage staff (2026-11-23)
+
+The owner asked that admin@favornoms.com, a login shared with prospects, not open the Staff page.
+Its role stays Admin; its auth app metadata carries `{"denied_capabilities": ["staff.manage"]}`
+(migration 20261123100000_per_account_denied_capabilities), so the Staff link and page are gone and
+the database and invite-staff refuse it any staff change (invite, remove, role, branch, cancel,
+delete). Every other admin capability stays, riders included (the owner's choice). The same list can
+take any other capability from any account; only the service role can write it:
+
+```sql
+update auth.users
+   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"denied_capabilities":["staff.manage"]}'
+ where email = 'admin@favornoms.com';
+```
+
 ## Setting the passwords (the owner does this)
 
-Sign in to the Supabase dashboard, open **SQL Editor** for the project, and run, with your own
+Sign in to the Supabase dashboard, open **SQL Editor** of the live project, **chaiyavongforgame122's
+Project** (https://supabase.com/dashboard/project/ayyfczidnzxetndiijmv/sql/new, not the "121" one),
+and run, with your own
 password in place of `YOUR-PASSWORD` (one password for all five, or run it once per address):
 
 ```sql
