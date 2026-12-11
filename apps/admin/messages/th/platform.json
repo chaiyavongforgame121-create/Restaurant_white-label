@@ -83,6 +83,7 @@
     "branches": "สาขา",
     "franchise": "แฟรนไชส์",
     "slugLine": "<mono>{slug}</mono> · {plan} · {price}/เดือน",
+    "monthlyDiscount": "{hasCode, select, yes {{code}} other {ส่วนลดรายเดือน}} −{amount}/เดือน (ราคาเต็ม {list}){hasEnd, select, yes { · ถึง {date}} other {}}",
     "rowLabel": "{name} — {lamps} · {branchCount}, {qualifier} · เปิดรายละเอียด",
     "reactivated": "เปิดใช้อีกครั้งแล้ว"
   },
@@ -216,6 +217,7 @@
       "title": "แพ็กเกจ",
       "plan": "แผน",
       "monthly": "รายเดือน",
+      "monthlyDiscount": "{hasCode, select, yes {หักส่วนลดรหัส {code} แล้ว} other {หักส่วนลดรายเดือนแล้ว}}: ลดเดือนละ {amount} จากราคาเต็ม {list} {hasEnd, select, yes {ถึงวันที่ {date}} other {ทุกเดือน}}",
       "paidThrough": "ชำระถึง",
       "lapsed": "หมดอายุ",
       "seats": "สิทธิ์สาขา",
@@ -248,7 +250,8 @@
       "bodyExtendLive": "เพิ่ม 1 เดือนให้ {plan} ที่ร้านใช้อยู่{hasPrice, select, yes { ในราคา {price}/เดือน} other {}} สำหรับ {seats, plural, other {# สาขา}} วันที่ชำระถึงจะเปลี่ยนจาก {from} เป็น {to} ร้านยังออนไลน์อยู่ ลูกค้าจึงไม่เห็นความเปลี่ยนแปลง",
       "bodyRebill": "เรียกเก็บเงิน {plan} ที่ร้านใช้อยู่อีกครั้ง{hasPrice, select, yes { ในราคา {price}/เดือน} other {}} สำหรับ {seats, plural, other {# สาขา}} ชำระถึง {to} หน้าร้านออนไลน์จะกลับมาเมื่อลูกค้าเข้าชมครั้งถัดไป",
       "bodyConvert": "ย้าย {name} จาก {current} ไปเป็น {plan}{hasPrice, select, yes { ในราคา {price}/เดือน} other {}} สำหรับ {seats, plural, other {# สาขา}} ชำระถึง {to} หน้าร้านออนไลน์จะกลับมาเมื่อลูกค้าเข้าชมครั้งถัดไป",
-      "warningSuspended": "{suspended} จาก {total} สาขายังถูกแพลตฟอร์มระงับอยู่ด้วย และจะยังขึ้น 404 หลังจากนี้ โปรดคืนสถานะสาขาเหล่านั้นแยกต่างหาก"
+      "warningSuspended": "{suspended} จาก {total} สาขายังถูกแพลตฟอร์มระงับอยู่ด้วย และจะยังขึ้น 404 หลังจากนี้ โปรดคืนสถานะสาขาเหล่านั้นแยกต่างหาก",
+      "monthlyDiscount": "{hasPrice, select, yes {ราคาด้านบนเป็นราคาเต็ม } other {}}{hasCode, select, yes {ส่วนลดจากรหัส {code} } other {ส่วนลดรายเดือน}}ยังหักจากค่ารายเดือนต่อไป{hasEnd, select, yes {จนถึงวันที่ {date}} other {ทุกเดือน}} สำหรับแพ็กเกจปัจจุบันคือลดเดือนละ {amount} ร้านจึงจ่ายจริงเดือนละ {net} ไม่ใช่ {list}"
     }
   },
   "stripe": {

@@ -1,4 +1,4 @@
-// Turns a branch's delivery hours into the concrete list of times a diner may book a delivery for.
+// Turns a branch's hours into the concrete list of times a diner may book a delivery or a pickup for.
 //
 // The checkout scheduler was <input type="datetime-local" min={now+15m} max={now+14d}> — a
 // free-form clock that knew nothing about the restaurant. A diner could choose 3am on a day
@@ -9,18 +9,22 @@
 // diner in California ordering from a Texas branch must be offered the windows the kitchen
 // keeps, not the ones their phone thinks are happening. Slot labels are branch-local wall
 // time; the value handed to place-order is a UTC instant, which is what the server judges
-// with is_branch_open_for(branch, 'delivery', scheduled_for).
+// with is_branch_open_for(branch, <the order's channel>, scheduled_for).
 //
-// Only deliveries are booked, so the starting hours are delivery's own (deliveryRangesForDay):
-// the delivery windows while "Limit delivery to set hours" is on — on their own, before opening
-// or after closing too (the owner's report of 2026-11-16: open 09:00-17:30, delivering 08:00-09:00
-// and 18:00-19:00) — else opening hours. A shop can also take pre-orders in a narrower band — the
-// owner's case is bookings from 17:00 Monday to Saturday but 10:00-14:00 on Sunday — which those
-// hours cannot express. Those windows live in branch_schedule_hours and arrive here as
-// `scheduleWindows`; they NARROW delivery's hours and never extend them, because the server
-// judges a booked delivery by both at submit.
+// The starting hours are the channel's own. A delivery's are deliveryRangesForDay: the delivery
+// windows while "Limit delivery to set hours" is on — on their own, before opening or after
+// closing too (the owner's report of 2026-11-16: open 09:00-17:30, delivering 08:00-09:00 and
+// 18:00-19:00) — else opening hours. A pickup's are always opening hours: the caller passes
+// deliveryWindows: null for one (order-timing.ts slotWindowsFor; pickup is bookable since
+// 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md). A shop can also take pre-orders in a narrower
+// band — the owner's case is bookings from 17:00 Monday to Saturday but 10:00-14:00 on Sunday —
+// which those hours cannot express. Those windows live in branch_schedule_hours and arrive here as
+// `scheduleWindows`; they NARROW a delivery's hours and never extend them, because the server
+// judges a booked delivery by both at submit. They are delivery's alone ("Limit the times customers
+// can book a delivery", 2026-12-12): the caller passes scheduleWindows: null for a pickup
+// (order-timing.ts bookingWindowsFor), which is booked across opening hours.
 
-import { intlLocaleFor, isUiLocale, wallTimeToUtc, type UiLocale } from '@favornoms/shared';
+import { intlLocaleFor, isUiLocale, isValidTimeZone, wallTimeToUtc, type UiLocale } from '@favornoms/shared';
 import { effectiveBookableRanges, type WeekdayWindow } from '@favornoms/shared';
 
 /** The branch_hours row shape, under the name the storefront has always used for it. The
@@ -214,4 +218,25 @@ export function buildScheduleDays(input: BuildScheduleInput): ScheduleDay[] {
   }
 
   return days;
+}
+
+/**
+ * A booked order's time for the diner to read back on the tracking page — "Sun, Dec 13, 5:30 PM",
+ * "อา. 13 ธ.ค. 17:30 น." — in the BRANCH's zone, written the way the checkout's Day and Time pickers
+ * wrote it, so the time the diner chose and the time they are shown are the same words. A
+ * missing or unknown zone (an order row read before the branch's, an old server) falls back to
+ * the browser's own rather than throwing: a time shown in the wrong zone is still nearer the
+ * truth than no page. '' for an instant that cannot be read.
+ */
+export function bookedTimeLabel(isoInstant: string, timezone: string | null | undefined, locale: string): string {
+  const date = new Date(isoInstant);
+  if (Number.isNaN(date.getTime())) return '';
+  const ui: UiLocale = isUiLocale(locale) ? locale : 'en';
+  const timeZone = timezone && isValidTimeZone(timezone) ? timezone : undefined;
+  const intlLocale = intlLocaleFor(ui);
+  const day = new Intl.DateTimeFormat(intlLocale, { timeZone, weekday: 'short', month: 'short', day: 'numeric' });
+  const time = new Intl.DateTimeFormat(intlLocale, { timeZone, ...TIME_OPTIONS[ui] });
+  // Thai runs the day and the clock together with a space, as its dates do; the others with a comma.
+  const separator = ui === 'th' ? ' ' : ', ';
+  return `${plainSpaces(day.format(date))}${separator}${plainSpaces(time.format(date))}${TIME_SUFFIX[ui]}`;
 }

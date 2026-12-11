@@ -1,4 +1,5 @@
 import type {
+  DashboardBookingChannel,
   DashboardKitchenOrder,
   DashboardScheduledDelivery,
   DashboardScheduledOrder,
@@ -38,14 +39,14 @@ export const ACCEPT_LATE_MS = 10 * 60_000;
 /** A booking this close that nobody has accepted is the merchant's problem now. */
 export const SCHEDULED_SOON_MS = 3 * 60 * 60_000;
 /**
- * A Schedule Delivery booking this close is drawn a step louder even once it is accepted: it
- * is the next thing out of the door. An hour is the lead time plus a delivery run with room to
- * spare, and short enough that a normal evening does not light up the whole list.
+ * A booking this close is drawn a step louder even once it is accepted: it is the next thing out
+ * of the door. An hour is the lead time plus a delivery run with room to spare, and short enough
+ * that a normal evening does not light up the whole list.
  */
 export const BOOKING_DUE_SOON_MS = 60 * 60_000;
 /**
- * How long past its booked time an unfinished delivery booking stays on the list. Past that it
- * is either delivered and nobody pressed the button, or forgotten test data — the kitchen and
+ * How long past its booked time an unfinished booking stays on the list. Past that it is either
+ * delivered or collected and nobody pressed the button, or forgotten test data — the kitchen and
  * delivery boards already have their own "stalled" rules for both.
  */
 export const BOOKING_LATE_WINDOW_MS = 2 * 60 * 60_000;
@@ -185,6 +186,22 @@ export function lastReadyAt(o: Pick<DashboardKitchenOrder, 'status_history'>): n
 }
 
 /**
+ * Where a ready ticket's "not collected" clock starts — kitchen-model's readyClockStartMs, the
+ * board's own rule: when it last became ready (`fallback` when no stamp says), or, for a booked
+ * order, its booked time if that is later. A pickup booked for 13:00 and finished at 12:40 keeps
+ * nobody waiting until 13:00, because the customer is not due before then; counted from 12:40 it
+ * was chased as "Ready on the pass, not collected" from 12:45 on.
+ */
+export function readyClockStartMs(
+  o: Pick<DashboardKitchenOrder, 'status_history' | 'scheduled_for'>,
+  fallback: number,
+): number {
+  const readyAt = lastReadyAt(o) ?? fallback;
+  const due = o.scheduled_for ? parseStamp(o.scheduled_for) : null;
+  return due != null && due > readyAt ? due : readyAt;
+}
+
+/**
  * When a ticket became the kitchen's work — kitchen-view's workStartedMs, verbatim. For a
  * scheduled order that is the moment release_scheduled_orders let it out, not the moment
  * the diner typed it in, or a lunch booked at breakfast lands on the board four hours late.
@@ -253,7 +270,9 @@ export function readKitchen(
     else reading.ready += 1;
 
     const started = workStartedMs(o, leadMs);
-    const from = lane === 'ready' ? (lastReadyAt(o) ?? started) : started;
+    // A booked ticket that is ready before its time has a clock that has not started yet: the
+    // negative elapsed below skips it, so it is counted in its lane and chased by nothing.
+    const from = lane === 'ready' ? readyClockStartMs(o, started) : started;
     const elapsed = nowMs - from;
     if (!Number.isFinite(elapsed) || elapsed < 0) continue;
     if (elapsed > ABANDONED_AFTER_MS) {
@@ -438,10 +457,11 @@ export function readDeliveries(
 }
 
 /**
- * Bookings close enough to matter that nobody has taken responsibility for. `pending` is a
+ * Pre-orders close enough to matter that nobody has taken responsibility for. `pending` is a
  * diner still waiting to hear yes; a `held` order whose lead time has already passed should
  * be on the board by now — release_scheduled_orders runs every minute, so if it is still
- * held something is wrong with it, not with the clock.
+ * held something is wrong with it, not with the clock. Storefront bookings (delivery and pickup)
+ * are not read here: readScheduledDeliveries has every one of them, near or far.
  */
 export function readScheduled(
   rows: readonly DashboardScheduledOrder[],
@@ -473,14 +493,15 @@ export function readScheduled(
 }
 
 // ---------------------------------------------------------------------------------------
-// Schedule Delivery bookings
+// Bookings: deliveries and pickups customers booked for a day and time
 // ---------------------------------------------------------------------------------------
 
 /**
- * Where a delivery booking has got to, as the merchant would say it. One state per row, picked
- * in the order the checks are listed: payment blocks everything after it (the
+ * Where a booking has got to, as the merchant would say it. One state per row, picked in the
+ * order the checks are listed: payment blocks everything after it (the
  * orders_block_unpaid_transfer trigger keeps an unpaid transfer at `pending`), and a booking
- * still held past its release time is a fault whatever its status says.
+ * still held past its release time is a fault whatever its status says. `onTheWay` is a delivery
+ * with its rider; a pickup never reaches it (bookingState), its last state here is `ready`.
  */
 export type BookingState =
   | 'unpaid'
@@ -490,6 +511,17 @@ export type BookingState =
   | 'inKitchen'
   | 'ready'
   | 'onTheWay';
+
+/**
+ * The catalogue key a row's state is worded with (dashboard.json bookings.state.*): the state
+ * itself, except that a ready pickup is "Ready for collection" — it waits for the customer, not
+ * for a rider. Kept apart from BookingState so the pill colours, keyed by state, need no new entry.
+ */
+export type BookingStateLabel = BookingState | 'readyForCollection';
+
+export function bookingStateLabel(row: Pick<BookingRow, 'state' | 'channel'>): BookingStateLabel {
+  return row.channel === 'pickup' && row.state === 'ready' ? 'readyForCollection' : row.state;
+}
 
 /**
  * How loudly a row is drawn. `strong` needs a human now; `normal` is the next thing out of the
@@ -502,13 +534,20 @@ export interface BookingRow {
   orderNumber: string;
   /** As the diner typed it. */
   customerName: string | null;
+  /** A booked delivery (the time the rider collects it here) or pickup (the time the customer does). */
+  channel: DashboardBookingChannel;
   dueMs: number;
   /** Negative once the booked time has passed. */
   untilDueMs: number;
   /** When release_scheduled_orders lets it into the kitchen: the booked time less the lead. */
   releaseMs: number;
   state: BookingState;
-  /** Past its booked time and not on the road yet. */
+  /**
+   * Past its booked time and the restaurant's part not done: a delivery not on the road yet, a
+   * pickup not ready yet. A ready pickup past its time is the customer's lateness, not the
+   * restaurant's; once it has sat five minutes past that time, Customers waiting lists it
+   * (readKitchen's readyNotCollected, counted from the booked time).
+   */
   late: boolean;
   dueSoon: boolean;
   needsAction: boolean;
@@ -574,7 +613,7 @@ export function bookingPaymentMethods(
 }
 
 export function bookingState(
-  o: Pick<DashboardScheduledDelivery, 'status' | 'held' | 'awaiting_payment'>,
+  o: Pick<DashboardScheduledDelivery, 'status' | 'held' | 'awaiting_payment' | 'channel'>,
   releaseMs: number,
   nowMs: number,
 ): BookingState {
@@ -591,7 +630,9 @@ export function bookingState(
     case 'ready':
       return 'ready';
     case 'out_for_delivery':
-      return 'onTheWay';
+      // No rider carries a pickup. Should a pickup ever carry this status it is still waiting at
+      // the pass, and "On the way" would send the merchant looking for a rider who does not exist.
+      return o.channel === 'pickup' ? 'ready' : 'onTheWay';
     default:
       // The read asks for unfinished statuses only; anything new is shown as accepted
       // rather than dropped, which would hide a booking.
@@ -600,13 +641,21 @@ export function bookingState(
 }
 
 /**
- * Every Schedule Delivery booking still to go out, with what each one needs. A booking nobody
- * has accepted needs a human however far off it is — the diner is waiting to hear yes, and
- * accepting it is the whole job — so unlike readScheduled there is no "due soon" gate on that.
- * An unpaid one only becomes the merchant's problem close to its time (until then it is the
- * diner's move, and the slip queue already asks for the decision once a slip is in). An unpaid
- * card booking never does: only the diner can pay it, online, and the expiry job cancels it if
- * they do not, so there is nothing for the restaurant to chase.
+ * Whether the restaurant's part of a booking is done: a delivery handed to its rider, a pickup
+ * ready for its customer. Past its booked time, a booking short of this is late.
+ */
+function handedOver(channel: DashboardBookingChannel, state: BookingState): boolean {
+  return channel === 'pickup' ? state === 'ready' : state === 'onTheWay';
+}
+
+/**
+ * Every booking still to go out — booked deliveries and, since 2026-12-12, booked pickups — with
+ * what each one needs. A booking nobody has accepted needs a human however far off it is — the
+ * diner is waiting to hear yes, and accepting it is the whole job — so unlike readScheduled there
+ * is no "due soon" gate on that. An unpaid one only becomes the merchant's problem close to its
+ * time (until then it is the diner's move, and the slip queue already asks for the decision once a
+ * slip is in). An unpaid card booking never does: only the diner can pay it, online, and the
+ * expiry job cancels it if they do not, so there is nothing for the restaurant to chase.
  */
 export function readScheduledDeliveries(
   rows: readonly DashboardScheduledDelivery[],
@@ -624,9 +673,11 @@ export function readScheduledDeliveries(
     if (!Number.isFinite(dueMs)) continue;
     const untilDueMs = dueMs - nowMs;
     const releaseMs = dueMs - leadMs;
-    const state = bookingState(o, releaseMs, nowMs);
+    // No channel is a delivery: until the read took pickups too (2026-12-12) it took nothing else.
+    const channel: DashboardBookingChannel = o.channel === 'pickup' ? 'pickup' : 'delivery';
+    const state = bookingState({ ...o, channel }, releaseMs, nowMs);
     const unpaidBy = state === 'unpaid' ? (paymentMethods.get(o.id) ?? null) : null;
-    const late = untilDueMs < 0 && state !== 'onTheWay';
+    const late = untilDueMs < 0 && !handedOver(channel, state);
     const dueSoon = untilDueMs <= BOOKING_DUE_SOON_MS;
     const needsAction =
       state === 'notAccepted' ||
@@ -637,6 +688,7 @@ export function readScheduledDeliveries(
       key: o.id,
       orderNumber: o.order_number,
       customerName: o.customer_name?.trim() || null,
+      channel,
       dueMs,
       untilDueMs,
       releaseMs,

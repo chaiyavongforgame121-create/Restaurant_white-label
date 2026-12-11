@@ -45,6 +45,14 @@ interface Props {
    */
   pickupOpenNow?: boolean;
   /**
+   * A pickup can be booked for a later slot (resolveScheduleDelivery's canSchedulePickup: "Accept
+   * scheduled orders" on, not paused, a slot left inside opening hours). Only changes the Pickup
+   * tile's words — it says a pickup can be booked, rather than "wait for opening hours" over a
+   * shop that will take a pickup for this evening right now. Defaults false, so a missing prop
+   * never promises a booking checkout cannot offer.
+   */
+  canSchedulePickup?: boolean;
+  /**
    * A table token in the URL resolved to a table at THIS branch, so a scan is being
    * seated right now.
    *
@@ -79,6 +87,7 @@ export function OrderTypeGate({
   canScheduleDelivery = false,
   deliveryOffered = true,
   pickupOpenNow = true,
+  canSchedulePickup = false,
   seatingFromScan = false,
 }: Props) {
   const t = useTranslations();
@@ -170,8 +179,9 @@ export function OrderTypeGate({
 
   // Pickup first, then Delivery — the order checkout offers them in — unless pickup is closed right
   // now: then the way to order that is open comes first (and takes the focus), and Pickup says it
-  // waits for opening hours rather than "while it's open" over a closed shop. The delivery hint
-  // promises only what checkout will offer: ASAP, a booked time, or both.
+  // waits for opening hours rather than "while it's open" over a closed shop — or, where a pickup
+  // can be booked, that it can be booked for later. Each hint promises only what checkout will
+  // offer: ASAP, a booked time, or both.
   const deliveryHint =
     canDeliverNow && canScheduleDelivery
       ? t('orderType.deliveryHint')
@@ -182,7 +192,13 @@ export function OrderTypeGate({
   const pickupOption: Option = {
     value: 'pickup',
     label: t('channel.pickup'),
-    hint: pickupOpenNow ? t('orderType.pickupHint') : t('orderType.pickupHintClosed'),
+    hint: pickupOpenNow
+      ? canSchedulePickup
+        ? t('orderType.pickupHintCanBook')
+        : t('orderType.pickupHint')
+      : canSchedulePickup
+        ? t('orderType.pickupHintClosedCanBook')
+        : t('orderType.pickupHintClosed'),
     icon: <ShoppingBag className="h-6 w-6" />,
   };
   const deliveryOption: Option | null = canDeliver

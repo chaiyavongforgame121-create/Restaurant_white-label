@@ -10,6 +10,7 @@ import {
   decisionErrorKey,
   formatMoney,
   isWithdrawnFeature,
+  requestMonthly,
   requestOneTime,
   requestSeats,
   sellableCatalog,
@@ -187,6 +188,31 @@ describe('requestOneTime', () => {
   });
 });
 
+describe('requestMonthly', () => {
+  // docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md: monthly_total is stored NET, like
+  // one_time_total, so the list price is the discount added back.
+  it('adds the monthly discount back to reach the list price', () => {
+    expect(requestMonthly({ monthly_total: 0, monthly_discount: 49, monthly_discount_months: 3 })).toEqual({
+      list: 49,
+      discount: 49,
+      net: 0,
+      months: 3,
+    });
+    expect(requestMonthly({ monthly_total: 88.2, monthly_discount: 9.8, monthly_discount_months: null })).toEqual({
+      list: 98,
+      discount: 9.8,
+      net: 88.2,
+      months: null,
+    });
+  });
+
+  it('reads a request from before monthly discounts as its list price, nothing off', () => {
+    expect(requestMonthly({ monthly_total: 98 })).toEqual({ list: 98, discount: 0, net: 98, months: null });
+    // A month count with nothing off describes nothing.
+    expect(requestMonthly({ monthly_total: 49, monthly_discount: 0, monthly_discount_months: 6 }).months).toBeNull();
+  });
+});
+
 describe('billingErrorOf', () => {
   it('decodes a seat count the branches no longer fit into', () => {
     expect(billingErrorOf('plan_limit_exceeded:branches:3/2')).toEqual({
@@ -263,7 +289,22 @@ describe('the one-plan console messages', () => {
     ['platformBilling', 'subscriptions.subtitle', {}],
     ['platformBilling', 'requests.asking', { seats: 2 }],
     ['platformBilling', 'requests.confirm.blindBody', {}],
-    ['platformBilling', 'discounts.oneTimeOnly', { strong }],
+    ['platformBilling', 'discounts.howCodesWork', { strong, zero: '$0' }],
+    ['platformBilling', 'discounts.appliesMonthlyEvery', {}],
+    ['platformBilling', 'discounts.appliesMonthlyFor', { count: 3 }],
+    ['platformBilling', 'discounts.monthlyGivenNote', { amount: '$98', count: 2 }],
+    ['platformBilling', 'discounts.useMonthlyEvery', { amount: '$49' }],
+    ['platformBilling', 'discounts.useMonthlyFor', { amount: '$49', count: 1 }],
+    ['platformBilling', 'discounts.form.monthlyChip', { amount: '$49' }],
+    ['platformBilling', 'discounts.form.monthlyChipPlain', {}],
+    ['platformBilling', 'discounts.form.monthlyHint', {}],
+    ['platformBilling', 'discounts.form.monthlyMonths', {}],
+    ['platformBilling', 'discounts.form.monthlyMonthsHint', {}],
+    ['platformBilling', 'discounts.errors.monthlyMonths', {}],
+    ['platformBilling', 'requests.status.autoApproved', { zero: '$0' }],
+    ['platformBilling', 'requests.autoApprovedNote', { zero: '$0' }],
+    ['platformBilling', 'requests.monthlyOffEvery', { amount: '$49', list: '$98' }],
+    ['platformBilling', 'requests.monthlyOffFor', { amount: '$49', list: '$98', count: 3 }],
     ['platformBilling', 'plans.featureWithdrawn', { feature: 'AI Suite' }],
     ['platformBilling', 'plans.featureWithdrawnHint', {}],
     ['platformBilling', 'plans.withdrawnFeatureOn', {}],

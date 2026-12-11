@@ -21,7 +21,7 @@ import { PlatformNav } from './platform-nav';
 import { usePendingRequestCount } from './pending-requests';
 import { ConfirmDialog, reactivateCopy, suspendCopy, type ConfirmCopy } from './confirm-dialog';
 import { TenantDrawer } from './tenant-drawer';
-import { TenantIndexHeader, TenantIndexRow } from './tenant-row';
+import { TenantIndexHeader, TenantIndexRow, runningDiscountValues } from './tenant-row';
 import { platformErrorKey, usePlatformText } from './platform-text';
 import {
   EXPIRY_WARN_DAYS,
@@ -282,19 +282,39 @@ export function PlatformDashboard({
     // deadline must not add a month to a date that has already gone by.
     const clickMs = Date.now();
     const explicitEnd = action.kind === 'extend' ? extensionPeriodEnd(row, clickMs) : null;
+    const copy = reactivateCopy(
+      row,
+      entry.branches,
+      action.kind,
+      action.kind === 'extend' ? row.ent.planCode : PLAN_BASE,
+      monthly,
+      selection.branchSeats,
+      explicitEnd ? new Date(explicitEnd) : addOneMonthUtc(clickMs),
+      explicitEnd ? row.ent.entitledThrough : null,
+      p,
+    );
+    // The price in the dialog is the catalog's list price, and the write keeps writing list prices
+    // (billing_set_package). A running monthly discount is not part of that write and is not ended
+    // by it: billing_compute still takes it off, so the restaurant is billed the net figure. Said
+    // here, or an operator extending a free-code store reads "$49/mo" and expects to invoice it.
+    const discount = runningDiscountValues(row, p);
     setConfirmError(null);
     setConfirm({
-      copy: reactivateCopy(
-        row,
-        entry.branches,
-        action.kind,
-        action.kind === 'extend' ? row.ent.planCode : PLAN_BASE,
-        monthly,
-        selection.branchSeats,
-        explicitEnd ? new Date(explicitEnd) : addOneMonthUtc(clickMs),
-        explicitEnd ? row.ent.entitledThrough : null,
-        p,
-      ),
+      copy: discount
+        ? {
+            ...copy,
+            body: (
+              <>
+                <p>{copy.body}</p>
+                {/* "The price above" only when the body names one: a failed catalog read leaves
+                    it out. break-words: a code is one word of up to 40 characters. */}
+                <p className="mt-2 break-words">
+                  {t('confirm.reactivate.monthlyDiscount', { ...discount, hasPrice: monthly === null ? 'no' : 'yes' })}
+                </p>
+              </>
+            ),
+          }
+        : copy,
       run: async () => {
         if (await applyPackage(row, selection, explicitEnd)) closeConfirm();
       },

@@ -43,7 +43,7 @@
     },
     "payment": {
       "label": "Switch on at least one payment method",
-      "why": "With every method off, customers cannot order pickup or schedule a delivery.",
+      "why": "With every method off, customers cannot order pickup or delivery, for now or for later.",
       "link": "Payment methods"
     },
     "noPin": {
@@ -103,7 +103,7 @@
     "allClear": "Everything checked, nothing outstanding",
     "checksFailed": "{count, plural, one {# check could not run} other {# checks could not run}}",
     "waiting": "{count, plural, one {# thing waiting on you} other {# things waiting on you}}",
-    "upcomingOnly": "{count, plural, one {Nothing urgent · # booked delivery coming up} other {Nothing urgent · # booked deliveries coming up}}",
+    "upcomingOnly": "{count, plural, one {Nothing urgent · # booking coming up} other {Nothing urgent · # bookings coming up}}",
     "needYou": "{count, plural, one {# needs you} other {# need you}}",
     "emptyTitle": "Nothing needs you right now",
     "checkedList": "Checked {list}.",
@@ -112,7 +112,7 @@
     "checkFailed": "Couldn’t run this check. It will try again on the next refresh.",
     "seeAll": {
       "orders": "See all {count} in Orders →",
-      "bookings": "See every booked delivery in Orders →",
+      "bookings": "See every booking in Orders →",
       "deliveries": "See all {count} in Live deliveries →",
       "kitchen": "See all {count} on the kitchen display →",
       "inventory": "See all {count} in Inventory →",
@@ -139,8 +139,8 @@
     "deliveryUnaccepted": "Deliveries nobody has taken",
     "customersWaiting": "Customers waiting",
     "kitchenLate": "Kitchen running late",
-    "scheduledDeliveries": "Schedule Delivery bookings",
-    "scheduled": "Pre-orders due soon",
+    "scheduledDeliveries": "Bookings",
+    "scheduled": "Dine-in pre-orders due soon",
     "stock": "Menu items out or running low",
     "riders": "Riders waiting on you",
     "withdrawals": "Withdrawals to pay",
@@ -190,6 +190,7 @@
       "accepted": "Accepted",
       "inKitchen": "In the kitchen",
       "ready": "Ready",
+      "readyForCollection": "Ready for collection",
       "onTheWay": "On the way"
     },
     "why": {

@@ -46,8 +46,11 @@ type Method = 'cash' | 'card' | 'transfer';
 
 // Labels live in the branchOps catalogue under payments.modes.<key> / payments.methods.<key>.
 // The keys are the stored ones and never change; the labels say what each governs on the
-// storefront: 'asap' is every order for now (pickup and ASAP delivery), 'scheduled' a delivery
-// booked for a day and time (place-order picks the column from whether scheduled_for is set).
+// storefront: 'asap' is every order for now (pickup, and delivery as soon as possible),
+// 'scheduled' every order booked for a day and time — a delivery, and since the owner's request
+// of 2026-12-12 a pickup too. place-order picks the column from whether scheduled_for is set, not
+// from the channel, so a branch that turned cash off for booked deliveries has turned it off for
+// booked pickups as well; the label says so.
 const MODES: Array<{ key: Mode }> = [{ key: 'asap' }, { key: 'scheduled' }];
 
 const METHODS: Array<{ key: Method }> = [{ key: 'cash' }, { key: 'card' }, { key: 'transfer' }];
@@ -130,6 +133,18 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
     setMatrix((v) => ({ ...v, [mode]: { ...v[mode], [method]: !v[mode][method] } }));
   };
 
+  /** What a method's row says, the same in the grid and in the phone list. */
+  const methodRow = (method: Method) => {
+    const locked = (method === 'card' && !canUseCard) || (method === 'transfer' && !canUseTransfer);
+    const label = t(`payments.methods.${method}.label`);
+    const hint = locked
+      ? method === 'transfer'
+        ? t('payments.lockedTransfer')
+        : t('payments.lockedPackage')
+      : t(`payments.methods.${method}.hint`);
+    return { locked, label, hint };
+  };
+
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -160,10 +175,16 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
       <p className="mt-2 text-sm text-muted-foreground">{t('payments.dineInNote')}</p>
 
       <div className="mt-4 rounded-xl border border-border p-3">
-        <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-3">
+        {/* From sm, a grid: a column per mode, a row per method. Below sm the two mode headings
+            did not fit beside the methods (at 375px the box is about 260px wide; the Thai and
+            Spanish headings wrap at 9rem each, and two of them plus the gaps are wider than that),
+            so the grid ran off the card. The phone list after it says the same per method, each
+            tick box with its mode written beside it. */}
+        <div className="hidden grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-3 sm:grid">
           <span />
-          {/* Capped and wrapping: "Order now (pickup and ASAP delivery)" names everything the asap
-              column governs, and on one line it pushed the method hints into a sliver on a phone. */}
+          {/* Capped and wrapping: "Order now (pickup and delivery)" and "Booked for later
+              (delivery and pickup)" name everything each column governs, and on one line they
+              pushed the method hints into a sliver on a phone. */}
           {MODES.map((m) => (
             <span
               key={m.key}
@@ -173,10 +194,7 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
             </span>
           ))}
           {METHODS.map((method) => {
-            const locked =
-              (method.key === 'card' && !canUseCard) ||
-              (method.key === 'transfer' && !canUseTransfer);
-            const methodLabel = t(`payments.methods.${method.key}.label`);
+            const { locked, label: methodLabel, hint } = methodRow(method.key);
             return (
               <React.Fragment key={method.key}>
                 <span className={locked ? 'opacity-60' : undefined}>
@@ -184,13 +202,7 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
                     {methodLabel}
                     {locked && <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                   </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {locked
-                      ? method.key === 'transfer'
-                        ? t('payments.lockedTransfer')
-                        : t('payments.lockedPackage')
-                      : t(`payments.methods.${method.key}.hint`)}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{hint}</span>
                 </span>
                 {MODES.map((m) => (
                   <span key={m.key} className="text-center">
@@ -211,6 +223,55 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
             );
           })}
         </div>
+
+        {/* Phones: a row per method, its two tick boxes under it, one per line with the mode's
+            full name beside it, each a 44px target. The same state as the grid above. */}
+        <ul className="divide-y divide-border/60 sm:hidden">
+          {METHODS.map((method) => {
+            const { locked, label: methodLabel, hint } = methodRow(method.key);
+            return (
+              <li key={method.key} className="py-3 first:pt-0 last:pb-0">
+                <div className={locked ? 'opacity-60' : undefined}>
+                  <p className="flex items-center gap-1.5 text-sm font-medium">
+                    {methodLabel}
+                    {locked && <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{hint}</p>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {MODES.map((m) => (
+                    <label
+                      key={m.key}
+                      className={`flex min-h-touch items-center gap-3 rounded-lg border border-border px-3 py-2 ${
+                        locked ? '' : 'cursor-pointer'
+                      }`}
+                    >
+                      {/* Named in full as in the grid: the visible text is only the mode, the
+                          method being the row's heading. */}
+                      <input
+                        type="checkbox"
+                        aria-label={t('payments.toggleAria', {
+                          method: methodLabel,
+                          mode: t(`payments.modes.${m.key}`),
+                        })}
+                        checked={matrix[m.key][method.key]}
+                        disabled={locked}
+                        onChange={() => toggle(m.key, method.key)}
+                        className="h-5 w-5 shrink-0 accent-primary disabled:opacity-40"
+                      />
+                      {/* Dimmed on its own when locked, as the grid dims the method's name: the
+                          tick box already dims itself (disabled:opacity-40), and wrapped in the
+                          dimmed row as well it all but disappeared. */}
+                      <span className={`min-w-0 text-xs font-medium leading-snug ${locked ? 'opacity-60' : ''}`}>
+                        {t(`payments.modes.${m.key}`)}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </div>
 
       {/* Card payment is in the plan (docs/PACKAGING-2026-10-24.md §2), so this only shows
@@ -263,7 +324,7 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
                 onChange={(e) => setQr((v) => ({ ...v, account_name: e.target.value }))}
                 maxLength={120}
                 placeholder={t('payments.qr.accountNamePlaceholder')}
-                className="focus-ring mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                className="focus-ring mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm [@media(pointer:coarse)]:text-base"
               />
             </div>
             <div>
@@ -277,7 +338,7 @@ export function PaymentMethodsCard({ branchId, restaurantId, settings, canUseCar
                 rows={2}
                 maxLength={280}
                 placeholder={t('payments.qr.instructionsPlaceholder')}
-                className="focus-ring mt-1 w-full resize-none rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                className="focus-ring mt-1 w-full resize-none rounded-xl border border-border bg-card px-3 py-2 text-sm [@media(pointer:coarse)]:text-base"
               />
             </div>
           </div>

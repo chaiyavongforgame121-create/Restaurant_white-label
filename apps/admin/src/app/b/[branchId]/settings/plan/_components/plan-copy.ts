@@ -35,7 +35,21 @@ export interface FiledRequest {
   oneTimeTotal: number;
   discountCode: string | null;
   discountAmount: number;
+  /** What will be paid each month: net of `monthlyDiscount` since 20261212100000. */
   monthlyTotal: number;
+  /**
+   * Off each month — the code's monthly part, or the running discount carried onto the request.
+   * 0 when nothing comes off (and on every row from before monthly discounts). A request that
+   * carries one is never paid by card (paysByCard).
+   */
+  monthlyDiscount: number;
+  /** For how many months; null is every month (or none). */
+  monthlyDiscountMonths: number | null;
+  /**
+   * Activated by the server the moment it was filed: a discount brought it to $0 today and $0 a
+   * month (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §5). Nothing waits on it.
+   */
+  autoApproved: boolean;
   createdAt: string | null;
   /**
    * 'stripe' once the merchant started paying it by card (billing_mark_request_stripe): it
@@ -56,6 +70,10 @@ export interface RequestRow {
   discount_code?: string | null;
   discount_amount?: number | null;
   monthly_total?: number | null;
+  /** Absent on a row from before monthly discounts: nothing came off the monthly bill. */
+  monthly_discount?: number | null;
+  monthly_discount_months?: number | null;
+  auto_approved?: boolean | null;
   created_at?: string | null;
   /** Absent on a row from before card billing, which was a manual request. */
   rail?: string | null;
@@ -82,6 +100,12 @@ export function filedRequest(row: RequestRow | null | undefined): FiledRequest |
     discountCode: code === '' ? null : code.toUpperCase(),
     discountAmount: amount(row.discount_amount),
     monthlyTotal: amount(row.monthly_total),
+    monthlyDiscount: amount(row.monthly_discount),
+    monthlyDiscountMonths:
+      amount(row.monthly_discount) > 0 && Number.isInteger(row.monthly_discount_months) && (row.monthly_discount_months ?? 0) >= 1
+        ? (row.monthly_discount_months as number)
+        : null,
+    autoApproved: row.auto_approved === true,
     createdAt: typeof row.created_at === 'string' && row.created_at !== '' ? row.created_at : null,
     // Anything but 'stripe' is the manual rail: that is the rail that asks nothing of the card.
     rail: row.rail === 'stripe' ? 'stripe' : 'manual',
@@ -221,10 +245,15 @@ export function refusedCodeReason(raw: string): string | null {
  * figures; the page then shows the new ones and asks again. Without this a card on file could be
  * charged an amount the merchant never saw: the dialog read $99.50, an operator cut the code from
  * 50% to 10% in between, and the card was charged $179.10.
+ *
+ * The monthly figure is the NET one, after a monthly discount — what the server compares since
+ * 20261212100000. It is null when the page cannot work it out (the restaurant's running discount
+ * on a package it does not have yet, see monthlyQuote): then it is not sent and not compared. Such
+ * a request carries a monthly discount, so it never goes to the card either.
  */
 export interface ConfirmedQuote {
   oneTime: number;
-  monthly: number;
+  monthly: number | null;
 }
 
 /** Money compared to the cent, the unit both the ledger and Stripe count in. */
@@ -241,7 +270,7 @@ export function filedAsConfirmed(
 ): boolean {
   return (
     cents(confirmed.oneTime) === cents(filed.oneTimeTotal) &&
-    cents(confirmed.monthly) === cents(filed.monthlyTotal)
+    (confirmed.monthly === null || cents(confirmed.monthly) === cents(filed.monthlyTotal))
   );
 }
 
@@ -302,7 +331,7 @@ export function readQuoteChange(raw: unknown): QuoteChange | null {
 }
 
 /** The new figures, when the refusal carried both — the only case the page can quote them in. */
-export function quotedFigures(change: QuoteChange): ConfirmedQuote | null {
+export function quotedFigures(change: QuoteChange): { oneTime: number; monthly: number } | null {
   return change.oneTime !== null && change.monthly !== null
     ? { oneTime: change.oneTime, monthly: change.monthly }
     : null;

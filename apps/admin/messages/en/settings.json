@@ -39,6 +39,7 @@
       "requestActivation": "Request activation",
       "reactivate": "Reactivate my account",
       "confirm": "Confirm package",
+      "activateNow": "Activate now",
       "renew": "Request renewal",
       "current": "Current package",
       "pricesUnavailable": "Prices unavailable"
@@ -53,6 +54,10 @@
       "nextPayment": "Next payment",
       "trialEnds": "Trial ends",
       "noNextPayment": "Nothing scheduled",
+      "monthlyDiscount": "Monthly discount",
+      "discountEvery": "{amount} off every month",
+      "discountFor": "{amount} off a month for {count, plural, one {# month} other {# months}}",
+      "discountUntil": "{amount} off a month until {date}",
       "includedTitle": "Included at every branch"
     },
     "base": {
@@ -92,6 +97,13 @@
       "onceCode": "Code {code}",
       "onceAwaiting": "Nothing has been charged yet. You pay this when the FavorNoms team activates your request.",
       "monthlyTitle": "Then every month",
+      "monthlyDiscount": "Monthly discount",
+      "monthlyTerm": {
+        "every": "Comes off every month",
+        "months": "Comes off for {count, plural, one {# month} other {# months}}",
+        "until": "Comes off until {date}",
+        "later": "Your monthly discount comes off this too. The request you send shows the exact amount."
+      },
       "unusedSeats": "{count, plural, one {# branch not created yet} other {# branches not created yet}}",
       "setup": {
         "first": "First-time setup",
@@ -104,7 +116,8 @@
         "plusOnce": "Plus {price} once."
       },
       "trialNote": "Nothing is charged while your free trial runs. This is your first bill when you confirm.",
-      "footnote": "Your request goes to the FavorNoms team for activation. You are invoiced monthly."
+      "footnote": "Your request goes to the FavorNoms team for activation. You are invoiced monthly.",
+      "footnoteFree": "There is nothing to pay. Your plan starts as soon as you press Activate now — no waiting for the FavorNoms team."
     },
     "discount": {
       "title": "Discount code",
@@ -113,9 +126,11 @@
       "remove": "Remove",
       "applied": "{label}: {amount} off",
       "appliedPlain": "{amount} off",
+      "monthlyEvery": "{amount} off the monthly bill, every month",
+      "monthlyFor": "{amount} off the monthly bill for {count, plural, one {# month} other {# months}}",
       "repriced": "You changed the package. Press Apply to check the code against the new total.",
       "notApplied": "This code has not been applied. Press Apply to use it, or clear the box to send the request without it.",
-      "onlyOnce": "A code comes off what you pay once, never off the monthly bill."
+      "covers": "A code comes off what you pay once, and off the monthly bill too when the code includes it."
     },
     "quoteChanged": {
       "title": "The price has changed",
@@ -151,15 +166,23 @@
     "decision": {
       "approvedOn": "Request approved on {date}",
       "declinedOn": "Request declined on {date}",
+      "autoApprovedOn": "Activated automatically on {date} — nothing to pay",
       "noteLabel": "Note from the FavorNoms team:",
       "noReason": "No reason was given. You can choose a package below and send a new request.",
       "approved": "Approved",
-      "declined": "Declined"
+      "declined": "Declined",
+      "autoApproved": "Active"
+    },
+    "activated": {
+      "title": "Your plan is active — nothing to pay",
+      "body": "{summary} Your discount covers it, so it started right away, with no waiting for the FavorNoms team."
     },
     "pending": {
       "title": "Request waiting for the FavorNoms team",
       "titleSent": "Request waiting for the FavorNoms team · sent {date}",
       "body": "Nothing changes until it is approved. To ask for something else, change the package below and press Replace pending request.",
+      "monthlyEvery": "Includes {amount} off each month.",
+      "monthlyFor": "Includes {amount} off each month for {count, plural, one {# month} other {# months}}.",
       "badge": "Pending"
     },
     "stripe": {

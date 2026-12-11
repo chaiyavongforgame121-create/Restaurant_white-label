@@ -24,6 +24,7 @@ import {
   isHttpsUrl,
   payOnceNote,
   paysByCard,
+  freeMonthRenewsItself,
   sessionMatch,
   cardAction,
   cardBrandName,
@@ -331,6 +332,29 @@ describe('a restaurant already paying by card keeps paying by card (UIM-5)', () 
     expect(paysByCard({ stripeEnabled: true, rail: 'manual' })).toBe(true);
     expect(paysByCard({ stripeEnabled: false, rail: 'stripe' })).toBe(true);
     expect(paysByCard({ stripeEnabled: false, rail: 'manual' })).toBe(false);
+  });
+
+  it('never sends a request with a monthly discount to the card (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md)', () => {
+    // Stripe would bill the full monthly price; billing_checkout_context refuses it, so the team
+    // invoices it (or the server activates it at $0).
+    expect(paysByCard({ stripeEnabled: true, rail: 'manual' }, true)).toBe(false);
+    expect(paysByCard({ stripeEnabled: true, rail: 'manual' }, false)).toBe(true);
+    // A card-rail restaurant cannot file one (monthly_needs_invoice), and keeps its card.
+    expect(paysByCard({ stripeEnabled: false, rail: 'stripe' }, true)).toBe(true);
+  });
+
+  it('leaves a waiting request with a monthly discount to the team', () => {
+    const kind = pendingPayment({
+      restaurantRail: 'manual',
+      byCard: paysByCard({ stripeEnabled: true, rail: 'manual' }, true),
+      invoiceUrl: null,
+      startFailedFor: null,
+      unconfirmedFor: null,
+      result: null,
+      pending: { id: 'r', rail: 'manual' },
+    });
+    expect(kind).toBe('team');
+    expect(canContinuePayment(kind)).toBe(false);
   });
 });
 
@@ -815,6 +839,30 @@ describe('the dashboard never says "goes dark" about a package that renews by it
       daysLeft: 3,
     });
     expect(dashboardBillingCard({ entitlements: ent(30), billing: MANUAL, nowMs: NOW })).toEqual({ kind: 'none' });
+  });
+
+  it('drops it for a free month the tick renews by itself, and only while the discount covers the next month', () => {
+    // NOMSFREE: 100% off the $49 monthly bill, every month. billing_expire_tick renews the period
+    // within the hour before it ends, so there is no end to count down to.
+    const free = { ...ent(3), monthlyListTotal: 49, monthlyDiscount: 49, monthlyDiscountEndsAt: null as string | null };
+    expect(freeMonthRenewsItself(free)).toBe(true);
+    expect(dashboardBillingCard({ entitlements: free, billing: MANUAL, nowMs: NOW })).toEqual({ kind: 'none' });
+    // Its last free month: it ends before the month after the deadline, so the tick does not renew.
+    const lastMonth = { ...free, monthlyDiscountEndsAt: iso(NOW + 20 * DAY) };
+    expect(freeMonthRenewsItself(lastMonth)).toBe(false);
+    expect(dashboardBillingCard({ entitlements: lastMonth, billing: MANUAL, nowMs: NOW })).toEqual({
+      kind: 'expiry',
+      daysLeft: 3,
+    });
+    // Covering the whole next month it still renews.
+    expect(freeMonthRenewsItself({ ...free, monthlyDiscountEndsAt: iso(NOW + 40 * DAY) })).toBe(true);
+    // Half off still costs money: the merchant renews, so the countdown stays.
+    expect(freeMonthRenewsItself({ ...free, monthlyDiscount: 24.5 })).toBe(false);
+    // A catalog priced at $0 is not a discount: the tick renews nothing.
+    expect(freeMonthRenewsItself({ ...free, monthlyListTotal: 0, monthlyDiscount: 0 })).toBe(false);
+    // Only an active subscription is renewed; an entitlements payload without the keys is as before.
+    expect(freeMonthRenewsItself({ ...free, status: 'past_due' })).toBe(false);
+    expect(freeMonthRenewsItself(ent(3))).toBe(false);
   });
 
   it('drops the countdown for managers of a card restaurant too — the rail comes with the entitlements (UIM-6)', () => {

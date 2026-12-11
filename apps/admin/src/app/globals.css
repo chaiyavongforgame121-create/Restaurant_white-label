@@ -4,3 +4,75 @@
   --font-display: 'Inter', system-ui, sans-serif;
 }
 html, body { height: 100%; }
+
+/* The back office's phone shell (components/mobile-shell.tsx), below lg only.
+   --admin-header-h: the top bar, a 56px row under the status bar. Sticky bars inside a page (the
+   reports toolbar, the platform-admin banner) pin themselves this far down so they stop under the
+   bar instead of behind it, and anchor jumps (#payments, #action-required) land below it.
+   --admin-tabbar-offset: the bottom tab bar's height while one is on the page, else 0 — a locked
+   back office or a one-tab role has no bar, and their pages should not end in a blank strip.
+   <main> pads itself by it; anything fixed to the bottom of a back-office page can lift itself by
+   it too (bottom: calc(1rem + var(--admin-tabbar-offset, 0px))). */
+:root {
+  --admin-header-h: calc(3.5rem + env(safe-area-inset-top));
+  --admin-tabbar-offset: 0px;
+}
+@media not all and (min-width: 1024px) {
+  /* scroll-padding-bottom: a field reached with Tab, or scrolled to by the page, stops above the
+     bar rather than under it. */
+  :root:has([data-admin-tabbar]) {
+    --admin-tabbar-offset: calc(4rem + 1px + max(0.75rem, env(safe-area-inset-bottom)));
+    scroll-padding-bottom: var(--admin-tabbar-offset);
+  }
+  /* The same for <main> (the bar is rendered just before it) in a browser without :has(), where
+     the rule above is dropped. A separate rule: one unknown selector voids a whole list. */
+  [data-admin-tabbar] ~ main {
+    --admin-tabbar-offset: calc(4rem + 1px + max(0.75rem, env(safe-area-inset-bottom)));
+  }
+  :root:has([data-admin-mobile-header]) {
+    scroll-padding-top: var(--admin-header-h);
+  }
+}
+/* A printed page is narrower than lg even from a desktop, so the rules above match on paper. The
+   header and the bar are print:hidden (mobile-shell.tsx); this takes back the room <main> kept for
+   the bar, which would otherwise end a printed QR sheet with a blank strip, or a blank page. Same
+   selectors as above, later, so they win. */
+@media print {
+  :root:has([data-admin-tabbar]) {
+    --admin-tabbar-offset: 0px;
+  }
+  [data-admin-tabbar] ~ main {
+    --admin-tabbar-offset: 0px;
+  }
+}
+
+/* iOS zooms the page into any text field whose font is under 16px when it is tapped, and leaves
+   it zoomed after the keyboard closes; dozens of back-office fields are text-sm or text-xs. On
+   touch screens they render at 16px (or the size around them, if larger); a mouse and keyboard
+   keep the compact size.
+   The :root and :not() parts are there for specificity, not taste: this file is not a Tailwind
+   layer, and a utility such as .text-sm is one class, so the rule has to outrank it rather than
+   rely on coming later. Left alone: .input, which is already max(16px, 1rem) — but not an .input
+   whose text-sm or text-xs undoes that (the inventory threshold field) — and fields drawn large on
+   purpose (the emoji boxes, the till's cash amount), which a 16px floor would shrink. */
+@media (pointer: coarse) {
+  :root
+    :is(
+      input:not(
+          [type='checkbox'],
+          [type='radio'],
+          [type='range'],
+          [type='button'],
+          [type='submit'],
+          [type='reset'],
+          [type='file'],
+          [type='color'],
+          [type='image'],
+          [type='hidden']
+        ),
+      select,
+      textarea
+    ):not(.input:not(.text-xs, .text-sm), .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl, .text-5xl) {
+    font-size: max(16px, 1em);
+  }
+}

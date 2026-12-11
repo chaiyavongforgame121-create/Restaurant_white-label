@@ -17,6 +17,7 @@ import {
 import { Button, Card, RiderIcon } from '@favornoms/ui';
 import { deliveryNotBookable, deliveryOutsideOpening } from './delivery-hours-model';
 import { useSettingsPatch } from './patch-settings';
+import { ROW_REMOVE_CLS, ROW_TIME_CLS } from './window-row-classes';
 
 /**
  * Delivery hours and who does the delivering.
@@ -282,14 +283,14 @@ export function DeliveryHoursCard({
                             type="time"
                             value={win.opens_at}
                             onChange={(e) => setWindow(day, idx, { opens_at: e.target.value })}
-                            className={INPUT_CLS}
+                            className={`${INPUT_CLS} ${ROW_TIME_CLS}`}
                           />
                           <span className="text-xs text-muted-foreground">{t('common.to')}</span>
                           <input
                             type="time"
                             value={win.closes_at}
                             onChange={(e) => setWindow(day, idx, { closes_at: e.target.value })}
-                            className={INPUT_CLS}
+                            className={`${INPUT_CLS} ${ROW_TIME_CLS}`}
                           />
                           {win.closes_at <= win.opens_at && (
                             <span className="text-xs text-muted-foreground">{t('common.overnight')}</span>
@@ -297,7 +298,7 @@ export function DeliveryHoursCard({
                           <button
                             type="button"
                             onClick={() => removeWindow(day, idx)}
-                            className="focus-ring ml-auto text-muted-foreground hover:text-danger"
+                            className={ROW_REMOVE_CLS}
                             aria-label={t('common.removeWindow')}
                           >
                             <Trash2 className="h-4 w-4" />

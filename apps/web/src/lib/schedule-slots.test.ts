@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScheduleDays, type OpeningWindow } from './schedule-slots';
+import { bookedTimeLabel, buildScheduleDays, type OpeningWindow } from './schedule-slots';
 
 // These run in whatever zone CI happens to use, which is the point: every assertion is
 // about the BRANCH's zone. If the implementation ever falls back to the host clock, the
@@ -512,5 +512,33 @@ describe('buildScheduleDays — interface language', () => {
   it('falls back to English for a value that is not an interface language', () => {
     const days = buildScheduleDays({ ...allWeek, locale: 'fr' as never, maxDays: 0 });
     expect(days[0]!.slots[0]!.label).toBe('7:00 AM');
+  });
+});
+
+describe('bookedTimeLabel', () => {
+  // 10:30 UTC on Sunday 13 December 2026 is 17:30 in Bangkok and 4:30 AM in Chicago.
+  const at = '2026-12-13T10:30:00.000Z';
+
+  it("reads the booked time back in the branch's zone, as the pickers wrote it", () => {
+    expect(bookedTimeLabel(at, 'Asia/Bangkok', 'en')).toBe('Sun, Dec 13, 5:30 PM');
+    expect(bookedTimeLabel(at, 'America/Chicago', 'en')).toBe('Sun, Dec 13, 4:30 AM');
+  });
+
+  it('writes Thai and Vietnamese times on the 24-hour clock, Thai with น.', () => {
+    expect(bookedTimeLabel(at, 'Asia/Bangkok', 'th')).toMatch(/ 17:30 น\.$/);
+    expect(bookedTimeLabel(at, 'Asia/Bangkok', 'vi')).toMatch(/, 17:30$/);
+  });
+
+  it('falls back to English for a value that is not an interface language', () => {
+    expect(bookedTimeLabel(at, 'Asia/Bangkok', 'fr')).toBe('Sun, Dec 13, 5:30 PM');
+  });
+
+  it("uses the browser's zone rather than throwing on a missing or unknown one", () => {
+    expect(bookedTimeLabel(at, null, 'en')).not.toBe('');
+    expect(bookedTimeLabel(at, 'Not/AZone', 'en')).not.toBe('');
+  });
+
+  it('returns nothing for an instant that cannot be read', () => {
+    expect(bookedTimeLabel('not a time', 'Asia/Bangkok', 'en')).toBe('');
   });
 });

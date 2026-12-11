@@ -48,15 +48,19 @@
     "addressRequired": "Please enter your delivery address.",
     "addressUnconfirmed": "Pick your address from the suggestions or the map so we can locate you.",
     "scheduleRequired": "Please pick a day and time for your delivery.",
+    "scheduleRequiredPickup": "Please pick a day and time to collect your order.",
     "timingRequired": "Tick “As soon as possible” or choose a time.",
     "scheduleStale": "That delivery time is no longer available. Please check the new time and place your order again.",
+    "scheduleStalePickup": "That pickup time is no longer available. Please check the new time and place your order again.",
     "dropoffRequired": "Please choose where the driver should leave your order.",
     "dropoffOtherRequired": "Please describe the drop-off spot.",
     "outOfRange": "This address is outside the delivery area.",
     "deliveryNotSold": "This branch does not deliver. Try pickup instead.",
     "pickupClosedScheduleInstead": "This restaurant is closed right now, so pickup is not available. You can schedule a delivery instead.",
     "scheduleNoneLeftAsap": "No more delivery times are left today, so your order is now set to As soon as possible. Check it and place your order again.",
-    "scheduleNoneLeft": "No more delivery times are left. Please choose Pickup, or try again later."
+    "scheduleNoneLeft": "No more delivery times are left. Please choose Pickup, or try again later.",
+    "scheduleNoneLeftAsapPickup": "No more pickup times are left, so your order is now set to As soon as possible. Check it and place your order again.",
+    "scheduleNoneLeftPickup": "No more pickup times are left. Please try again later."
   },
   "promoCode": "Have a promo code?",
   "placeOrder": "Place order — {amount}",
@@ -90,10 +94,12 @@
   "orderType": {
     "paused": "This restaurant is not taking orders right now. Please check back soon.",
     "pickupClosedCanSchedule": "This restaurant is closed right now, so pickup is not available — you can still schedule a delivery.",
+    "pickupClosedCanBook": "This restaurant is closed right now — you can still book a pickup for later.",
     "pickupClosed": "This restaurant is closed right now, so pickup is not available. Please order during opening hours.",
     "pickupClosedDeliveryOpen": "Pickup is only available during opening hours — delivery is open now, so you can order a delivery instead.",
     "pickupOutsideHours": "Pickup is only available during opening hours.",
     "pickupNoPaymentCanSchedule": "Pickup is not available with this restaurant’s current payment options — you can still schedule a delivery.",
+    "pickupNoPaymentCanBook": "Pickup for right now is not available with this restaurant’s current payment options — you can still book a pickup for later.",
     "pickupNoPayment": "Pickup is not available with this restaurant’s current payment options.",
     "pickupReady": "Prepared right away once your order is confirmed.",
     "deliveryUnavailablePickupOpen": "This restaurant is not taking delivery orders right now — pickup is still available.",
@@ -108,6 +114,7 @@
   "schedule": {
     "loading": "Loading the times this restaurant takes bookings…",
     "none": "No delivery times are available to book right now. Choose Pickup, or check back later.",
+    "nonePickup": "No pickup times are available to book right now. Please check back later.",
     "asap": "As soon as possible",
     "asapHint": "Your order goes to the kitchen as soon as it is placed.",
     "asapClosed": "Not available right now — the restaurant is closed.",
@@ -118,7 +125,8 @@
     "chooseTime": "Choose a time",
     "today": "Today",
     "tomorrow": "Tomorrow",
-    "hint": "The time the driver picks up your food at the restaurant to bring it to you — the kitchen has it ready by then. Times are in the restaurant’s local time."
+    "hint": "The time the driver picks up your food at the restaurant to bring it to you — the kitchen has it ready by then. Times are in the restaurant’s local time.",
+    "hintPickup": "The time you collect your order at the restaurant — it will be ready by then. Times are in the restaurant’s local time."
   },
   "addresses": {
     "default": "Default",

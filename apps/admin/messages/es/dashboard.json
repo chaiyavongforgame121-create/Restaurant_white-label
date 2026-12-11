@@ -43,7 +43,7 @@
     },
     "payment": {
       "label": "Activa al menos un método de pago",
-      "why": "Con todos los métodos desactivados, los clientes no pueden pedir para recoger en tienda ni programar una entrega.",
+      "why": "Con todos los métodos desactivados, los clientes no pueden pedir para recoger en tienda ni a domicilio, ni para ahora ni programado.",
       "link": "Métodos de pago"
     },
     "noPin": {
@@ -103,7 +103,7 @@
     "allClear": "Todo revisado, nada pendiente",
     "checksFailed": "{count, plural, one {# revisión no se pudo ejecutar} other {# revisiones no se pudieron ejecutar}}",
     "waiting": "{count, plural, one {# asunto te espera} other {# asuntos te esperan}}",
-    "upcomingOnly": "{count, plural, one {Nada urgente · # entrega programada próximamente} other {Nada urgente · # entregas programadas próximamente}}",
+    "upcomingOnly": "{count, plural, one {Nada urgente · # pedido programado próximamente} other {Nada urgente · # pedidos programados próximamente}}",
     "needYou": "{count, plural, one {# te necesita} other {# te necesitan}}",
     "emptyTitle": "Nada requiere tu atención ahora",
     "checkedList": "Revisamos: {list}.",
@@ -112,7 +112,7 @@
     "checkFailed": "No se pudo ejecutar esta revisión. Se volverá a intentar en la próxima actualización.",
     "seeAll": {
       "orders": "Ver los {count} en Pedidos →",
-      "bookings": "Ver todas las entregas programadas en Pedidos →",
+      "bookings": "Ver todos los pedidos programados en Pedidos →",
       "deliveries": "Ver los {count} en Entregas en curso →",
       "kitchen": "Ver los {count} en la pantalla de cocina →",
       "inventory": "Ver los {count} en Inventario →",
@@ -139,8 +139,8 @@
     "deliveryUnaccepted": "Entregas que nadie ha tomado",
     "customersWaiting": "Clientes esperando",
     "kitchenLate": "Cocina con retraso",
-    "scheduledDeliveries": "Pedidos con entrega programada",
-    "scheduled": "Pedidos programados próximos",
+    "scheduledDeliveries": "Pedidos programados",
+    "scheduled": "Pedidos programados en el local, próximos",
     "stock": "Productos agotados o por agotarse",
     "riders": "Repartidores esperando tu respuesta",
     "withdrawals": "Retiros por pagar",
@@ -190,6 +190,7 @@
       "accepted": "Aceptado",
       "inKitchen": "En cocina",
       "ready": "Listo",
+      "readyForCollection": "Listo para recoger",
       "onTheWay": "En camino"
     },
     "why": {

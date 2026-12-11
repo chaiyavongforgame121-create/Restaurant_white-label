@@ -8,7 +8,7 @@ import {
   isOnBoard,
   laneOf,
   linesInMenuOrder,
-  readyStartedMs,
+  readyClockStartMs,
   workStartedMs,
   type Order,
 } from '@/app/kitchen/[branchId]/_components/kitchen-model';
@@ -26,11 +26,12 @@ export const KITCHEN_LANES: readonly KitchenLane[] = ['new', 'cooking', 'ready']
 export type KitchenLanes = Record<KitchenLane, Order[]>;
 
 /** When a ticket's clock starts in its lane: the kitchen's own rule. Ready counts from the moment
- *  it became ready (how long the food has been waiting on the pass); the others from when the
- *  ticket became the kitchen's work (a scheduled order from its release, not from when it was
- *  booked). */
+ *  it became ready (how long the food has been waiting on the pass), or from its booked time when
+ *  it was finished early (readyClockStartMs: a 13:00 pickup ready at 12:40 is not late at 12:45);
+ *  the others from when the ticket became the kitchen's work (a scheduled order from its release,
+ *  not from when it was booked). */
 export function laneClockStart(order: Order, leadMs: number): number {
-  return laneOf(order.status) === 'ready' ? readyStartedMs(order) : workStartedMs(order, leadMs);
+  return laneOf(order.status) === 'ready' ? readyClockStartMs(order) : workStartedMs(order, leadMs);
 }
 
 /**

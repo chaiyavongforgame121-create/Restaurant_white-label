@@ -186,7 +186,7 @@ export function BranchSettings({
 
   return (
     <div className="container max-w-3xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('settings.title')}</h1>
         <p className="mt-1 text-muted-foreground">{t('settings.subtitle')}</p>
       </header>
@@ -327,7 +327,8 @@ export function BranchSettings({
 
           {/* Sits directly after Opening hours on purpose: the picker's available times start
               from those hours, so the two are read together. With "Limit delivery to set hours"
-              on they start from the Delivery card's windows instead, hence those windows too. */}
+              on, delivery times start from the Delivery card's windows instead, hence those
+              windows too; booked pickups always start from opening hours. */}
           <ScheduledOrdersCard
             branchId={branch.id}
             settings={branch.settings}

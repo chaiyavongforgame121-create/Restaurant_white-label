@@ -67,6 +67,15 @@ import {
 } from '@/components/card-payment/stripe-card-form';
 import { resolveMyCustomerId } from '@/lib/customer';
 import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from '@/lib/schedule-slots';
+import {
+  bookingWindowsFor,
+  deriveOrderTiming,
+  pickupNotNowKey,
+  slotWindowsFor,
+  timingCopy,
+  type PaymentMode,
+  type TimedChannel,
+} from '@/lib/order-timing';
 import { pickerLabels } from '@/lib/picker-labels';
 import { linesUsing, useCart, useCartHydrated } from '@/store/cart';
 import { orderErrorKey, placeOrderBody, refusedCartPart } from './order-errors';
@@ -75,7 +84,6 @@ import { useAuth } from '@/components/auth/use-auth';
 import { LeaveTableButton, useTablePin } from '../../_components/table-pin';
 
 type PaymentMethod = 'card' | 'cash' | 'transfer';
-type PaymentMode = 'asap' | 'scheduled';
 type PaymentMatrix = Record<PaymentMode, Record<PaymentMethod, boolean>>;
 
 // branches.settings.payment_methods — absent key/subkey means ENABLED (legacy
@@ -169,6 +177,14 @@ interface Props {
    */
   canDeliver?: boolean;
   /**
+   * A pickup can be booked for a later slot (resolveScheduleDelivery's canSchedulePickup: "Accept
+   * scheduled orders" on, not paused, a slot left inside opening hours). Independent of delivery.
+   * Re-judged below with the branch's payment methods and, once the booking policy has loaded,
+   * with the slot list this page builds itself. Default false, so a missing prop never offers a
+   * pickup booking.
+   */
+  canSchedulePickup?: boolean;
+  /**
    * Delivery is open this minute on its own hours (resolveScheduleDelivery's deliveryOpenNow:
    * storefront_status.delivery_open_now). With a payment method for "now" orders it makes an ASAP
    * delivery possible — whether or not the branch is open for pickup (branchOpenNow), because
@@ -219,8 +235,10 @@ interface Props {
    *
    * The picker used to be a bare datetime-local with hardcoded now+15m / now+14d bounds,
    * so a diner could choose a time the branch is shut, fill in the whole form, and only
-   * discover it at submit. These are the same hours the server judges a booked delivery by
-   * (is_branch_open_for 'delivery'), so the offered slots and its answer cannot disagree.
+   * discover it at submit. These are the same hours the server judges a booked order by
+   * (is_branch_open_for with the order's channel), so the offered slots and its answer cannot
+   * disagree. One policy for both ways to order: the switch, lead time, horizon and slot size
+   * govern booked pickups and booked deliveries alike.
    */
   scheduling?: {
     enabled: boolean;
@@ -231,14 +249,16 @@ interface Props {
     slotMinutes: number;
     /** Delivery hours when the merchant restricted them, null when not. A booked delivery is
      *  judged on them at its time, in place of opening hours (buildScheduleDays), so the slots
-     *  are drawn from these — outside opening hours too — or the server refuses at submit. */
+     *  are drawn from these — outside opening hours too — or the server refuses at submit. Never
+     *  read for a pickup, which is booked inside opening hours (slotWindowsFor). */
     deliveryWindows?: OpeningWindow[] | null;
   };
   /**
-   * is_branch_open() when the page was rendered: open for pickup. Pickup is prepared now, so a
-   * closed branch cannot take it: checkout says so up front instead of letting the diner fill in
-   * the whole form for a 409. An ASAP delivery is judged by deliveryOpenNow instead. Defaults
-   * true — place-order still refuses, and a missing prop must never block ordering.
+   * is_branch_open() when the page was rendered: open for pickup. A pickup for now is prepared
+   * now, so a closed branch cannot take one: checkout says so up front instead of letting the
+   * diner fill in the whole form for a 409, and offers a booked pickup instead where it can. An
+   * ASAP delivery is judged by deliveryOpenNow instead. Defaults true — place-order still refuses,
+   * and a missing prop must never block ordering.
    */
   branchOpenNow?: boolean;
   /** The kitchen paused orders. Nothing can be ordered, now or booked (resolveScheduleDelivery). */
@@ -249,6 +269,7 @@ export function CheckoutView({
   branchId,
   base,
   canDeliver = false,
+  canSchedulePickup = false,
   deliveryOpenNow = false,
   deliveryHoursOn = false,
   asapOffered = false,
@@ -442,10 +463,12 @@ export function CheckoutView({
   const [tipCustom, setTipCustom] = React.useState(false);
   const [tipConfig, setTipConfig] = React.useState<TipConfig>(TIP_CONFIG_DEFAULTS);
   const [promoCode, setPromoCode] = React.useState('');
-  // A delivery is ASAP or booked for a chosen time (docs/ASAP-AND-SCHEDULING-2026-10-25.md §1):
-  // an "As soon as possible" checkbox and the Day / Time pickers, which exclude each other.
-  // Ticking ASAP clears the time and disables the pickers; choosing a time disables the checkbox
-  // until the Time is set back to "Choose a time". Pickup and dine-in are always now.
+  // A delivery or a pickup is ASAP or booked for a chosen time (docs/ASAP-AND-SCHEDULING-2026-10-25.md
+  // §1; pickup since 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md): an "As soon as possible"
+  // checkbox and the Day / Time pickers, which exclude each other. Ticking ASAP clears the time and
+  // disables the pickers; choosing a time disables the checkbox until the Time is set back to
+  // "Choose a time". Dine-in is always now. All of it belongs to the order type it was set on:
+  // choosing the other one starts it over (chooseOrderType).
   //
   // This is only the diner's own say on the checkbox — whether it is ticked is derived below
   // (asapTicked), from it and from what is available. null until they touch it, so ASAP starts
@@ -463,13 +486,15 @@ export function CheckoutView({
   const [scheduledFor, setScheduledFor] = React.useState<string>('');
   const [scheduleDate, setScheduleDate] = React.useState<string>('');
   // The clock the slot list is measured from. Captured when the page opens, again when the diner
-  // chooses Delivery or unticks ASAP, and again if the chosen slot has gone stale by submit —
+  // chooses an order type or unticks ASAP, and again if the chosen slot has gone stale by submit —
   // never on a timer, so the list cannot shift under the diner while they fill in the form.
   const [slotClock, setSlotClock] = React.useState(() => new Date());
-  // Delivery's hours are only half of what decides a bookable time. The merchant can also
-  // narrow bookings per weekday (branch_schedule_hours) and close the shop for a holiday
-  // (branch_closures); the server and is_schedule_window_open() both refuse a slot outside
-  // those, so offering one means a diner fills in the whole form for a 409.
+  // The channel's hours are only half of what decides a bookable time. The merchant can also
+  // narrow delivery bookings per weekday (branch_schedule_hours, "Limit the times customers can
+  // book a delivery") and close the shop for a holiday (branch_closures); the server and
+  // is_schedule_window_open() both refuse a slot outside those, so offering one means a diner
+  // fills in the whole form for a 409. A pickup is never narrowed by the booking windows
+  // (bookingWindowsFor): it is booked across opening hours, closures aside.
   //
   // Read here rather than through the `scheduling` prop: that comes from storefront_status,
   // which is fetched on the server page, and this policy is one anon RPC the picker can ask
@@ -512,25 +537,46 @@ export function CheckoutView({
   // Plain strings, so the slot list is rebuilt when the language changes and not on every render.
   const todayLabel = t('checkout.schedule.today');
   const tomorrowLabel = t('checkout.schedule.tomorrow');
-  const scheduleDays = React.useMemo(() => {
-    if (!scheduling?.enabled) return [];
-    // Nothing until the policy lands. Showing the un-narrowed list first and pulling times
-    // back out from under the diner a moment later is worse than a brief wait.
-    if (!bookingPolicy) return [];
-    return buildScheduleDays({
-      timezone: scheduling.timezone,
-      openingHours: scheduling.openingHours,
-      scheduleWindows: bookingPolicy.windows,
-      closures: bookingPolicy.closures,
-      deliveryWindows: scheduling.deliveryWindows ?? null,
-      minLeadMinutes: scheduling.minLeadMinutes,
-      maxDays: scheduling.maxDays,
-      slotMinutes: scheduling.slotMinutes,
-      now: slotClock,
-      locale,
-      dayLabels: { today: todayLabel, tomorrow: tomorrowLabel },
-    });
-  }, [scheduling, bookingPolicy, slotClock, locale, todayLabel, tomorrowLabel]);
+  // The bookable days for one way to order, measured from `now`. Each channel is booked on the
+  // hours place-order judges it by (is_branch_open_for with its channel): a delivery on delivery's
+  // own hours narrowed by the booking windows, a pickup on opening hours alone (slotWindowsFor,
+  // bookingWindowsFor: the booking windows are delivery's). Both skip the same closures and are
+  // bounded by the same lead time and horizon.
+  const slotsFor = React.useCallback(
+    (forChannel: TimedChannel, now: Date) => {
+      if (!scheduling?.enabled) return [];
+      // Nothing until the policy lands. Showing the un-narrowed list first and pulling times
+      // back out from under the diner a moment later is worse than a brief wait.
+      if (!bookingPolicy) return [];
+      return buildScheduleDays({
+        timezone: scheduling.timezone,
+        openingHours: scheduling.openingHours,
+        scheduleWindows: bookingWindowsFor(forChannel, bookingPolicy.windows),
+        closures: bookingPolicy.closures,
+        deliveryWindows: slotWindowsFor(forChannel, scheduling.deliveryWindows),
+        minLeadMinutes: scheduling.minLeadMinutes,
+        maxDays: scheduling.maxDays,
+        slotMinutes: scheduling.slotMinutes,
+        now,
+        locale,
+        dayLabels: { today: todayLabel, tomorrow: tomorrowLabel },
+      });
+    },
+    [scheduling, bookingPolicy, locale, todayLabel, tomorrowLabel],
+  );
+  // Both lists, whichever order type is chosen: each one's reason lines and radio say whether the
+  // other can still be booked. With delivery hours off and no booking windows a delivery follows
+  // opening hours exactly as a pickup does, so the two are the same list and it is built once.
+  const pickupDays = React.useMemo(() => slotsFor('pickup', slotClock), [slotsFor, slotClock]);
+  const deliveryDays = React.useMemo(
+    () =>
+      slotWindowsFor('delivery', scheduling?.deliveryWindows) || bookingWindowsFor('delivery', bookingPolicy?.windows)
+        ? slotsFor('delivery', slotClock)
+        : pickupDays,
+    [slotsFor, slotClock, scheduling?.deliveryWindows, bookingPolicy?.windows, pickupDays],
+  );
+  // The chosen order type's list: the one the pickers show and a chosen time must belong to.
+  const scheduleDays = channel === 'pickup' ? pickupDays : deliveryDays;
 
   const selectedDay = scheduleDays.find((d) => d.date === scheduleDate) ?? scheduleDays[0];
 
@@ -539,7 +585,20 @@ export function CheckoutView({
   // diner to confirm it (scheduleStale). An empty Time is left alone, and nothing is preselected:
   // "Choose a time" is how the diner says "not booked", it is what lets them tick ASAP again, and
   // filling it in here would override ASAP. When ASAP is unavailable the diner picks the time.
+  //
+  // A change of order type is not a stale time, it is a different order: the two lists are drawn
+  // from different hours, and re-pointing a delivery time at the first pickup slot would book a
+  // time the diner never chose. chooseOrderType clears the timing itself; this catches a channel
+  // changed any other way (the order-type gate, the cart's own reconciliation).
+  const timingChannel = React.useRef(channel);
   React.useEffect(() => {
+    if (timingChannel.current !== channel) {
+      timingChannel.current = channel;
+      setScheduledFor('');
+      setScheduleDate('');
+      setAsapChoice(null);
+      return;
+    }
     if (!scheduledFor) return;
     if (scheduleDays.length === 0) {
       setScheduledFor('');
@@ -552,7 +611,7 @@ export function CheckoutView({
       setScheduledFor(first.slots[0]?.iso ?? '');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scheduleDays]);
+  }, [scheduleDays, channel]);
 
   // Errors hold the server's CODE (validate_promo_code's `error`, check_gift_card's `reason`),
   // not a sentence: the words are chosen at render, in the diner's language.
@@ -604,40 +663,62 @@ export function CheckoutView({
     paymentMatrix.asap.cash || paymentMatrix.asap.card || paymentMatrix.asap.transfer;
   const scheduledPayable =
     paymentMatrix.scheduled.cash || paymentMatrix.scheduled.card || paymentMatrix.scheduled.transfer;
-  // What each way to order needs. canDeliver (from the server) is "ASAP or booked"; each half is
-  // judged again here with the payment methods, which the server page does not read.
+  // What each way to order needs, now and booked (./order-timing.ts, pinned by its tests).
+  // canDeliver and canSchedulePickup (from the server) are re-judged here with the payment
+  // methods, which the server page does not read, and with the slot lists built above.
   // - ASAP delivery: the branch takes ASAP deliveries at all (asapOn), delivery open this minute
   //   on its own hours (deliveryNow — not openNow: a branch closed for pickup may be delivering)
   //   and a payment method for orders placed now.
-  // - A booked delivery: advance orders taken here plus a payment method for booked orders;
-  //   whether any slot is left is known once the booking policy has loaded.
-  // - Pickup: a payment method for orders placed now, and the branch open at this moment.
-  const deliveryAsapAvailable =
-    asapOn && canDeliver && deliveryNow && !ordersPaused && asapPayable;
-  const deliveryBookable = canDeliver && !!scheduling?.enabled && scheduledPayable;
-  const deliverySlotsKnown = !scheduling?.enabled || bookingPolicy !== null;
-  const deliveryHasSlots = scheduleDays.length > 0;
-  const pickupAvailable = asapPayable && openNow;
+  // - ASAP pickup: the branch open at this moment (openNow) and a payment method for orders
+  //   placed now. No merchant switch: "Accept ASAP delivery orders" is about delivery only.
+  // - A booking, either kind: "Accept scheduled orders" plus a payment method for booked orders
+  //   and a slot on the channel's own hours; whether any slot is left is known once the booking
+  //   policy has loaded.
+  const timing = deriveOrderTiming({
+    channel,
+    canDeliver,
+    canSchedulePickup,
+    asapDeliveryOn: asapOn,
+    deliveryOpenNow: deliveryNow,
+    pickupOpenNow: openNow,
+    ordersPaused,
+    schedulingEnabled: !!scheduling?.enabled,
+    asapPayable,
+    scheduledPayable,
+    policyLoaded: bookingPolicy !== null,
+    deliveryHasSlots: deliveryDays.length > 0,
+    pickupHasSlots: pickupDays.length > 0,
+    asapChoice,
+    scheduledFor,
+  });
+  const deliveryAsapAvailable = timing.delivery.asapAvailable;
+  const deliveryBookable = timing.delivery.bookable;
   // "You can still schedule a delivery" is only said when a slot is actually there to book.
-  const deliveryOfferable = deliveryBookable && (!deliverySlotsKnown || deliveryHasSlots);
+  const deliveryOfferable = timing.delivery.offerable;
+  // A pickup for now can be placed this minute.
+  const pickupNowAvailable = timing.pickup.asapAvailable;
+  // Pickup can be ordered at all, now or booked: the Pickup radio is live, and "pickup is still
+  // available" may be said under a delivery that is not.
+  const pickupOrderable = timing.pickup.orderable;
+  // The chosen order type's timing (null for dine-in, which has none).
+  const currentTiming = timing.current;
   // A time can be picked right now: the pickers are on screen with at least one slot in them.
-  const timeChoosable = deliveryBookable && deliveryHasSlots;
+  const timeChoosable = currentTiming?.timeChoosable ?? false;
   // ASAP is ticked when it is available and the diner has neither unticked it nor chosen a time.
   // With no time to choose (scheduling off, no slot left, no payment method for bookings) it is
-  // the only delivery there is, so it stays ticked and the box is disabled.
-  const asapTicked =
-    channel === 'delivery' &&
-    deliveryAsapAvailable &&
-    (!timeChoosable || (asapChoice !== false && !scheduledFor));
+  // the only order there is, so it stays ticked and the box is disabled.
+  const asapTicked = timing.asapTicked;
   // The time this order is booked for, '' when it is not booked. Everything that sends or checks
-  // a time reads this: a time left in state after ASAP was ticked, or after booking stopped being
-  // possible, never reaches place-order.
-  const bookedFor = channel === 'delivery' && !asapTicked && timeChoosable ? scheduledFor : '';
-  // Payment follows the timing, as place-order does (it derives the mode from scheduled_for): a
-  // delivery that is not ASAP is a booking — chosen, or about to be, since ASAP is unticked or
-  // unavailable — and is paid under the merchant's "scheduled" column; pickup, an ASAP delivery
-  // and dine-in under "asap".
-  const paymentModeKey: PaymentMode = channel === 'delivery' && !asapTicked ? 'scheduled' : 'asap';
+  // a time reads this: a time left in state after ASAP was ticked, after the order type changed,
+  // or after booking stopped being possible, never reaches place-order.
+  const bookedFor = timing.bookedFor;
+  // Payment follows the timing, as place-order does (it derives the mode from scheduled_for): an
+  // order that is not ASAP is a booking — chosen, or about to be, since ASAP is unticked or
+  // unavailable — and is paid under the merchant's "scheduled" column; an ASAP order, a pickup
+  // that cannot be booked and dine-in under "asap".
+  const paymentModeKey: PaymentMode = timing.paymentModeKey;
+  // The sentences of the chosen order type's timing (pickup has its own: "the time you collect it").
+  const copy = timingCopy(channel === 'pickup' ? 'pickup' : 'delivery');
   // What place-order will actually be told. Dine-in has no payment step, so it is sent
   // as 'cash' — and everything priced off the method has to read this, not `method`.
   const effectivePaymentMethod: PaymentMethod = isDineIn ? 'cash' : method;
@@ -657,8 +738,15 @@ export function CheckoutView({
     // red address box on a Pickup, or bring an old one back on the way to delivery.
     setFieldErrors({});
     setError(null);
-    // Slots are measured from the moment delivery is chosen, not from when the page opened.
-    if (next === 'delivery') setSlotClock(new Date());
+    // The timing belongs to the order type being left too. Pickup and delivery are booked on
+    // different hours, so a delivery time carried into Pickup would be re-pointed at the first
+    // pickup slot, a time the diner never chose; an untick of ASAP is a choice about that order
+    // type alone. Both start over, from ASAP where it is offered.
+    setScheduledFor('');
+    setScheduleDate('');
+    setAsapChoice(null);
+    // Slots are measured from the moment the order type is chosen, not from when the page opened.
+    setSlotClock(new Date());
   };
   // Card-only, and derived from the SELECTED tile so the summary row and the
   // "Place order" button re-price the instant the diner switches to cash or QR
@@ -1271,56 +1359,42 @@ export function CheckoutView({
 
     // Validate every field up front, then focus the first problem.
     const errs: Record<string, string> = {};
-    // A delivery with neither ASAP ticked nor a time chosen would silently become ASAP
-    // server-side (place-order derives the timing from scheduled_for) — at a branch where ASAP
-    // may not be on offer, and gated against the wrong payment matrix. Block it here. When
-    // neither is possible at all the button is disabled, and the guard further down says so.
-    // Pickup and dine-in are always now and never reach this.
+    // An order with neither ASAP ticked nor a time chosen would silently become ASAP server-side
+    // (place-order derives the timing from scheduled_for) — at a branch where ASAP may not be on
+    // offer (closed for pickup, "Accept ASAP delivery orders" off), and gated against the wrong
+    // payment matrix. Block it here, for a delivery and a pickup alike. When neither is possible
+    // at all the button is disabled, and the guards further down say so. Dine-in is always now
+    // and never reaches this.
     if (
-      channel === 'delivery' &&
-      (deliveryAsapAvailable || deliveryBookable) &&
+      currentTiming &&
+      (currentTiming.asapAvailable || currentTiming.bookable) &&
       !asapTicked &&
       !bookedFor
     )
-      errs.schedule = deliveryAsapAvailable
-        ? t('checkout.errors.timingRequired')
-        : t('checkout.errors.scheduleRequired');
-    // The list was measured when delivery was chosen, and filling in an address can take long
+      errs.schedule = currentTiming.asapAvailable ? t('checkout.errors.timingRequired') : t(copy.required);
+    // The list was measured when the order type was chosen, and filling in the form can take long
     // enough for the picked slot to fall inside the minimum lead time. Refresh the list (the
     // re-point effect moves a stale time to the next valid slot) and ask the diner to confirm
     // it, rather than letting place-order answer scheduled_too_soon.
     else if (
       bookedFor &&
       scheduling &&
+      (channel === 'pickup' || channel === 'delivery') &&
       Date.parse(bookedFor) < Date.now() + Math.max(0, scheduling.minLeadMinutes) * 60_000
     ) {
       // Measure the refreshed list now, with the same clock the re-render will use: when no time
-      // is left the order falls back to ASAP (or cannot be delivered), and "check the new time"
-      // would point at a time that does not exist.
+      // is left the order falls back to ASAP (or cannot be placed), and "check the new time"
+      // would point at a time that does not exist. The chosen order type's own list: a pickup's
+      // times are not a delivery's.
       const nowClock = new Date();
-      const fresh =
-        scheduling.enabled && bookingPolicy
-          ? buildScheduleDays({
-              timezone: scheduling.timezone,
-              openingHours: scheduling.openingHours,
-              scheduleWindows: bookingPolicy.windows,
-              closures: bookingPolicy.closures,
-              deliveryWindows: scheduling.deliveryWindows ?? null,
-              minLeadMinutes: scheduling.minLeadMinutes,
-              maxDays: scheduling.maxDays,
-              slotMinutes: scheduling.slotMinutes,
-              now: nowClock,
-              locale,
-              dayLabels: { today: todayLabel, tomorrow: tomorrowLabel },
-            })
-          : [];
+      const fresh = slotsFor(channel, nowClock);
       setSlotClock(nowClock);
       errs.schedule =
         fresh.length > 0
-          ? t('checkout.errors.scheduleStale')
-          : deliveryAsapAvailable
-            ? t('checkout.errors.scheduleNoneLeftAsap')
-            : t('checkout.errors.scheduleNoneLeft');
+          ? t(copy.stale)
+          : currentTiming?.asapAvailable
+            ? t(copy.noneLeftAsap)
+            : t(copy.noneLeft);
     }
     if (!name.trim()) errs.name = t('checkout.errors.nameRequired');
     const phoneDigits = phone.replace(/\D/g, '');
@@ -1371,15 +1445,12 @@ export function CheckoutView({
       setError(t('checkout.orderType.deliveryUnavailable'));
       return;
     }
-    if (channel === 'pickup' && !openNow) {
+    // The same for a pickup: not for now (closed, or no payment method for orders placed now) and
+    // not booked. A pickup that can be booked never gets here — the check above asks for a time —
+    // so the sentence points at a delivery when there is one.
+    if (channel === 'pickup' && !asapTicked && !bookedFor) {
       setError(
-        ordersPaused
-          ? t('checkout.orderType.paused')
-          : deliveryAsapAvailable
-            ? t('checkout.orderType.pickupClosedDeliveryOpen')
-            : deliveryOfferable
-              ? t('checkout.errors.pickupClosedScheduleInstead')
-              : t('checkout.orderType.pickupClosed'),
+        t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused }) ?? 'checkout.orderType.pickupClosed'),
       );
       return;
     }
@@ -1494,9 +1565,10 @@ export function CheckoutView({
         reward_id: appliedReward?.id,
         tip_amount: tipAmount || undefined,
         promo_code: promoState.status === 'applied' ? promoCode.trim() : undefined,
-        // Only a time the diner chose for a delivery that is not ASAP (bookedFor): an ASAP
-        // delivery, a pickup and a dine-in round send none, so no state, however stale, can
-        // smuggle a scheduled_for onto them — and with none, place-order takes the "now" path.
+        // Only a time the diner chose for a delivery or a pickup that is not ASAP (bookedFor): an
+        // ASAP order and a dine-in round send none, so no state, however stale, can smuggle a
+        // scheduled_for onto them — and with none, place-order takes the "now" path. A booked
+        // pickup is held until its kitchen time, ready for collection at this time.
         scheduled_for: bookedFor || undefined,
         gift_card_code: giftCardState.status === 'valid' ? giftCardCode.trim() : undefined,
         items: orderLines.items,
@@ -1616,14 +1688,33 @@ export function CheckoutView({
       // server's word for "now" — the ASAP box disables, as it would have on the next minute's
       // check — measure the time list from now and point at it, so the pickers take over. The
       // delivery-hours check above turns ASAP back on once delivery opens again.
-      if (body?.error === 'delivery_not_available_at_that_time' && asapTicked) {
+      if (channel === 'delivery' && body?.error === 'delivery_not_available_at_that_time' && asapTicked) {
         setDeliveryNow(false);
         setSlotClock(new Date());
         scheduleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-      // An ASAP delivery is judged at "now", so a refusal about "that time" is worded for now; and
-      // where pickup cannot be ordered either, it does not send the diner to Pickup.
-      const key = orderErrorKey(raw, { asap: asapTicked, bookable: timeChoosable, pickup: pickupAvailable });
+      // The same for a pickup for now: the branch closed (or paused) between the last check and
+      // this button. Take the server's word — the ASAP box goes, as it would on the next reload —
+      // and, where a pickup can still be booked, measure the time list from now and point at it.
+      // The open-now check above brings ASAP back once the branch opens again. While delivery
+      // follows opening hours (delivery hours off) it closed with the branch, so its ASAP goes
+      // too, the mirror of that check turning both back on; with delivery hours on, delivery
+      // keeps its own clock and its own minute check.
+      if (channel === 'pickup' && body?.error === 'branch_closed' && asapTicked) {
+        setOpenNow(false);
+        if (!deliveryHoursOn) setDeliveryNow(false);
+        setSlotClock(new Date());
+        scheduleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      // An order for now is judged at "now", so a refusal about "that time" is worded for now;
+      // where pickup cannot be ordered either, a delivery refusal does not send the diner to
+      // Pickup; and a pickup refused as closed says a pickup can be booked when one can.
+      const key = orderErrorKey(raw, {
+        channel: channel === 'pickup' || channel === 'delivery' ? channel : undefined,
+        asap: asapTicked,
+        bookable: timeChoosable,
+        pickup: pickupOrderable,
+      });
       // A failure with no code we know is logged as it came and shown as the generic line —
       // a raw status and JSON body is no use to a diner.
       if (!key) console.error('place_order_failed', raw);
@@ -1642,8 +1733,8 @@ export function CheckoutView({
       </header>
 
       <form className="space-y-5" onSubmit={handleSubmit}>
-        {/* The two ways to order: Pickup (prepared now) and Delivery, which is ASAP or booked for
-            a day and time — the ASAP checkbox and the Day / Time pickers under it. Dine-in never
+        {/* The two ways to order: Pickup and Delivery, each for now (ASAP) or booked for a day and
+            time — the ASAP checkbox and the Day / Time pickers under the radio. Dine-in never
             sees it — the order type is the table's, and it is always now. */}
         {!isDineIn && (
           <Card className="p-5">
@@ -1657,7 +1748,9 @@ export function CheckoutView({
                 type="button"
                 role="radio"
                 aria-checked={channel === 'pickup'}
-                disabled={!pickupAvailable}
+                // Live while a pickup can be had now OR booked: closed right now is not closed for
+                // a pickup collected this evening.
+                disabled={!pickupOrderable}
                 onClick={() => chooseOrderType('pickup')}
                 className={`focus-ring flex-1 rounded-full py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                   channel === 'pickup' ? 'bg-card text-foreground shadow-soft' : 'text-muted-foreground'
@@ -1682,29 +1775,30 @@ export function CheckoutView({
                 </button>
               )}
             </div>
-            {/* Closed for pickup is not closed for delivery: delivery may keep its own hours, so
-                the line points at the delivery that can be ordered now, or booked. */}
-            {channel === 'pickup' && !openNow && (
+            {/* Why a pickup cannot be had for now, pointing at what can: a pickup booked for later
+                first (the diner chose Pickup), then a delivery, which may keep its own hours, now or
+                booked (pickupNotNowKey). Closed for pickup is not closed for delivery. */}
+            {channel === 'pickup' && !pickupNowAvailable && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {ordersPaused
-                  ? t('checkout.orderType.paused')
-                  : deliveryAsapAvailable
-                    ? t('checkout.orderType.pickupClosedDeliveryOpen')
-                    : deliveryOfferable
-                      ? t('checkout.orderType.pickupClosedCanSchedule')
-                      : t('checkout.orderType.pickupClosed')}
+                {t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused }) ?? 'checkout.orderType.pickupClosed')}
               </p>
             )}
-            {channel === 'pickup' && openNow && !asapPayable && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {deliveryOfferable
-                  ? t('checkout.orderType.pickupNoPaymentCanSchedule')
-                  : t('checkout.orderType.pickupNoPayment')}
-              </p>
-            )}
-            {channel === 'pickup' && pickupAvailable && (
+            {/* A pickup that can only be had now keeps its one line. One that can also be booked
+                has the ASAP box below, which says the same thing. */}
+            {channel === 'pickup' && pickupNowAvailable && !timing.whenShown && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('checkout.orderType.pickupReady')}
+              </p>
+            )}
+            {/* The schedule error is normally drawn under the pickers, inside the When block. A
+                pickup whose booked time went stale at submit with no pickup time left after it falls
+                back to ASAP, and a pickup that can only be had now has no When block at all (it is
+                the plain pickup again), so the sentence saying the time is gone would vanish with
+                the block and the next press would place the order for now unexplained. Said here
+                instead. Delivery keeps its block (an ASAP-only delivery shows its fixed box). */}
+            {!timing.whenShown && fieldErrors.schedule && (
+              <p role="alert" className="mt-2 text-xs text-danger">
+                {fieldErrors.schedule}
               </p>
             )}
             {/* Two different statements, never the same sentence: a branch that does not
@@ -1712,10 +1806,10 @@ export function CheckoutView({
             {channel === 'delivery' && !canDeliver && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {!deliveryOffered
-                  ? pickupAvailable
+                  ? pickupOrderable
                     ? t('checkout.orderType.deliveryNotOfferedPickupOpen')
                     : t('checkout.orderType.deliveryNotOffered')
-                  : pickupAvailable
+                  : pickupOrderable
                     ? t('checkout.orderType.deliveryUnavailablePickupOpen')
                     : t('checkout.orderType.deliveryUnavailable')}
               </p>
@@ -1726,17 +1820,18 @@ export function CheckoutView({
               <p className="mt-2 text-xs text-muted-foreground">
                 {(asapOn && deliveryNow && !ordersPaused && !asapPayable) ||
                 (!!scheduling?.enabled && !scheduledPayable)
-                  ? pickupAvailable
+                  ? pickupOrderable
                     ? t('checkout.orderType.deliveryNoPaymentPickupOpen')
                     : t('checkout.orderType.deliveryNoPayment')
-                  : pickupAvailable
+                  : pickupOrderable
                     ? t('checkout.orderType.deliveryUnavailablePickupOpen')
                     : t('checkout.orderType.deliveryUnavailable')}
               </p>
             )}
             {/* A greyed-out Pickup with no reason reads as a broken button. While a delivery can
-                be ordered here, "the restaurant is closed" would contradict the form below it. */}
-            {channel === 'delivery' && !pickupAvailable && (
+                be ordered here, "the restaurant is closed" would contradict the form below it.
+                Pickup is greyed out only when it can be had neither now nor booked. */}
+            {channel === 'delivery' && !pickupOrderable && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {openNow
                   ? t('checkout.orderType.pickupNoPayment')
@@ -1747,27 +1842,29 @@ export function CheckoutView({
                       : t('checkout.orderType.pickupClosedNow')}
               </p>
             )}
-            {/* When: the ASAP checkbox, then the Day / Time pickers. The two exclude each other —
-                ticking ASAP clears the time and disables the pickers, choosing a time disables the
-                checkbox until the Time is back on "Choose a time" — and one of them has to be set
-                (validated at submit). The pickers are left out entirely when nothing can be
-                booked but ASAP can be placed ("Accept scheduled orders" off, no slot left, no
-                payment method for bookings): ASAP is then the delivery, ticked and fixed. And the
-                checkbox and its reason are left out entirely at a branch that does not take ASAP
-                deliveries ("Accept ASAP delivery orders" off): the pickers stand alone, and each
-                of them brings its own top margin. */}
-            {channel === 'delivery' && (deliveryAsapAvailable || deliveryBookable) && (
-              <div ref={scheduleSectionRef} className={asapOn ? 'mt-3' : undefined}>
-                {asapOn && (
+            {/* When: the ASAP checkbox, then the Day / Time pickers, for the chosen order type. The
+                two exclude each other — ticking ASAP clears the time and disables the pickers,
+                choosing a time disables the checkbox until the Time is back on "Choose a time" —
+                and one of them has to be set (validated at submit). The pickers are left out
+                entirely when nothing can be booked but ASAP can be placed ("Accept scheduled
+                orders" off, no slot left, no payment method for bookings): ASAP is then the order,
+                ticked and fixed — and a pickup in that state shows no block at all, as before it
+                could be booked. The checkbox is left out entirely at a branch that does not take
+                ASAP deliveries ("Accept ASAP delivery orders" off), and for a pickup that cannot be
+                had now (closed, no payment method for "now"): the pickers stand alone, and each of
+                them brings its own top margin. */}
+            {timing.whenShown && (
+              <div ref={scheduleSectionRef} className={timing.asapBoxShown ? 'mt-3' : undefined}>
+                {timing.asapBoxShown && (
                   <label
                     className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${
                       asapTicked ? 'border-primary bg-primary/5' : 'border-border'
-                    } ${deliveryAsapAvailable && timeChoosable && !scheduledFor ? 'cursor-pointer' : ''}`}
+                    } ${currentTiming?.asapAvailable && timeChoosable && !scheduledFor ? 'cursor-pointer' : ''}`}
                   >
                     <input
                       type="checkbox"
                       checked={asapTicked}
-                      disabled={!deliveryAsapAvailable || !timeChoosable || !!scheduledFor}
+                      disabled={!currentTiming?.asapAvailable || !timeChoosable || !!scheduledFor}
                       onChange={(e) => {
                         setAsapChoice(e.target.checked);
                         // Ticking ASAP clears the time: the two never both stand.
@@ -1788,8 +1885,9 @@ export function CheckoutView({
                 )}
                 {/* A disabled, unticked ASAP with no reason reads as a broken box. Only reached
                     while a booking is possible, so the pickers below are the way on. Delivery
-                    on its own hours is "not delivering at the moment", not "closed". */}
-                {asapOn && !deliveryAsapAvailable && (
+                    on its own hours is "not delivering at the moment", not "closed". A pickup's
+                    box is only drawn while it is available, so it needs none. */}
+                {channel === 'delivery' && asapOn && !deliveryAsapAvailable && (
                   <p className="mt-2 text-xs text-muted-foreground">
                     {!deliveryNow
                       ? deliveryHoursOn
@@ -1798,17 +1896,17 @@ export function CheckoutView({
                       : t('checkout.schedule.asapNoPayment')}
                   </p>
                 )}
-                {/* Day and time, drawn from delivery's own hours (its delivery windows while
-                    switched on, else opening hours), booking windows and closures. The old
-                    free-form datetime-local let a diner pick a moment the branch is shut and only
-                    told them after they had filled in the entire form. */}
-                {deliveryBookable && !bookingPolicy ? (
+                {/* Day and time, drawn from the order type's own hours (a delivery's windows while
+                    switched on, else opening hours, narrowed by the booking windows; a pickup's
+                    opening hours alone) and closures. The old free-form datetime-local let a diner pick a moment the branch
+                    is shut and only told them after they had filled in the entire form. */}
+                {currentTiming?.bookable && !bookingPolicy ? (
                   <p role="status" className="mt-3 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
                     {t('checkout.schedule.loading')}
                   </p>
-                ) : deliveryBookable && scheduleDays.length === 0 && !deliveryAsapAvailable ? (
+                ) : currentTiming?.bookable && scheduleDays.length === 0 && !currentTiming.asapAvailable ? (
                   <p className="mt-3 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
-                    {t('checkout.schedule.none')}
+                    {t(copy.none)}
                   </p>
                 ) : timeChoosable ? (
                   <>
@@ -1853,8 +1951,10 @@ export function CheckoutView({
                         </select>
                       </label>
                     </div>
+                    {/* What the time means: for a delivery, when the driver collects it; for a
+                        pickup, when the diner does. Either way the kitchen has it ready by then. */}
                     <p className="mt-2 text-xs text-muted-foreground">
-                      {t('checkout.schedule.hint')}
+                      {t(copy.hint)}
                     </p>
                   </>
                 ) : null}
@@ -2589,12 +2689,9 @@ export function CheckoutView({
               // disable it — the card that explains why is hidden for dine-in,
               // and a dead button with no reason is worse than no button.
               (!isDineIn && enabledMethods.length === 0) ||
-              (channel === 'pickup' && !openNow) ||
-              // Delivery with neither ASAP nor a slot to book. A missing choice between the two is
-              // not a dead button: submit says "Tick ASAP or choose a time" at the field.
-              (channel === 'delivery' &&
-                !deliveryAsapAvailable &&
-                (!deliveryBookable || (deliverySlotsKnown && !deliveryHasSlots))) ||
+              // A pickup or a delivery with neither ASAP nor a slot to book. A missing choice between
+              // the two is not a dead button: submit says "Tick ASAP or choose a time" at the field.
+              (currentTiming !== null && !currentTiming.orderable) ||
               (channel === 'delivery' && quoting) ||
               (channel === 'delivery' && enteringNewAddress && !addressCoords) ||
               // Paying by card needs Stripe's form on screen and ready to be checked.

@@ -11,6 +11,10 @@ import {
   type AvailabilityFilter, type AvailabilityItem, type SoldOutItem,
 } from './kitchen-model';
 
+/** On a phone a row's Sold out / Back on sale button is tapped over a 44px strip (an invisible
+ *  ::after reaching into the row's own padding), with nothing moved; the tablets keep theirs. */
+const PHONE_ROW_HIT = "relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2 max-sm:after:content-['']";
+
 /**
  * Every dish on the menu, with the way to mark it sold out or back on sale.
  *
@@ -100,7 +104,9 @@ export function AvailabilityPanel({
         <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: SUN.header }}>
           <ListChecks className="h-5 w-5" />
           <h2 id="kitchen-availability-title" className="text-[15px] font-semibold">{t('availability.title')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('availability.close')} title={t('availability.close')} className="ml-auto">
+          {/* A 44px target on a phone, where the panel is the whole screen and this is the way
+              out; the header keeps its height (negative margins), and the tablets their 20px icon. */}
+          <button type="button" onClick={onClose} aria-label={t('availability.close')} title={t('availability.close')} className="ml-auto max-sm:-my-3 max-sm:-mr-3 max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -115,7 +121,9 @@ export function AvailabilityPanel({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('availability.search')}
               maxLength={80}
-              className="h-10 w-full rounded-xl pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-[#FF6B2C]/40"
+              // 16px on a touch screen: iOS zooms the page into any field set smaller, and the
+              // board stayed zoomed after the panel closed.
+              className="h-10 w-full rounded-xl pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-[#FF6B2C]/40 [@media(pointer:coarse)]:text-base"
               style={{ background: SUN.card, border: `1px solid ${SUN.cardBorder}`, color: SUN.text }}
             />
           </label>
@@ -209,7 +217,7 @@ export function AvailabilityPanel({
                             type="button"
                             disabled={pending}
                             onClick={() => void run(item, onBackOnSale)}
-                            className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+                            className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60 ${PHONE_ROW_HIT}`}
                             style={{ background: '#DCF6E8', color: '#13794C' }}
                           >
                             {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -221,7 +229,7 @@ export function AvailabilityPanel({
                             disabled={pending}
                             onClick={() => void run(item, onSoldOut)}
                             aria-label={t('availability.markSoldOutItem', { item: item.name })}
-                            className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+                            className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60 ${PHONE_ROW_HIT}`}
                             style={{ background: SUN.card, border: '1px solid #F0A8A4', color: '#C0382F' }}
                           >
                             {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
@@ -237,7 +245,9 @@ export function AvailabilityPanel({
           )}
         </div>
 
-        <p className="px-4 py-2.5 text-[11px] leading-snug" style={{ color: SUN.muted, borderTop: `1px solid ${SUN.line}` }}>
+        {/* The panel's foot, so on a phone it keeps clear of the home indicator (the same 10px
+            wherever there is none). */}
+        <p className="px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 text-[11px] leading-snug" style={{ color: SUN.muted, borderTop: `1px solid ${SUN.line}` }}>
           {t('availability.help')}
         </p>
       </motion.div>

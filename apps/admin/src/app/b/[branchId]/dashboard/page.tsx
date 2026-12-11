@@ -46,6 +46,7 @@ import {
   readKitchen,
   readScheduled,
   readScheduledDeliveries,
+  bookingStateLabel,
   SCHEDULED_SOON_MS,
   spanOf,
   spanSince,
@@ -344,10 +345,10 @@ export default async function DashboardPage({ params }: Props) {
                   done: paymentMethodOn(
                     settings,
                     hasFeature(entitlements, 'card_payment'),
-                    // deliverySold, not deliveryEnabled: this asks which payment methods the
-                    // branch needs for the delivery it SELLS. A branch winding down is not being
-                    // set up for anything.
-                    deliverySold && settings.scheduling_enabled !== false,
+                    // Since 2026-12-12 a PICKUP can be booked too, so the "Booked for later"
+                    // column counts whenever the branch takes bookings at all, delivery sold or
+                    // not (setup-checklist.tsx paymentMethodOn).
+                    settings.scheduling_enabled !== false,
                   ),
                   href: branchSettingsHref,
                   hrefLabel: t('setup.payment.link'),
@@ -723,7 +724,7 @@ export default async function DashboardPage({ params }: Props) {
     href: `/b/${branchId}/payouts`,
   }));
 
-  // --- Schedule Delivery bookings -------------------------------------------------------
+  // --- Bookings (delivery and pickup) ----------------------------------------------------
   // Due times are the branch's wall clock, like everything else on this page: a New York
   // merchant reading a UTC host's "22:00" for a 6 pm delivery is how a booking gets missed.
   const clock = new Intl.DateTimeFormat(intlLocale, {
@@ -779,7 +780,8 @@ export default async function DashboardPage({ params }: Props) {
     title: `#${b.orderNumber}`,
     // The diner's name as they typed it.
     who: b.customerName,
-    pill: { label: t(`bookings.state.${b.state}`), tone: BOOKING_PILL[b.state] },
+    // A ready booked pickup reads "Ready for collection"; the tone still follows the state.
+    pill: { label: t(`bookings.state.${bookingStateLabel(b)}`), tone: BOOKING_PILL[b.state] },
     why: bookingWhy(b),
     at: bookedFor(b.dueMs),
     age:
@@ -890,13 +892,13 @@ export default async function DashboardPage({ params }: Props) {
       addsToTotal: bookings.needsActionOnlyHere,
       rows: bookingLines,
       keys: keysOf(bookings.rows),
-      href: `/b/${branchId}/orders?when=scheduled&channel=delivery`,
+      href: `/b/${branchId}/orders?when=scheduled`,
       destination: 'bookings',
       failed: Boolean(snapshot.scheduledDeliveries.error),
-      // A branch that does not deliver has nothing to book, but a booking taken before
-      // delivery was switched off here still has to go out, so an existing one keeps the
-      // bucket on screen. Same rule as dispatch-driver: never strand work in flight.
-      hidden: !deliveryEnabled && bookings.rows.length === 0,
+      // Pickups can be booked as well as deliveries (2026-12-12), so only a branch that takes
+      // no bookings at all has nothing here; a booking taken before the switch went off still
+      // keeps the bucket on screen. Same rule as dispatch-driver: never strand work in flight.
+      hidden: settings.scheduling_enabled === false && bookings.rows.length === 0,
     },
     {
       id: 'scheduled',
@@ -976,7 +978,7 @@ export default async function DashboardPage({ params }: Props) {
 
   return (
     <div className="container max-w-6xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('header.title')}</h1>
         <p className="mt-1 text-muted-foreground">
           {t('header.subtitle', { branch: branch.name })}
@@ -984,7 +986,7 @@ export default async function DashboardPage({ params }: Props) {
       </header>
 
       {trialDays !== null && (
-        <Card className="mb-6 flex items-center justify-between gap-4 border-amber-500/40 bg-amber-500/5 p-4 px-2 lg:px-4">
+        <Card className="mb-6 flex flex-wrap items-center justify-between gap-4 border-amber-500/40 bg-amber-500/5 p-4 px-2 lg:px-4">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-500/15 text-amber-600">
               <Sparkles className="h-5 w-5" />

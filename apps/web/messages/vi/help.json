@@ -26,7 +26,7 @@
         },
         "scheduleLater": {
           "q": "Tôi có thể hẹn giờ cho đơn hàng không?",
-          "a": "Được, với đơn giao hàng. Chọn “Giao hàng”, bỏ chọn “Càng sớm càng tốt” nếu có, rồi chọn ngày và giờ — đó là lúc tài xế đến nhà hàng lấy món để giao cho bạn, và bếp sẽ chuẩn bị xong trước giờ đó. Nếu để chọn “Càng sớm càng tốt” (ở nhà hàng có lựa chọn này), đơn sẽ được chuyển vào bếp ngay khi bạn đặt. Đơn Tự đến lấy luôn được chuẩn bị ngay khi bạn đặt."
+          "a": "Được, với cả Tự đến lấy và Giao hàng, ở nhà hàng có nhận hẹn giờ. Chọn “Tự đến lấy” hoặc “Giao hàng”, bỏ chọn “Càng sớm càng tốt” nếu có, rồi chọn ngày và giờ. Với Tự đến lấy, đó là giờ bạn đến lấy món, và món sẽ sẵn sàng trước giờ đó. Với Giao hàng, đó là lúc tài xế đến nhà hàng lấy món để giao cho bạn, và bếp sẽ chuẩn bị xong trước giờ đó. Nếu để chọn “Càng sớm càng tốt” (ở nhà hàng có lựa chọn này), đơn sẽ được chuyển vào bếp ngay khi bạn đặt."
         },
         "customizeItem": {
           "q": "Tôi có thể tùy chỉnh món (thêm topping, không hành, v.v.) không?",

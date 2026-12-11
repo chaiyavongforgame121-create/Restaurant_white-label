@@ -14,7 +14,14 @@
     "pickupTitle": "Pickup is closed right now.",
     "deliveryOpen": "Delivery is open — you can order a delivery now.",
     "deliveryOpenCanSchedule": "Delivery is open — order a delivery now, or book one for later.",
-    "canScheduleDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a delivery for later."
+    "deliveryOpenCanBookPickup": "Delivery is open — order a delivery now, or book a pickup for later.",
+    "deliveryOpenCanScheduleBoth": "Delivery is open — order a delivery now, or book a delivery or a pickup for later.",
+    "canScheduleDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a delivery for later.",
+    "canBookPickup": "Pickup is available during business hours — you can still book a pickup for later.",
+    "canBookPickupDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a pickup for later.",
+    "canScheduleBoth": "Pickup and ASAP delivery are available during business hours — you can still book a pickup or a delivery for later.",
+    "canScheduleBothNoAsap": "Pickup is available during business hours — you can still book a pickup or a delivery for later.",
+    "canScheduleBothDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a pickup or a delivery for later."
   },
   "reviews": {
     "count": "{count, plural, one {# customer review} other {# customer reviews}}"

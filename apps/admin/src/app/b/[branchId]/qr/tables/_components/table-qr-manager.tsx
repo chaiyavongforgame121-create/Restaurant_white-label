@@ -351,7 +351,7 @@ export function TableQrManager({
 
   return (
     <div className="container max-w-5xl py-8">
-      <header className="no-print mb-6 flex flex-wrap items-end justify-between gap-3 px-2 pl-16 lg:px-0">
+      <header className="no-print mb-6 flex flex-wrap items-end justify-between gap-3 px-2 lg:px-0">
         <div>
           <h1 className="font-display text-3xl font-bold">{tr('tables.title')}</h1>
           <p className="mt-1 max-w-2xl text-muted-foreground">

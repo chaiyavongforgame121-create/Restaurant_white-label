@@ -269,7 +269,7 @@ export function FloorBoard({
 
   return (
     <div className="container max-w-6xl py-8">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3 px-2 pl-16 lg:px-0">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3 px-2 lg:px-0">
         <div>
           <h1 className="font-display text-3xl font-bold">{t('header.title')}</h1>
           <p className="mt-1 max-w-2xl text-muted-foreground">

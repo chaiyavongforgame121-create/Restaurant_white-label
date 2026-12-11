@@ -83,6 +83,7 @@
     "branches": "Branches",
     "franchise": "Franchise",
     "slugLine": "<mono>{slug}</mono> · {plan} · {price}/mo",
+    "monthlyDiscount": "{hasCode, select, yes {{code}} other {Monthly discount}} −{amount}/mo (list {list}){hasEnd, select, yes { · until {date}} other {}}",
     "rowLabel": "{name} — {lamps}. {branchCount}, {qualifier}. Open details.",
     "reactivated": "Reactivated"
   },
@@ -216,6 +217,7 @@
       "title": "Package",
       "plan": "Plan",
       "monthly": "Monthly",
+      "monthlyDiscount": "Net of {hasCode, select, yes {code {code}} other {a monthly discount}}: −{amount} a month off the {list} list price, {hasEnd, select, yes {until {date}} other {every month}}",
       "paidThrough": "Paid through",
       "lapsed": "Lapsed",
       "seats": "Seats",
@@ -248,7 +250,8 @@
       "bodyExtendLive": "Adds 1 month to the {plan} package the tenant already has{hasPrice, select, yes { at {price}/mo} other {}} for {seats, plural, one {# branch} other {# branches}}: paid through {from} becomes {to}. The store is still live, so diners notice nothing.",
       "bodyRebill": "Re-bills the {plan} package the tenant already has{hasPrice, select, yes { at {price}/mo} other {}} for {seats, plural, one {# branch} other {# branches}}, paid through {to}. The storefront comes back on the diner’s next request.",
       "bodyConvert": "Moves {name} off {current} and onto {plan}{hasPrice, select, yes { at {price}/mo} other {}} for {seats, plural, one {# branch} other {# branches}}, paid through {to}. The storefront comes back on the diner’s next request.",
-      "warningSuspended": "{suspended} of {total} branches are also platform-suspended and will keep returning 404 after this. Restore them separately."
+      "warningSuspended": "{suspended} of {total} branches are also platform-suspended and will keep returning 404 after this. Restore them separately.",
+      "monthlyDiscount": "{hasPrice, select, yes {The price above is the list price. } other {}}{hasCode, select, yes {Code {code}} other {The monthly discount}} still comes off the monthly bill {hasEnd, select, yes {until {date}} other {every month}}: on the current package that is −{amount}, so the restaurant is billed {net}/mo, not {list}."
     }
   },
   "stripe": {

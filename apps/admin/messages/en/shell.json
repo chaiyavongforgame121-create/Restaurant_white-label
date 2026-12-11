@@ -47,6 +47,10 @@
     "closeMenu": "Close menu",
     "branchDashboard": "{branch} dashboard"
   },
+  "mobileNav": {
+    "label": "Main sections",
+    "more": "More"
+  },
   "theme": {
     "switchToLight": "Switch to light mode",
     "switchToDark": "Switch to dark mode",
@@ -209,5 +213,73 @@
     },
     "branchHoursOnly": "You can set this branch’s opening hours and closures here. Its name, address, tax, payments and storefront are changed by the owner or an admin.",
     "addBranchOwnerOnly": "Only the owner can add a branch, because each new branch adds a paid branch seat to the plan."
+  },
+  "install": {
+    "rowTitle": "Install app",
+    "rowInstalled": "Installed",
+    "cta": "Install",
+    "bannerTitle": "Put FavorNoms Merchant on your home screen",
+    "bannerBody": "Opens full screen in one tap: orders, menu and the till, like any other app.",
+    "bannerIos": "Tap <b>Share</b>, then <b>Add to Home Screen</b>.",
+    "bannerInApp": "Open this page in Chrome or Safari first, then add it to your home screen.",
+    "showMe": "Show me how",
+    "notNow": "Not now",
+    "close": "Close",
+    "sheetTitle": "Install FavorNoms Merchant",
+    "sheetIntro": "Then open it from your home screen like any other app: full screen, no address bar.",
+    "iphoneSignIn": "On iPhone and iPad the installed app keeps its own sign-in: open it from the home screen and sign in once inside it.",
+    "alreadyInstalled": "Already installed? Look for the FavorNoms icon on your home screen.",
+    "copyLink": "Copy link",
+    "copied": "Link copied",
+    "done": "Got it",
+    "steps": {
+      "iosSafari": {
+        "share": "Tap <b>Share</b> (the square with an arrow pointing up) at the bottom of Safari. If you don’t see it, tap <b>⋯</b> first.",
+        "add": "Scroll down and tap <b>Add to Home Screen</b>.",
+        "confirm": "Tap <b>Add</b> at the top right."
+      },
+      "ipadSafari": {
+        "share": "Tap <b>Share</b> (the square with an arrow pointing up) at the top right of Safari, next to the address bar.",
+        "add": "Tap <b>Add to Home Screen</b>.",
+        "confirm": "Tap <b>Add</b>."
+      },
+      "iosOtherBrowser": {
+        "share": "Tap <b>Share</b>: in Chrome it is in the address bar, in other browsers it is in the menu.",
+        "add": "Tap <b>Add to Home Screen</b> (you may need to tap <b>More</b> to see it).",
+        "safari": "Not there? Open this page in <b>Safari</b> and add it from there."
+      },
+      "inAppBrowser": {
+        "why": "This page is open inside another app (LINE, Facebook…), which can’t install apps.",
+        "open": "Tap the menu (<b>⋯</b> or <b>⋮</b>) and choose <b>Open in browser</b>, or copy the link below and paste it into Chrome or Safari.",
+        "then": "In the browser, open the menu again and add FavorNoms to your home screen."
+      },
+      "android": {
+        "menu": "Tap <b>⋮</b> at the top right of Chrome.",
+        "install": "Tap <b>Install app</b> (or <b>Add to Home screen</b>).",
+        "confirm": "Tap <b>Install</b>."
+      },
+      "desktopChromium": {
+        "icon": "Click the install icon at the right end of the address bar.",
+        "menu": "No icon? Open the browser menu (<b>⋮</b> or <b>⋯</b>): in Chrome choose <b>Cast, save, and share</b> › <b>Install page as app</b>; in Edge choose <b>Apps</b> › <b>Install this site as an app</b>.",
+        "confirm": "Click <b>Install</b>."
+      },
+      "desktopSafari": {
+        "menu": "In the menu bar choose <b>File</b> › <b>Add to Dock</b>.",
+        "confirm": "Click <b>Add</b>."
+      },
+      "desktopFirefox": {
+        "cannot": "Firefox on a computer can’t install web apps.",
+        "other": "Open this page in Chrome, Edge or Safari to install it."
+      },
+      "unknown": {
+        "browser": "Open this page in Chrome (Android or computer) or Safari (iPhone or iPad).",
+        "menu": "Open the browser menu and choose <b>Install app</b> or <b>Add to Home Screen</b>."
+      }
+    }
+  },
+  "update": {
+    "ready": "A new version of FavorNoms is ready.",
+    "reload": "Reload",
+    "later": "Later"
   }
 }

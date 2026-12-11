@@ -587,36 +587,122 @@ export interface BillingDiscountQuote {
   oneTimeTotal: number;
   amountOff: number;
   netTotal: number;
+  /**
+   * The monthly side (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md). A server from
+   * before monthly discounts sends none of these keys: then `monthlyTotal` and `monthlyNet` are
+   * null — "not said", so the page keeps its own list price — and nothing comes off.
+   *
+   * `monthlyTotal` is the selection's monthly bill at list price.
+   */
+  monthlyTotal: number | null;
+  /** Off each month: the typed code's monthly part, or else the restaurant's running discount. */
+  monthlyOff: number;
+  /** What is paid each month after it — what request_package_change compares p_expected_monthly with. */
+  monthlyNet: number | null;
+  /** How many months `monthlyOff` runs for; null is every month (or nothing off). */
+  monthlyMonths: number | null;
+  /** The code itself comes off the monthly bill ("Monthly bill too" is ticked on it). */
+  appliesToMonthly: boolean;
+  /**
+   * Where `monthlyOff` comes from: 'code' is the typed code's own monthly part; 'running' is the
+   * discount the restaurant already has, carried onto this request because the typed code has
+   * none; null when nothing comes off the monthly bill.
+   */
+  monthlyFrom: 'code' | 'running' | null;
 }
+
+/** A whole number of months from 1 to 120, or null — the range billing_discount_codes allows. */
+function monthsOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 120 ? n : null;
+}
+
+/** A money figure the server may not have sent: null when absent or unreadable, never below 0. */
+function moneyOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
+// A failed read carries no reason: "that code is not valid" would be a claim about a code
+// nobody looked at, and a merchant told that about a real code stops trying it.
+const DENIED_QUOTE: BillingDiscountQuote = {
+  valid: false,
+  oneTimeTotal: 0,
+  amountOff: 0,
+  netTotal: 0,
+  monthlyTotal: null,
+  monthlyOff: 0,
+  monthlyNet: null,
+  monthlyMonths: null,
+  appliesToMonthly: false,
+  monthlyFrom: null,
+};
 
 /**
  * Price a code against a selection. The server does the arithmetic and returns the
  * amount; nothing here is ever sent back as a price. A failed read refuses the code
  * rather than granting a discount nobody validated.
+ *
+ * A blank code is refused here without a call: the box's Apply means "price THIS code", and an
+ * empty box is not one. Asking what a selection costs with no code is quoteWithoutDiscountCode.
  */
 export async function validateBillingDiscount(
   supabase: FavornomsClient,
   args: { restaurantId: string; code: string; selection: PackageSelection },
 ): Promise<BillingDiscountQuote> {
-  // A failed read carries no reason: "that code is not valid" would be a claim about a code
-  // nobody looked at, and a merchant told that about a real code stops trying it.
-  const denied: BillingDiscountQuote = {
-    valid: false,
-    oneTimeTotal: 0,
-    amountOff: 0,
-    netTotal: 0,
-  };
-  if (!args.restaurantId || !args.code.trim()) return { ...denied, reason: 'invalid_code' };
+  if (!args.restaurantId || !args.code.trim()) return { ...DENIED_QUOTE, reason: 'invalid_code' };
+  return readDiscountQuote(supabase, args.restaurantId, args.code.trim(), args.selection);
+}
+
+/**
+ * What a selection costs with NO code: validate_billing_discount with a blank code, which since
+ * 20261212100000 answers the no-code price — valid, nothing off once, and the restaurant's running
+ * monthly discount carried onto the monthly bill exactly as request_package_change would carry it
+ * (`monthlyFrom: 'running'`, or null when it would not: none runs, or it ends inside the month the
+ * request would start). It is not a guess at a code, so the server neither throttles it nor counts
+ * it toward the guessing limit.
+ *
+ * It is how the plan page prices a package the restaurant does not have yet (another branch count)
+ * while a discount runs: the entitlements price that discount on the package it has now, and a
+ * percent of a bigger bill is not the same figure. docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md.
+ *
+ * A failed read answers `valid: false` with no monthly figures, so a caller falls back to saying
+ * the discount comes off without saying how much. A server from before that migration refused a
+ * blank code; nothing calls this there, because no discount can be running on one.
+ */
+export async function quoteWithoutDiscountCode(
+  supabase: FavornomsClient,
+  args: { restaurantId: string; selection: PackageSelection },
+): Promise<BillingDiscountQuote> {
+  if (!args.restaurantId) return { ...DENIED_QUOTE };
+  return readDiscountQuote(supabase, args.restaurantId, '', args.selection);
+}
+
+/** validate_billing_discount for one code ('' for none), read into the page's shape. */
+async function readDiscountQuote(
+  supabase: FavornomsClient,
+  restaurantId: string,
+  code: string,
+  selection: PackageSelection,
+): Promise<BillingDiscountQuote> {
+  // A copy each time: the answer is the caller's to keep.
+  const denied = { ...DENIED_QUOTE };
   try {
+    // A blank p_code is the server's "no code" (see quoteWithoutDiscountCode); a typed one is
+    // trimmed by the caller.
     const { data, error } = await supabase.rpc('validate_billing_discount', {
-      p_restaurant_id: args.restaurantId,
-      p_code: args.code.trim(),
-      p_plan_code: args.selection.planCode,
-      p_branch_seats: seatsOf(args.selection),
+      p_restaurant_id: restaurantId,
+      p_code: code,
+      p_plan_code: selection.planCode,
+      p_branch_seats: seatsOf(selection),
       p_delivery_branch_ids: NO_DELIVERY_BRANCHES,
     });
     if (error || !data || typeof data !== 'object') return denied;
     const d = data as Record<string, unknown>;
+    const monthlyOff = Math.max(0, num(d.monthly_off));
+    const monthlyFrom = d.monthly_from === 'code' || d.monthly_from === 'running' ? d.monthly_from : null;
     return {
       valid: d.valid === true,
       reason: str(d.reason) ?? undefined,
@@ -624,6 +710,16 @@ export async function validateBillingDiscount(
       oneTimeTotal: num(d.one_time_total),
       amountOff: num(d.amount_off),
       netTotal: num(d.net_total),
+      monthlyTotal: moneyOrNull(d.monthly_total),
+      monthlyOff,
+      monthlyNet: moneyOrNull(d.monthly_net),
+      // A month count with nothing coming off describes nothing.
+      monthlyMonths: monthlyOff > 0 ? monthsOrNull(d.monthly_months) : null,
+      appliesToMonthly: d.applies_to_monthly === true,
+      // Where it came from only matters when something comes off. Money off with no source named
+      // is credited to the code that was typed, the one thing this call was asked about — or,
+      // with no code typed, to the only other thing it can be: the discount already running.
+      monthlyFrom: monthlyOff > 0 ? (monthlyFrom ?? (code ? 'code' : 'running')) : null,
     };
   } catch {
     return denied;
@@ -636,8 +732,16 @@ export interface DiscountCode {
   description: string | null;
   kind: 'percent' | 'fixed' | string;
   value: number;
-  /** Empty means every one-time charge. */
+  /** Empty means every one-time charge. It names ONE-TIME charges only, whatever applies_to_monthly says. */
   product_codes: string[];
+  /**
+   * The code also comes off the monthly bill — the whole bill, every branch — at the same kind and
+   * value ("Monthly bill too"). False on every code made before 20261212100000, which keep coming
+   * off one-time charges only.
+   */
+  applies_to_monthly: boolean;
+  /** For how many months the monthly part runs, 1–120; null is every month for as long as the plan runs. */
+  monthly_months: number | null;
   max_redemptions: number | null;
   redemption_count: number;
   per_restaurant_limit: number;
@@ -658,7 +762,12 @@ export interface DiscountRedemption {
   restaurant_id: string | null;
   restaurant_name: string | null;
   request_id: string | null;
+  /** One-time dollars off. */
   amount_off: number;
+  /** Off each month, as priced when this use was taken; 0 for a code without a monthly part. */
+  monthly_amount_off: number;
+  /** How many months that monthly part was given for; null is every month (or none). */
+  monthly_months: number | null;
   /**
    * A use is taken when the merchant SUBMITS: 'reserved' while the request waits for the
    * platform, 'redeemed' once it is approved. Rejecting or replacing the request deletes a
@@ -685,6 +794,10 @@ function normalizeDiscountCode(row: unknown): DiscountCode {
     product_codes: Array.isArray(r.product_codes)
       ? r.product_codes.filter((c): c is string => typeof c === 'string')
       : [],
+    // Absent on a server from before monthly discounts: every code there is one-time only.
+    applies_to_monthly: r.applies_to_monthly === true,
+    // The table refuses months without the toggle; a payload that has them anyway is read the same.
+    monthly_months: r.applies_to_monthly === true ? monthsOrNull(r.monthly_months) : null,
     max_redemptions: r.max_redemptions === null || r.max_redemptions === undefined
       ? null
       : Math.trunc(num(r.max_redemptions)),
@@ -756,6 +869,9 @@ export async function listDiscountRedemptions(
       restaurant_name: str(r.restaurant_name),
       request_id: str(r.request_id),
       amount_off: num(r.amount_off),
+      // Absent before monthly discounts: nothing came off a monthly bill then.
+      monthly_amount_off: Math.max(0, num(r.monthly_amount_off)),
+      monthly_months: monthsOrNull(r.monthly_months),
       // A row from before reservations existed was only ever written on approval.
       status: typeof r.status === 'string' ? r.status : 'redeemed',
       redeemed_at: String(r.redeemed_at ?? ''),
@@ -773,8 +889,24 @@ export interface BillingRequest {
   /** Legacy: ['delivery'] on a request filed before 2026-10-24. Every new request carries []. */
   addons: string[];
   branch_seats: number;
-  /** The plan's price per branch × branch_seats, priced by the server from the catalog. */
+  /**
+   * What will be paid each month: the plan's price per branch × branch_seats from the catalog,
+   * NET of `monthly_discount` since 20261212100000 (the same convention as one_time_total).
+   */
   monthly_total: number;
+  /**
+   * Off each month — the typed code's monthly part, or the restaurant's running discount carried
+   * onto this request. 0 when nothing comes off, and on every row from before monthly discounts.
+   * The list price is monthly_total + monthly_discount.
+   */
+  monthly_discount: number;
+  /** For how many months that discount runs; null is every month (or none). */
+  monthly_discount_months: number | null;
+  /**
+   * Activated by the system the moment it was filed, because it came to $0 today and $0 a month
+   * thanks to a discount — no one at FavorNoms decided it. False on every older row.
+   */
+  auto_approved: boolean;
   /**
    * Legacy: the branches a request filed before 2026-10-24 asked to deliver from. Every new
    * request carries [], and nothing acts on it: delivery is in the plan at every branch.
@@ -824,6 +956,10 @@ function normalizeRequest(row: unknown): BillingRequest {
     addons: Array.isArray(r.addons) ? r.addons.filter((a): a is string => typeof a === 'string') : [],
     branch_seats: Math.max(1, Math.trunc(num(r.branch_seats, 1))),
     monthly_total: num(r.monthly_total),
+    // Absent on a server from before monthly discounts: nothing came off, nothing activated itself.
+    monthly_discount: Math.max(0, num(r.monthly_discount)),
+    monthly_discount_months: num(r.monthly_discount) > 0 ? monthsOrNull(r.monthly_discount_months) : null,
+    auto_approved: r.auto_approved === true,
     delivery_branch_ids: Array.isArray(r.delivery_branch_ids)
       ? r.delivery_branch_ids.filter((b): b is string => typeof b === 'string')
       : [],
@@ -849,6 +985,9 @@ function normalizeRequest(row: unknown): BillingRequest {
   };
 }
 
+/** What requestPackageChange returns: the filed row, plus the new entitlements when it activated itself. */
+export type FiledBillingRequest = BillingRequest & { entitlements?: Entitlements };
+
 /**
  * Queue a package change for platform approval. This is the live rail while
  * Stripe is dormant; once Stripe is configured the plan page routes to Checkout
@@ -870,7 +1009,13 @@ function normalizeRequest(row: unknown): BillingRequest {
  * the server prices the selection differently (an operator edited the code, the catalog
  * was repriced) it files nothing and this THROWS 'quote_changed:<one-time>:<monthly>' with
  * the server's figures, which the plan page reads back (readQuoteChange) and asks about.
- * Left out, nothing is compared.
+ * Left out, nothing is compared. expectedMonthly is the NET monthly figure (after the code's
+ * monthly part or the running discount) — the one the server compares since 20261212100000.
+ *
+ * A request that comes to $0 today and $0 a month because of a discount is activated by the
+ * server on the spot (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §5): the answer
+ * then has `auto_approved: true`, status 'approved', and the restaurant's new entitlements, which
+ * this returns as `entitlements` so the page can show the plan active without another read.
  */
 export async function requestPackageChange(
   supabase: FavornomsClient,
@@ -882,7 +1027,7 @@ export async function requestPackageChange(
     expectedOneTime?: number | null;
     expectedMonthly?: number | null;
   },
-): Promise<BillingRequest> {
+): Promise<FiledBillingRequest> {
   const { data, error } = await supabase.rpc('request_package_change', {
     p_restaurant_id: args.restaurantId,
     p_plan_code: args.selection.planCode,
@@ -903,7 +1048,12 @@ export async function requestPackageChange(
   if (d.ok === false) {
     throw new Error(`discount_invalid:${typeof d.reason === 'string' && d.reason ? d.reason : 'invalid_code'}`);
   }
-  return normalizeRequest(data);
+  const filed: FiledBillingRequest = normalizeRequest(data);
+  // Entitlements only travel with an activation; anything else is not the restaurant's state.
+  if (filed.auto_approved && d.entitlements && typeof d.entitlements === 'object') {
+    filed.entitlements = parseEntitlements(d.entitlements);
+  }
+  return filed;
 }
 
 /** The restaurant's own pending request, if any. */

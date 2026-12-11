@@ -382,6 +382,9 @@ begin
          from pg_proc p
         where p.oid = to_regprocedure('public.is_branch_open_for(uuid,text,timestamptz)')));
 
+    -- Pins the body as 20261116100000 left it. 20261212110000 (booked pickups follow opening hours)
+    -- adds one line to it, so on a database past that migration this one check reads the newer
+    -- body and fails; pickup_bookings_follow_opening_hours.sql section 0 pins the current body.
     v_want := pg_temp.norm(replace(c_live_trigger, 'public.is_branch_open(new.branch_id, new.scheduled_for)',
                                    'public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for)'));
     v_have := pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_scheduled_time()')));

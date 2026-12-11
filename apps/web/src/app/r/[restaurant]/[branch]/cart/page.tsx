@@ -33,8 +33,9 @@ export default async function CartPage({ params }: Props) {
         // are different sentences on the gate.
         deliveryOffered={scheduleDelivery.offered}
         // is_branch_open, read once by resolveScheduleDelivery: closed for pickup puts Delivery
-        // first and says when Pickup can be had.
+        // first and says when Pickup can be had, or that it can be booked for later.
         pickupOpenNow={scheduleDelivery.openNow}
+        canSchedulePickup={scheduleDelivery.canSchedulePickup}
       />
       <TablePinNotice />
       <CartView branchId={tenant.branch.id} storefrontVersion={version.version} />

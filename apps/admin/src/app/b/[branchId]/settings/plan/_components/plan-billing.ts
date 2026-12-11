@@ -16,6 +16,7 @@ import type {
 } from '@favornoms/database/queries';
 import type { Entitlements } from '@favornoms/shared';
 import { cardMayBeCharged, cardStepError, type CardStepError } from './plan-copy';
+import { discountCoversMonth } from './plan-model';
 
 const DAY_MS = 86_400_000;
 
@@ -291,9 +292,21 @@ export function invoiceStatusKey(status: string | null | undefined): 'paid' | 'o
  * refuses to approve anything for a Stripe-managed restaurant by hand (stripe_managed). Filing it
  * a manual request while the switch is off would leave it waiting for a team that can never say
  * yes (UIM-5).
+ *
+ * A request that carries a MONTHLY discount is never paid by card
+ * (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §7): Stripe would bill the full monthly
+ * price every month, so billing_checkout_context refuses it (monthly_discount_needs_team) and the
+ * team invoices it instead — or the server activates it at once when it comes to $0. A restaurant
+ * already paying by card cannot have such a request (its code is refused with
+ * monthly_needs_invoice), so the card rail is left as it is.
  */
-export function paysByCard(billing: Pick<BillingRailInfo, 'stripeEnabled' | 'rail'>): boolean {
-  return billing.stripeEnabled || billing.rail === 'stripe';
+export function paysByCard(
+  billing: Pick<BillingRailInfo, 'stripeEnabled' | 'rail'>,
+  /** The request being sent (or the one waiting) takes money off the monthly bill. */
+  carriesMonthlyDiscount = false,
+): boolean {
+  if (billing.rail === 'stripe') return true;
+  return billing.stripeEnabled && !carriesMonthlyDiscount;
 }
 
 /**
@@ -780,6 +793,31 @@ export type DashboardBillingCard =
    */
   | { kind: 'cancelling'; on: string; daysLeft: number };
 
+/**
+ * A manual-rail package whose running monthly discount makes it free renews itself
+ * (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md, decision 6): billing_expire_tick rolls
+ * the period forward a month within the hour before it ends, so "the storefront stops on {date}"
+ * would be false every month for a restaurant on, say, 100% off every month.
+ *
+ * The tick's own test, on what the entitlements carry: an active (not trialing) subscription, a
+ * list price above $0 that the discount takes off in full (a catalog edited to $0 is not a
+ * discount and renews nothing), and a discount that covers the whole month after the deadline —
+ * which on this rail IS the period end. In an N-month discount's last month that fails, and the
+ * countdown comes back: that month is the last free one. A payload from before monthly discounts
+ * has no discount, so nothing changes for it.
+ */
+export function freeMonthRenewsItself(
+  ent: Pick<Entitlements, 'status' | 'entitledThrough'> &
+    Partial<Pick<Entitlements, 'monthlyListTotal' | 'monthlyDiscount' | 'monthlyDiscountEndsAt'>>,
+): boolean {
+  if (ent.status !== 'active' || !ent.entitledThrough) return false;
+  const list = ent.monthlyListTotal ?? 0;
+  const off = ent.monthlyDiscount ?? 0;
+  if (!(list > 0) || Math.round(off * 100) < Math.round(list * 100)) return false;
+  const deadline = Date.parse(ent.entitledThrough);
+  return Number.isFinite(deadline) && discountCoversMonth(ent.monthlyDiscountEndsAt ?? null, deadline);
+}
+
 /** Whole days until `iso` (0 on the last day), or null when it is unreadable or past the warning. */
 function daysUntil(iso: string, nowMs: number): number | null {
   const ms = Date.parse(iso);
@@ -803,7 +841,9 @@ function daysUntil(iso: string, nowMs: number): number | null {
  * `billing` is null when it was not read, and MANUAL_RAIL when the read failed.
  */
 export function dashboardBillingCard(args: {
-  entitlements: DashboardEntitlements & Pick<Entitlements, 'billingEndsAt'>;
+  entitlements: DashboardEntitlements &
+    Pick<Entitlements, 'billingEndsAt'> &
+    Partial<Pick<Entitlements, 'monthlyListTotal' | 'monthlyDiscount' | 'monthlyDiscountEndsAt'>>;
   billing: BillingRailInfo | null;
   nowMs: number;
 }): DashboardBillingCard {
@@ -811,6 +851,8 @@ export function dashboardBillingCard(args: {
   const days = expiryDaysLeft(entitlements, nowMs);
   const detail = billing && billing.rail === 'stripe' ? billing : null;
   if (entitlements.billingRail !== 'stripe' && !detail) {
+    // A free month renews itself: there is no end to count down to (freeMonthRenewsItself).
+    if (freeMonthRenewsItself(entitlements)) return { kind: 'none' };
     return days !== null ? { kind: 'expiry', daysLeft: days } : { kind: 'none' };
   }
   if (!entitlements.entitled) return { kind: 'none' };

@@ -82,7 +82,7 @@ export function HqView({ branchId, initialMonths, reports, error }: Props) {
   };
 
   const header = (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-3 px-2 pl-16 lg:px-0">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-3 px-2 lg:px-0">
       <div>
         <h1 className="flex items-center gap-2 font-display text-3xl font-bold">
           <Landmark className="h-7 w-7 text-primary" /> {t('title')}

@@ -12,11 +12,20 @@ import {
 } from '@favornoms/shared';
 import {
   MAX_SEATS,
+  activatesFree,
+  addCalendarMonth,
+  appliedMonthly,
   branchRows,
   canQuote,
+  carriedQuote,
+  carriedQuoteKey,
+  carriesMonthlyDiscount,
+  discountCoversMonth,
   fallbackOverview,
   isDirty,
   minimumSeats,
+  monthlyQuote,
+  needsCarriedQuote,
   netOneTime,
   normalizeSelection,
   openingSelection,
@@ -124,6 +133,9 @@ const paidState = (over: Partial<BillingPaidState> = {}): BillingPaidState => ({
   ...NOTHING_PAID,
   ...over,
 });
+
+// The page's clock for the monthly-discount cases: 2026-12-12, the day the feature was written.
+const NOW = Date.parse('2026-12-12T12:00:00Z');
 
 const ent = (over: Partial<Entitlements> = {}): Entitlements => ({
   ...DENIED_ENTITLEMENTS,
@@ -374,6 +386,295 @@ describe('the discount code', () => {
   });
 });
 
+describe('one calendar month later, as Postgres adds interval \'1 month\' in UTC', () => {
+  it('keeps the day and the time of day', () => {
+    expect(new Date(addCalendarMonth(Date.parse('2026-12-12T13:27:12.610Z'))).toISOString()).toBe(
+      '2027-01-12T13:27:12.610Z',
+    );
+  });
+
+  it('clamps to the last day of a shorter month, never spilling into the next', () => {
+    expect(new Date(addCalendarMonth(Date.parse('2027-01-31T08:00:00Z'))).toISOString()).toBe('2027-02-28T08:00:00.000Z');
+    expect(new Date(addCalendarMonth(Date.parse('2028-01-30T08:00:00Z'))).toISOString()).toBe('2028-02-29T08:00:00.000Z');
+    expect(new Date(addCalendarMonth(Date.parse('2026-08-31T00:00:00Z'))).toISOString()).toBe('2026-09-30T00:00:00.000Z');
+  });
+});
+
+describe('a running discount covers the month a request would start', () => {
+  const NOW_ = Date.parse('2026-12-12T12:00:00Z');
+  it('always, when it never ends', () => {
+    expect(discountCoversMonth(null, NOW_)).toBe(true);
+  });
+  it('only when it ends at or after a month from now', () => {
+    expect(discountCoversMonth('2027-01-12T12:00:00Z', NOW_)).toBe(true);
+    expect(discountCoversMonth('2027-03-12T00:00:00Z', NOW_)).toBe(true);
+    // Its last month: the next one is not covered, so it is not carried.
+    expect(discountCoversMonth('2027-01-12T11:59:59Z', NOW_)).toBe(false);
+    expect(discountCoversMonth('2026-12-20T00:00:00Z', NOW_)).toBe(false);
+  });
+  it('not when its end cannot be read', () => {
+    expect(discountCoversMonth('soon', NOW_)).toBe(false);
+  });
+});
+
+describe('the monthly bill after its discount (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md)', () => {
+  const one = sel({ branchSeats: 1 });
+  const two = sel({ branchSeats: 2 });
+  // A code that takes the whole first month's bill and the setup off, for 3 months.
+  const free3 = {
+    code: 'FREE3',
+    label: null,
+    amountOff: 199,
+    netTotal: 0,
+    key: selectionKey(one),
+    monthly: { list: 49, off: 49, net: 0, months: 3, from: 'code' as const },
+  };
+  // A restaurant on one branch with half its bill off every month, from an earlier code.
+  const halfOff = ent({
+    monthlyTotal: 24.5,
+    monthlyListTotal: 49,
+    monthlyDiscount: 24.5,
+    monthlyDiscountCode: 'HALF',
+    monthlyDiscountMonths: null,
+    monthlyDiscountEndsAt: null,
+  });
+
+  it('reads the server\'s monthly quote off a validate answer, and nothing from an older server', () => {
+    expect(
+      appliedMonthly({ monthlyTotal: 49, monthlyOff: 49, monthlyNet: 0, monthlyMonths: 3, monthlyFrom: 'code' }),
+    ).toEqual({ list: 49, off: 49, net: 0, months: 3, from: 'code' });
+    expect(
+      appliedMonthly({ monthlyTotal: null, monthlyOff: 0, monthlyNet: null, monthlyMonths: null, monthlyFrom: null }),
+    ).toBeNull();
+  });
+
+  it('shows the code\'s own monthly part, in the server\'s figures', () => {
+    const m = monthlyQuote({ sel: one, listTotal: 49, applied: free3, entitlements: ent(), filed: null, nowMs: NOW });
+    expect(m).toMatchObject({ list: 49, off: 49, net: 0, months: 3, code: 'FREE3', from: 'code' });
+    expect(carriesMonthlyDiscount(m)).toBe(true);
+  });
+
+  it('drops the quote when the selection moves away from it', () => {
+    const m = monthlyQuote({ sel: two, listTotal: 98, applied: free3, entitlements: ent(), filed: null, nowMs: NOW });
+    expect(m).toEqual({ list: 98, off: 0, net: 98, months: null, endsAt: null, code: null, from: null });
+    expect(carriesMonthlyDiscount(m)).toBe(false);
+  });
+
+  it('keeps the list price when no discount runs and no code takes anything off it', () => {
+    const setupOnly = { ...free3, monthly: { list: 49, off: 0, net: 49, months: null, from: null } };
+    expect(monthlyQuote({ sel: one, listTotal: 49, applied: setupOnly, entitlements: ent(), filed: null, nowMs: NOW })).toMatchObject({
+      off: 0,
+      net: 49,
+      from: null,
+    });
+    // An older server: no monthly quote at all.
+    expect(
+      monthlyQuote({ sel: one, listTotal: 49, applied: { ...free3, monthly: null }, entitlements: ent(), filed: null, nowMs: NOW }),
+    ).toMatchObject({ off: 0, net: 49, from: null });
+  });
+
+  it('carries the running discount on the package the restaurant already has', () => {
+    const m = monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: halfOff, filed: null, nowMs: NOW });
+    expect(m).toMatchObject({ list: 49, off: 24.5, net: 24.5, months: null, code: 'HALF', from: 'running' });
+  });
+
+  it('does not carry a discount in its last month: the next month is priced at the list price', () => {
+    // 3 months from 2026-09-20: it ends 2026-12-20, before 2027-01-12 (a month from NOW). The
+    // server carries it only when it covers that whole month, so a renewal now is $49 and waits
+    // for the team — not "$0, Activate now".
+    const lastMonth = ent({ ...halfOff, monthlyDiscountMonths: 3, monthlyDiscountEndsAt: '2026-12-20T00:00:00Z' });
+    const m = monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: lastMonth, filed: null, nowMs: NOW });
+    expect(m).toEqual({ list: 49, off: 0, net: 49, months: null, endsAt: null, code: null, from: null });
+    expect(carriesMonthlyDiscount(m)).toBe(false);
+    // Covering the whole next month, it is carried as before.
+    const covering = ent({ ...halfOff, monthlyDiscountMonths: 6, monthlyDiscountEndsAt: '2027-03-20T00:00:00Z' });
+    expect(
+      monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: covering, filed: null, nowMs: NOW }),
+    ).toMatchObject({ off: 24.5, net: 24.5, from: 'running', endsAt: '2027-03-20T00:00:00Z' });
+  });
+
+  it('works the net out from the live discount, not a stored net that may be stale', () => {
+    const stale = ent({ ...halfOff, monthlyTotal: 49 });
+    expect(
+      monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: stale, filed: null, nowMs: NOW }),
+    ).toMatchObject({ off: 24.5, net: 24.5 });
+  });
+
+  it('does not guess the running discount on a package it was not priced on', () => {
+    // Half of $98 or a fixed $24.50 off? The page cannot know: the request carries the figure.
+    const m = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW });
+    expect(m).toMatchObject({ list: 98, off: null, net: null, from: 'running', code: 'HALF' });
+    expect(carriesMonthlyDiscount(m)).toBe(true);
+  });
+
+  // A package the restaurant does not have yet, priced by the server with NO code
+  // (quoteWithoutDiscountCode): the exact net, instead of "comes off this too".
+  describe('the server\'s no-code price for another package', () => {
+    const noCodeQuote = (over: Partial<{ valid: boolean; monthlyTotal: number | null; monthlyOff: number; monthlyNet: number | null; monthlyMonths: number | null; monthlyFrom: 'code' | 'running' | null }> = {}) => ({
+      valid: true,
+      monthlyTotal: 98,
+      monthlyOff: 49,
+      monthlyNet: 49,
+      monthlyMonths: null,
+      monthlyFrom: 'running' as const,
+      ...over,
+    });
+
+    it('asks only when the running discount comes off a package the page cannot price', () => {
+      const unpriced = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW });
+      expect(needsCarriedQuote(unpriced)).toBe(true);
+      // The package it has: priced from the entitlements, nothing to ask.
+      expect(
+        needsCarriedQuote(monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: halfOff, filed: null, nowMs: NOW })),
+      ).toBe(false);
+      // No discount running, a code's own quote, or the discount's last month: nothing to ask.
+      expect(needsCarriedQuote(monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: ent(), filed: null, nowMs: NOW }))).toBe(false);
+      const lastMonth = ent({ ...halfOff, monthlyDiscountMonths: 3, monthlyDiscountEndsAt: '2026-12-20T00:00:00Z' });
+      expect(
+        needsCarriedQuote(monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: lastMonth, filed: null, nowMs: NOW })),
+      ).toBe(false);
+    });
+
+    it('shows the exact net the server carries onto the new package', () => {
+      const carried = carriedQuote(carriedQuoteKey(two, halfOff), noCodeQuote());
+      const m = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW, carried });
+      expect(m).toEqual({ list: 98, off: 49, net: 49, months: null, endsAt: null, code: 'HALF', from: 'running' });
+      expect(needsCarriedQuote(m)).toBe(false);
+      expect(carriesMonthlyDiscount(m)).toBe(true);
+    });
+
+    it('keeps the discount\'s end date and months beside the server\'s figures', () => {
+      const ending = ent({ ...halfOff, monthlyDiscountMonths: 6, monthlyDiscountEndsAt: '2027-06-12T00:00:00Z' });
+      const carried = carriedQuote(carriedQuoteKey(two, ending), noCodeQuote({ monthlyMonths: 6 }));
+      expect(
+        monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: ending, filed: null, nowMs: NOW, carried }),
+      ).toMatchObject({ off: 49, net: 49, months: 6, endsAt: '2027-06-12T00:00:00Z', code: 'HALF', from: 'running' });
+    });
+
+    it('lets a package that comes to $0 a month activate at once', () => {
+      // A fixed $98 off every month (NOMSFREE-style) on a restaurant moving from three seats to two:
+      // nothing is owed once (the seats are paid), and the carried discount takes the whole bill.
+      const free = ent({
+        monthlyTotal: 49,
+        monthlyListTotal: 147,
+        monthlyDiscount: 98,
+        monthlyDiscountCode: 'NOMSFREE',
+        monthlyDiscountMonths: null,
+        monthlyDiscountEndsAt: null,
+      });
+      const before = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: free, filed: null, nowMs: NOW });
+      expect(activatesFree({ quotable: true, onStripeRail: false, dueNow: 0, monthly: before, activeDiscount: null })).toBe(false);
+      const carried = carriedQuote(carriedQuoteKey(two, free), noCodeQuote({ monthlyOff: 98, monthlyNet: 0 }));
+      const after = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: free, filed: null, nowMs: NOW, carried });
+      expect(after).toMatchObject({ off: 98, net: 0, from: 'running', code: 'NOMSFREE' });
+      expect(activatesFree({ quotable: true, onStripeRail: false, dueNow: 0, monthly: after, activeDiscount: null })).toBe(true);
+    });
+
+    it('prices at the list price when the server carries nothing onto it', () => {
+      const carried = carriedQuote(carriedQuoteKey(two, halfOff), noCodeQuote({ monthlyOff: 0, monthlyNet: 98, monthlyFrom: null }));
+      const m = monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW, carried });
+      expect(m).toEqual({ list: 98, off: 0, net: 98, months: null, endsAt: null, code: null, from: null });
+      expect(carriesMonthlyDiscount(m)).toBe(false);
+    });
+
+    it('ignores an answer for another package, another discount, or another list price', () => {
+      const unknown = { off: null, net: null, from: 'running' };
+      // Priced for three seats, shown on two.
+      const three = carriedQuote(carriedQuoteKey(sel({ branchSeats: 3 }), halfOff), noCodeQuote({ monthlyTotal: 147 }));
+      expect(
+        monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW, carried: three }),
+      ).toMatchObject(unknown);
+      // Priced before a refresh brought another running discount.
+      const before = carriedQuote(carriedQuoteKey(two, halfOff), noCodeQuote());
+      const replaced = ent({ ...halfOff, monthlyDiscount: 10, monthlyDiscountCode: 'TEN' });
+      expect(
+        monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: replaced, filed: null, nowMs: NOW, carried: before }),
+      ).toMatchObject(unknown);
+      // The server priced another list than the page's catalog: lines and total would disagree.
+      const moved = carriedQuote(carriedQuoteKey(two, halfOff), noCodeQuote({ monthlyTotal: 110 }));
+      expect(
+        monthlyQuote({ sel: two, listTotal: 98, applied: null, entitlements: halfOff, filed: null, nowMs: NOW, carried: moved }),
+      ).toMatchObject(unknown);
+    });
+
+    it('keeps no answer that is refused, unreadable or silent about the monthly bill', () => {
+      const key = carriedQuoteKey(two, halfOff);
+      expect(carriedQuote(key, noCodeQuote({ valid: false }))).toBeNull();
+      expect(carriedQuote(key, noCodeQuote({ monthlyTotal: null, monthlyNet: null }))).toBeNull();
+      expect(carriedQuote(key, noCodeQuote())).toEqual({
+        key,
+        monthly: { list: 98, off: 49, net: 49, months: null, from: 'running' },
+      });
+    });
+
+    it('never lets the no-code answer outrank a code applied to this package', () => {
+      const save10 = {
+        code: 'SAVE10',
+        label: null,
+        amountOff: 8.9,
+        netTotal: 80.1,
+        key: selectionKey(two),
+        monthly: { list: 98, off: 49, net: 49, months: null, from: 'running' as const },
+      };
+      const carried = carriedQuote(carriedQuoteKey(two, halfOff), noCodeQuote({ monthlyOff: 40, monthlyNet: 58 }));
+      expect(
+        monthlyQuote({ sel: two, listTotal: 98, applied: save10, entitlements: halfOff, filed: null, nowMs: NOW, carried }),
+      ).toMatchObject({ off: 49, net: 49 });
+    });
+  });
+
+  it('names the running discount with its end date when a code without a monthly part is applied', () => {
+    const ending = ent({ ...halfOff, monthlyDiscountMonths: 6, monthlyDiscountEndsAt: '2027-06-12T00:00:00Z' });
+    const save10 = {
+      code: 'SAVE10',
+      label: null,
+      amountOff: 8.9,
+      netTotal: 80.1,
+      key: selectionKey(two),
+      monthly: { list: 98, off: 49, net: 49, months: 6, from: 'running' as const },
+    };
+    expect(monthlyQuote({ sel: two, listTotal: 98, applied: save10, entitlements: ending, filed: null, nowMs: NOW })).toMatchObject({
+      off: 49,
+      net: 49,
+      code: 'HALF',
+      endsAt: '2027-06-12T00:00:00Z',
+      from: 'running',
+    });
+  });
+
+  it('repeats the filed request\'s own figures, naming no code it cannot be sure of', () => {
+    const m = monthlyQuote({
+      sel: one,
+      listTotal: 49,
+      applied: null,
+      entitlements: halfOff,
+      filed: { monthlyTotal: 0, monthlyDiscount: 49, monthlyDiscountMonths: 3 },
+      nowMs: NOW,
+    });
+    expect(m).toEqual({ list: 49, off: 49, net: 0, months: 3, endsAt: null, code: null, from: 'filed' });
+    expect(
+      monthlyQuote({ sel: one, listTotal: 49, applied: null, entitlements: ent(), filed: { monthlyTotal: 49, monthlyDiscount: 0, monthlyDiscountMonths: null }, nowMs: NOW }),
+    ).toMatchObject({ off: 0, net: 49, from: null });
+  });
+
+  it('activates at once only at $0 today and $0 a month, made so by a discount, off the card rail', () => {
+    const monthly = { off: 49, net: 0 };
+    const base = { quotable: true, onStripeRail: false, dueNow: 0, monthly, activeDiscount: { amountOff: 199 } };
+    expect(activatesFree(base)).toBe(true);
+    // 100% off the setup alone still leaves the monthly bill for the team to collect.
+    expect(activatesFree({ ...base, monthly: { off: 0, net: 49 } })).toBe(false);
+    expect(activatesFree({ ...base, dueNow: 0.01 })).toBe(false);
+    expect(activatesFree({ ...base, onStripeRail: true })).toBe(false);
+    expect(activatesFree({ ...base, quotable: false })).toBe(false);
+    // Unknown monthly figure: never promised as free.
+    expect(activatesFree({ ...base, monthly: { off: null, net: null } })).toBe(false);
+    // Nothing one-time owed and the running discount covers the month: still a discount.
+    expect(activatesFree({ ...base, activeDiscount: null })).toBe(true);
+    // A catalog that prices it all at 0 is not a discount: the server leaves it for the team.
+    expect(activatesFree({ ...base, monthly: { off: 0, net: 0 }, activeDiscount: null })).toBe(false);
+  });
+});
+
 describe('the plain-language summary', () => {
   it('is the branches and the monthly total — "2 branches — $98 every month"', () => {
     expect(summaryFacts(sel({ branchSeats: 2 }), CATALOG, NOTHING_PAID)).toEqual({
@@ -465,6 +766,7 @@ const USED: Array<[string, Record<string, string | number>?]> = [
   ['action.requestActivation'],
   ['action.reactivate'],
   ['action.confirm'],
+  ['action.activateNow'],
   ['action.renew'],
   ['action.current'],
   ['action.pricesUnavailable'],
@@ -476,6 +778,10 @@ const USED: Array<[string, Record<string, string | number>?]> = [
   ['now.branchesValue', { used: 1, seats: 2 }],
   ['now.nextPayment'],
   ['now.trialEnds'],
+  ['now.monthlyDiscount'],
+  ['now.discountEvery', { amount: '$24.50' }],
+  ['now.discountFor', { amount: '$49', count: 3 }],
+  ['now.discountUntil', { amount: '$49', date: 'Mar 12, 2027' }],
   ['now.noNextPayment'],
   ['now.includedTitle'],
   ['base.name'],
@@ -516,6 +822,12 @@ const USED: Array<[string, Record<string, string | number>?]> = [
   ['pay.summary.plusOnce', { price: '$288' }],
   ['pay.trialNote'],
   ['pay.footnote'],
+  ['pay.footnoteFree'],
+  ['pay.monthlyDiscount'],
+  ['pay.monthlyTerm.every'],
+  ['pay.monthlyTerm.months', { count: 3 }],
+  ['pay.monthlyTerm.until', { date: 'Mar 12, 2027' }],
+  ['pay.monthlyTerm.later'],
   ['discount.title'],
   ['discount.placeholder'],
   ['discount.apply'],
@@ -524,7 +836,9 @@ const USED: Array<[string, Record<string, string | number>?]> = [
   ['discount.appliedPlain', { amount: '$50' }],
   ['discount.repriced'],
   ['discount.notApplied'],
-  ['discount.onlyOnce'],
+  ['discount.covers'],
+  ['discount.monthlyEvery', { amount: '$49' }],
+  ['discount.monthlyFor', { amount: '$49', count: 3 }],
   ['trial.active'],
   ['trial.endsToday'],
   ['trial.daysLeft', { days: 3 }],
@@ -545,10 +859,16 @@ const USED: Array<[string, Record<string, string | number>?]> = [
   ['decision.noReason'],
   ['decision.approved'],
   ['decision.declined'],
+  ['decision.autoApprovedOn', { date: 'Oct 1, 2026' }],
+  ['decision.autoApproved'],
+  ['activated.title'],
+  ['activated.body', { summary: '1 branch — $0 every month.' }],
   ['pending.title'],
   ['pending.titleSent', { date: 'Oct 1, 2026' }],
   ['pending.body'],
   ['pending.badge'],
+  ['pending.monthlyEvery', { amount: '$49' }],
+  ['pending.monthlyFor', { amount: '$49', count: 3 }],
   // Card billing (docs/PLATFORM-BILLING-STRIPE-2026-09-26.md §5).
   ['stripe.action.payNow', { amount: '$199' }],
   ['stripe.action.addCard', { date: '10/26/2026' }],
@@ -702,6 +1022,29 @@ describe('the plan page speaks every language', () => {
       expect(plan.pay!.forBranch).toBeUndefined();
       expect((plan.pay!.summary as Tree).delivery).toBeUndefined();
       expect(JSON.stringify(plan)).not.toContain('{delivery}');
+    });
+
+    it(`no longer says a code never touches the monthly bill in ${locale}`, () => {
+      // docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md: a code may come off it now.
+      const plan = (catalogue(locale) as { plan: Tree }).plan as Record<string, Tree>;
+      expect(plan.discount!.onlyOnce, `${locale}: discount.onlyOnce`).toBeUndefined();
+    });
+
+    it(`reads the activation banner as one sentence after the summary in ${locale}`, () => {
+      // The view fills {summary} with pay.summary.line, which ends a sentence of its own in
+      // en/es/vi; a body that adds its own full stop read "…$0 every month.. Your discount…".
+      const t = createTranslator({
+        locale,
+        messages: { settings: catalogue(locale) },
+        namespace: 'settings.plan',
+        onError: (error) => {
+          throw error;
+        },
+      }) as unknown as (key: string, values?: Record<string, string | number>) => string;
+      const summary = t('pay.summary.line', { branches: t('pay.summary.branches', { count: 1 }), price: '$0' });
+      const body = t('activated.body', { summary });
+      expect(body, `${locale}: activated.body`).not.toMatch(/\.\s*\./);
+      expect(body.startsWith(summary), `${locale}: activated.body`).toBe(true);
     });
 
     it(`hardcodes no price in ${locale}`, () => {

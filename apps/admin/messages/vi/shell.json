@@ -47,6 +47,10 @@
     "closeMenu": "Đóng thanh điều hướng",
     "branchDashboard": "Tổng quan {branch}"
   },
+  "mobileNav": {
+    "label": "Mục chính",
+    "more": "Thêm"
+  },
   "theme": {
     "switchToLight": "Chuyển sang chế độ sáng",
     "switchToDark": "Chuyển sang chế độ tối",
@@ -209,5 +213,73 @@
     },
     "branchHoursOnly": "Bạn có thể đặt giờ mở cửa và ngày nghỉ của chi nhánh này tại đây. Tên, địa chỉ, thuế, thanh toán và cửa hàng trực tuyến do chủ sở hữu hoặc quản trị viên thay đổi.",
     "addBranchOwnerOnly": "Chỉ chủ sở hữu mới thêm được chi nhánh, vì mỗi chi nhánh mới thêm một suất chi nhánh trả phí vào gói."
+  },
+  "install": {
+    "rowTitle": "Cài đặt ứng dụng",
+    "rowInstalled": "Đã cài đặt",
+    "cta": "Cài đặt",
+    "bannerTitle": "Thêm FavorNoms Merchant vào màn hình chính",
+    "bannerBody": "Mở toàn màn hình chỉ với một chạm: đơn hàng, thực đơn và quầy thu ngân, như mọi ứng dụng khác.",
+    "bannerIos": "Chạm <b>Chia sẻ</b>, rồi chọn <b>Thêm vào Màn hình chính</b>.",
+    "bannerInApp": "Hãy mở trang này trong Chrome hoặc Safari trước, rồi thêm vào màn hình chính.",
+    "showMe": "Xem cách làm",
+    "notNow": "Để sau",
+    "close": "Đóng",
+    "sheetTitle": "Cài đặt FavorNoms Merchant",
+    "sheetIntro": "Sau đó mở từ màn hình chính như mọi ứng dụng khác: toàn màn hình, không có thanh địa chỉ.",
+    "iphoneSignIn": "Trên iPhone và iPad, ứng dụng đã cài có phiên đăng nhập riêng: mở ứng dụng từ màn hình chính và đăng nhập một lần trong đó.",
+    "alreadyInstalled": "Đã cài rồi? Hãy tìm biểu tượng FavorNoms trên màn hình chính.",
+    "copyLink": "Sao chép liên kết",
+    "copied": "Đã sao chép liên kết",
+    "done": "Đã hiểu",
+    "steps": {
+      "iosSafari": {
+        "share": "Chạm <b>Chia sẻ</b> (hình vuông có mũi tên hướng lên) ở cuối màn hình Safari. Nếu không thấy, hãy chạm <b>⋯</b> trước.",
+        "add": "Cuộn xuống và chạm <b>Thêm vào Màn hình chính</b>.",
+        "confirm": "Chạm <b>Thêm</b> ở góc trên bên phải."
+      },
+      "ipadSafari": {
+        "share": "Chạm <b>Chia sẻ</b> (hình vuông có mũi tên hướng lên) ở góc trên bên phải của Safari, cạnh thanh địa chỉ.",
+        "add": "Chạm <b>Thêm vào Màn hình chính</b>.",
+        "confirm": "Chạm <b>Thêm</b>."
+      },
+      "iosOtherBrowser": {
+        "share": "Chạm <b>Chia sẻ</b>: trong Chrome nút này nằm trên thanh địa chỉ, ở trình duyệt khác thì nằm trong menu.",
+        "add": "Chạm <b>Thêm vào Màn hình chính</b> (có thể cần chạm <b>Khác</b> để thấy).",
+        "safari": "Không thấy? Hãy mở trang này trong <b>Safari</b> và thêm từ đó."
+      },
+      "inAppBrowser": {
+        "why": "Trang này đang mở bên trong một ứng dụng khác (LINE, Facebook…), nơi không thể cài ứng dụng.",
+        "open": "Chạm menu (<b>⋯</b> hoặc <b>⋮</b>) và chọn <b>Mở trong trình duyệt</b>, hoặc sao chép liên kết bên dưới rồi dán vào Chrome hay Safari.",
+        "then": "Trong trình duyệt, mở lại menu và thêm FavorNoms vào màn hình chính."
+      },
+      "android": {
+        "menu": "Chạm <b>⋮</b> ở góc trên bên phải của Chrome.",
+        "install": "Chạm <b>Cài đặt ứng dụng</b> (hoặc <b>Thêm vào màn hình chính</b>).",
+        "confirm": "Chạm <b>Cài đặt</b>."
+      },
+      "desktopChromium": {
+        "icon": "Nhấp vào biểu tượng cài đặt ở cuối thanh địa chỉ.",
+        "menu": "Không thấy biểu tượng? Mở menu trình duyệt (<b>⋮</b> hoặc <b>⋯</b>): trong Chrome chọn <b>Truyền, lưu và chia sẻ</b> › <b>Cài đặt trang dưới dạng ứng dụng</b>; trong Edge chọn <b>Ứng dụng</b> › <b>Cài đặt trang web này dưới dạng ứng dụng</b>.",
+        "confirm": "Nhấp <b>Cài đặt</b>."
+      },
+      "desktopSafari": {
+        "menu": "Trên thanh menu, chọn <b>Tệp</b> › <b>Thêm vào Dock</b>.",
+        "confirm": "Nhấp <b>Thêm</b>."
+      },
+      "desktopFirefox": {
+        "cannot": "Firefox trên máy tính không cài được ứng dụng web.",
+        "other": "Hãy mở trang này trong Chrome, Edge hoặc Safari để cài đặt."
+      },
+      "unknown": {
+        "browser": "Mở trang này trong Chrome (Android hoặc máy tính) hoặc Safari (iPhone hoặc iPad).",
+        "menu": "Mở menu trình duyệt và chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào Màn hình chính</b>."
+      }
+    }
+  },
+  "update": {
+    "ready": "Đã có phiên bản FavorNoms mới.",
+    "reload": "Tải lại",
+    "later": "Để sau"
   }
 }

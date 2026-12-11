@@ -49,8 +49,19 @@ The 2026-09-16 redesign made storefront delivery schedule-only ("Schedule Delive
   the kitchen marks it Ready, exactly like any delivery.
 - `place-order` drops the `delivery_must_be_scheduled` refusal. `pickup_is_asap_only` stays (pickup is always now).
   (v11.9 brings the code back for branches that have not ticked "Accept ASAP delivery orders"; see above.)
+- **2026-12-12 (owner request): reversed — a pickup can be booked too.** `place-order` v11.13 drops
+  `pickup_is_asap_only`; a booked pickup follows opening hours at its time and the same "Accept scheduled orders",
+  lead time, horizon, slot size, closures, "scheduled" payment column and hold as a booked delivery, and its time means
+  "ready for collection at". The booking windows ("Limit the times customers can book", now labelled "… book a
+  delivery") are **not** applied to a pickup: they stay delivery's, because branches set them as delivery times outside
+  opening hours (Hamburger: open 09:00–17:00, booking 07:00–08:30 and 18:00–20:30), which would leave no pickup time at
+  all. Database half: migration `20261212110000_pickup_bookings_follow_opening_hours` (`tg_enforce_scheduled_time` skips
+  `is_schedule_window_open` for a pickup); deploy it before `place-order` v11.13, then the web app. Pickup for now is
+  unchanged. A dine-in or QR order with a time is now refused (400 `scheduling_not_for_channel`). See
+  [PICKUP-SCHEDULING-2026-12-12.md](PICKUP-SCHEDULING-2026-12-12.md).
 - The branch payment matrix's two columns are renamed for what they govern: **"Order now (pickup and ASAP delivery)"**
-  and **"Scheduled delivery"**. The keys (`asap`, `scheduled`) do not change.
+  and **"Scheduled delivery"**. The keys (`asap`, `scheduled`) do not change. Since 2026-12-12 they read
+  **"Order now (pickup and delivery)"** and **"Booked for later (delivery and pickup)"**.
 
 ## 2. What the Time means
 

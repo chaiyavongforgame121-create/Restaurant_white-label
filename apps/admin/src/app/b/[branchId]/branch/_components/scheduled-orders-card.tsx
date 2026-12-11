@@ -17,8 +17,14 @@ import {
   type WeekdayWindow,
 } from '@favornoms/shared';
 import { Button, Card } from '@favornoms/ui';
-import { bookingPreview, type BookingPreview } from './delivery-hours-model';
+import {
+  bookingPreview,
+  pickupBookingPreview,
+  samePreview,
+  type BookingPreview,
+} from './delivery-hours-model';
 import { useSettingsPatch } from './patch-settings';
+import { ROW_REMOVE_CLS, ROW_TIME_CLS } from './window-row-classes';
 
 // Scheduling policy for this branch. Merges its own keys into branches.settings and never
 // clobbers the rest, matching ServiceFeeCard.
@@ -41,21 +47,33 @@ import { useSettingsPatch } from './patch-settings';
 // The window a diner may pick inside used to be unreachable too: it was the branch's
 // Opening hours and nothing else, so a shop open every day that wanted pre-orders from
 // 17:00 Monday to Saturday but only 10:00-14:00 on Sunday had no way to say so. That is
-// what schedule_hours_enabled and the branch_schedule_hours grid below are for. They only
-// ever NARROW the branch's delivery hours — is_branch_open_for(branch, 'delivery', at) still
-// refuses anything outside them — so the picker and the server cannot disagree. Those delivery
-// hours are the opening hours, or, with the Delivery card's "Limit delivery to set hours" on,
-// that card's windows on their own, which may lie before opening or after closing (owner
-// report 2026-11-16: a shop open 09:00-17:30 delivering 08:00-09:00 and 18:00-19:00).
+// what schedule_hours_enabled and the branch_schedule_hours grid below are for: "Limit the times
+// customers can book a delivery". They only ever NARROW the branch's delivery hours —
+// is_branch_open_for(branch, 'delivery', at) still refuses anything outside them — so the picker
+// and the server cannot disagree. Those delivery hours are the opening hours, or, with the
+// Delivery card's "Limit delivery to set hours" on, that card's windows on their own, which may
+// lie before opening or after closing (owner report 2026-11-16: a shop open 09:00-17:30
+// delivering 08:00-09:00 and 18:00-19:00).
 //
 // Fail-CLOSED once armed, the opposite of branch_hours: switch off and the delivery hours alone
-// decide, switch on and a day with no window is a day with no bookings.
+// decide, switch on and a day with no window is a day with no delivery bookings.
 //
 // The card also owns asap_delivery_enabled ("Accept ASAP delivery orders", owner request
 // 2026-10-26): together with scheduling_enabled it decides the storefront's "When" block for a
 // delivery — the "As soon as possible" box, the day and time pickers, or both. Off unless it is
 // exactly true (asapDeliveryEnabled), so a branch that never saved it shows unticked, as the
 // storefront and place-order read it.
+//
+// Pickup can be booked too since the owner's request of 2026-12-12, on the same switch
+// (scheduling_enabled) and the same earliest and furthest booking, slot size and closures. A pickup
+// time is any time inside OPENING hours (is_branch_open_for(branch, 'pickup', at)): never the
+// Delivery card's windows, and never these booking windows, which are delivery's (decided the same
+// day: branches set them as delivery times before opening and after closing — Hamburger opens
+// 09:00-17:00 and books 07:00-08:30 and 18:00-20:30 — and narrowing a pickup by them left nothing;
+// place-order and tg_enforce_scheduled_time skip them for a pickup). Every day with the windows on
+// still says what a pickup can book, the day's opening hours, so the merchant sees the windows do
+// not touch it. Pickup "as soon as possible" has no switch here: it is offered while the branch is
+// open, as before.
 
 interface Props {
   branchId: string;
@@ -494,6 +512,15 @@ export function ScheduledOrdersCard({ branchId, settings, deliveryWindows, openi
                           <p className="mt-1 text-xs text-muted-foreground">
                             {t('scheduling.noBookings')}
                           </p>
+                          {/* No delivery bookings this day, but a pickup is still booked across
+                              opening hours: the windows are delivery's. */}
+                          <div className="mt-1">
+                            <CustomersSee
+                              delivery={null}
+                              pickup={pickupBookingPreview(openingHours, day)}
+                              locale={locale}
+                            />
+                          </div>
                           {/* The Delivery card warns about this day too; say it here as well. */}
                           <NotBookableLine
                             ranges={
@@ -511,14 +538,14 @@ export function ScheduledOrdersCard({ branchId, settings, deliveryWindows, openi
                                 type="time"
                                 value={win.opens_at}
                                 onChange={(e) => setWindow(day, idx, { opens_at: e.target.value })}
-                                className={TIME_INPUT_CLS}
+                                className={`${TIME_INPUT_CLS} ${ROW_TIME_CLS}`}
                               />
                               <span className="text-xs text-muted-foreground">{t('common.to')}</span>
                               <input
                                 type="time"
                                 value={win.closes_at}
                                 onChange={(e) => setWindow(day, idx, { closes_at: e.target.value })}
-                                className={TIME_INPUT_CLS}
+                                className={`${TIME_INPUT_CLS} ${ROW_TIME_CLS}`}
                               />
                               {win.closes_at <= win.opens_at && (
                                 <span className="text-xs text-muted-foreground">{t('common.overnight')}</span>
@@ -526,7 +553,7 @@ export function ScheduledOrdersCard({ branchId, settings, deliveryWindows, openi
                               <button
                                 type="button"
                                 onClick={() => removeWindow(day, idx)}
-                                className="focus-ring ml-auto text-muted-foreground hover:text-danger"
+                                className={ROW_REMOVE_CLS}
                                 aria-label={t('common.removeWindow')}
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -534,18 +561,20 @@ export function ScheduledOrdersCard({ branchId, settings, deliveryWindows, openi
                             </div>
                           ))}
                           {/* The answer to "why can nobody book at 10pm?": the branch does
-                              not deliver then, and a booking window cannot open delivery hours
-                              that are closed. Left out when the hours that decide (the Delivery
-                              card's windows, or opening hours) could not be read, rather than
-                              guessed. */}
+                              not deliver then, and a booking window cannot open hours that are
+                              closed. The pickup line is the day's opening hours, which the windows
+                              do not narrow. Each line is left out when the hours that decide it
+                              (the Delivery card's windows, or opening hours) could not be read,
+                              rather than guessed. */}
                           <CustomersSee
-                            preview={bookingPreview(
+                            delivery={bookingPreview(
                               openingHours,
                               draftWindows,
                               day,
                               deliveryHoursOn,
                               deliveryWindows,
                             )}
+                            pickup={pickupBookingPreview(openingHours, day)}
                             locale={locale}
                           />
                         </div>
@@ -579,30 +608,65 @@ export function ScheduledOrdersCard({ branchId, settings, deliveryWindows, openi
   );
 }
 
-/** One day's "Customers will see" line, and the way out when it says nothing. */
-function CustomersSee({ preview, locale }: { preview: BookingPreview | null; locale: UiLocale }) {
+/**
+ * One day's "Customers will see" lines, and the way out when the delivery one says nothing. A
+ * delivery books the booking windows inside its delivery hours; a pickup books the day's opening
+ * hours, which the windows do not narrow. When the two come out the same (windows covering the
+ * opening hours, delivery following them) it is said once for both; otherwise each gets its own
+ * line. `delivery` null leaves the delivery line out (a day with no window says so itself).
+ */
+function CustomersSee({
+  delivery,
+  pickup,
+  locale,
+}: {
+  delivery: BookingPreview | null;
+  pickup: BookingPreview | null;
+  locale: UiLocale;
+}) {
   const t = useTranslations('branchOps');
-  if (!preview) return null;
-  const emptyLabel =
+  if (!delivery && !pickup) return null;
+  const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
+  const emptyLabel = (preview: BookingPreview) =>
     preview.empty === 'outsideDelivery'
       ? t('scheduling.noDeliveryDuringWindows')
       : preview.empty === 'noWindows'
         ? t('scheduling.noBookings')
-        : t('scheduling.closedDuringWindows');
+        : preview.empty === 'closedAllDay'
+          ? t('scheduling.closedThisDay')
+          : t('scheduling.closedDuringWindows');
+  const ranges = (preview: BookingPreview) => describeRanges(preview.ranges, emptyLabel(preview), locale);
+  const together = samePreview(delivery, pickup);
   return (
     <>
-      <p className="text-xs text-muted-foreground">
-        {t('scheduling.customersSee', { ranges: describeRanges(preview.ranges, emptyLabel, locale) })}
-      </p>
+      {together && delivery ? (
+        <p className="text-xs text-muted-foreground">
+          {t('scheduling.customersSee', { ranges: ranges(delivery) })}
+        </p>
+      ) : (
+        <>
+          {delivery && (
+            <p className="text-xs text-muted-foreground">
+              {t('scheduling.customersSeeDelivery', { ranges: ranges(delivery) })}
+            </p>
+          )}
+          {pickup && (
+            <p className="text-xs text-muted-foreground">
+              {t('scheduling.customersSeePickup', { ranges: ranges(pickup) })}
+            </p>
+          )}
+        </>
+      )}
       {/* The owner's report of 2026-11-16: windows outside opening hours were saved here and
           nothing could be ordered. Delivery can run outside opening hours, but only through the
-          Delivery card's own windows, so say where. */}
-      {preview.empty === 'outsideOpening' && (
+          Delivery card's own windows, so say where. Pickup is not affected: it books opening
+          hours whatever the windows say (2026-12-12), so there is no pickup warning to give. */}
+      {delivery?.empty === 'outsideOpening' && (
         <p role="status" className="rounded-xl bg-primary/5 px-3 py-2 text-xs">
-          {t.rich('scheduling.outsideOpeningFix', { strong: (chunks) => <strong>{chunks}</strong> })}
+          {t.rich('scheduling.outsideOpeningFix', { strong })}
         </p>
       )}
-      <NotBookableLine ranges={preview.notBookable} locale={locale} />
+      <NotBookableLine ranges={delivery?.notBookable ?? []} locale={locale} />
     </>
   );
 }

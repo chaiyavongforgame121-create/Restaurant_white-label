@@ -12,6 +12,7 @@
     "mute": "Tắt tiếng",
     "unmute": "Bật tiếng",
     "fullscreen": "Toàn màn hình",
+    "exitFullscreen": "Thoát toàn màn hình",
     "connectionLost": "Mất kết nối, đang kết nối lại. Phiếu mới có thể không hiện cho đến khi kết nối trở lại.",
     "readFailed": "Không tải được phiếu, đang thử lại. Màn hình này có thể thiếu đơn cho đến khi thông báo này biến mất.",
     "ordersPaused": "Đang tạm dừng nhận đơn — khách không thể đặt hàng trong lúc này.",
@@ -19,6 +20,7 @@
     "soundLocked": "Chạm để bật âm báo đơn hàng",
     "soundLockedHint": "Trình duyệt giữ màn hình này im lặng cho đến khi có người chạm vào.",
     "soundSettings": "Cài đặt âm thanh",
+    "more": "Âm thanh và tùy chọn khác",
     "testSound": "Thử âm thanh",
     "voice": "Đọc to đơn hàng mới",
     "soundHelp": "Chuông kêu khi có đơn mới và lặp lại mỗi 30 giây khi còn phiếu ở cột Mới chưa được nhận. Phiếu đã nhận chỉ nhắc tối đa 2 phút, hoặc đến khi có người chạm vào màn hình. Một tiếng trầm vang một lần khi phiếu bị trễ.",
@@ -42,7 +44,8 @@
     "new": "Mới",
     "cooking": "Đang nấu",
     "ready": "Đã xong",
-    "empty": "Hết đơn rồi, bếp ơi."
+    "empty": "Hết đơn rồi, bếp ơi.",
+    "switcher": "Các cột đơn"
   },
   "channel": {
     "dine_in": "Ăn tại quán",

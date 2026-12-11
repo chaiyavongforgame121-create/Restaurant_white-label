@@ -32,6 +32,7 @@ import {
   type PlaceOrderResult,
 } from '@favornoms/database/queries';
 import { Badge, Button, RiderIcon, Sheet, useConfirm } from '@favornoms/ui';
+import { AdminInstallRow } from '@/components/install-app-button';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { SignOutIconButton } from '@/components/sign-out';
 import {
@@ -1296,7 +1297,8 @@ function PosInner({
     : null;
 
   return (
-    <div className="flex h-dynamic-screen flex-col bg-background">
+    // The side insets are a landscape phone's notch (viewport-fit=cover); 0 on tablets and desktops.
+    <div className="flex h-dynamic-screen flex-col bg-background pl-safe-left pr-safe-right">
       {/* One header on every device. The till's own controls (clock, parked, park, tables, recent,
           printer) sit in one row on a wide screen (xl) and behind the Menu button below it, so a
           phone and a tablet show the same tidy header. They used to be hidden outright below md,
@@ -1317,19 +1319,22 @@ function PosInner({
           <div className="fixed inset-0 z-40 xl:hidden" aria-hidden onClick={() => setTillMenuOpen(false)} />
         )}
         {/* Mounted once: a dropdown below xl, an inline row from xl. Choosing something closes the
-            dropdown, except the clock, whose answer (or error) is shown right there. */}
+            dropdown, except the clock, whose answer (or error) is shown right there. Its seven
+            entries (clock, parked, park, tables, recent, printer, install app) are 44px tall below
+            lg, where they are tapped (40px on a wide tablet, as before); 256px wide, so they fit a
+            360px phone with the header's margin to spare. */}
         <div
           id={tillMenuId}
           onClick={(e) => {
             const hit = (e.target as HTMLElement).closest('a, button');
             if (hit && !hit.closest('[data-keep-menu]')) setTillMenuOpen(false);
           }}
-          className={`${tillMenuOpen ? 'flex' : 'hidden'} absolute right-3 top-full z-50 mt-2 w-64 flex-col items-stretch gap-1.5 rounded-2xl border border-border bg-card p-2 shadow-warm [&>a]:min-h-10 [&>a]:w-full [&>button]:min-h-10 [&>button]:w-full xl:static xl:order-2 xl:mt-0 xl:flex xl:w-auto xl:flex-1 xl:flex-row xl:flex-wrap xl:items-center xl:justify-end xl:gap-2 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:[&>a]:min-h-0 xl:[&>a]:w-auto xl:[&>button]:min-h-0 xl:[&>button]:w-auto`}
+          className={`${tillMenuOpen ? 'flex' : 'hidden'} absolute right-3 top-full z-50 mt-2 w-64 flex-col items-stretch gap-1.5 rounded-2xl border border-border bg-card p-2 shadow-warm [&>a]:min-h-10 [&>a]:w-full [&>button]:min-h-10 [&>button]:w-full max-lg:[&>a]:min-h-11 max-lg:[&>button]:min-h-11 xl:static xl:order-2 xl:mt-0 xl:flex xl:w-auto xl:flex-1 xl:flex-row xl:flex-wrap xl:items-center xl:justify-end xl:gap-2 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:[&>a]:min-h-0 xl:[&>a]:w-auto xl:[&>button]:min-h-0 xl:[&>button]:w-auto`}
         >
             {/* In the dropdown the clock's error note opens leftwards, inside the screen. */}
             <div
               data-keep-menu
-              className="[&>div>button]:min-h-10 [&>div>button]:w-full [&_[role=alert]]:left-auto [&_[role=alert]]:right-0 [&_[role=alert]]:max-w-[calc(100vw-2rem)] xl:[&>div>button]:min-h-0 xl:[&>div>button]:w-auto xl:[&_[role=alert]]:left-0 xl:[&_[role=alert]]:right-auto"
+              className="[&>div>button]:min-h-10 [&>div>button]:w-full max-lg:[&>div>button]:min-h-11 [&_[role=alert]]:left-auto [&_[role=alert]]:right-0 [&_[role=alert]]:max-w-[calc(100vw-2rem)] xl:[&>div>button]:min-h-0 xl:[&>div>button]:w-auto xl:[&_[role=alert]]:left-0 xl:[&_[role=alert]]:right-auto"
             >
               <ClockButton branchId={branchId} />
             </div>
@@ -1361,6 +1366,7 @@ function PosInner({
               {t('header.recent')} →
             </a>
             <PrinterStatusButton />
+            <AdminInstallRow variant="menu" />
         </div>
         <div className="order-2 ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 xl:order-3 xl:ml-0">
           <LocaleSwitcher compact />
@@ -1514,7 +1520,9 @@ function PosInner({
             ))}
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto p-4">
+          {/* The last row of dishes stays above a phone's or tablet's home indicator when nothing
+              sits below it (an empty cart); 1rem wherever there is none. */}
+          <div className="flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
             {/* Above the dishes, not mixed into them: a combo is a different kind of thing
                 and it is the one a customer asks for by the name on the poster. */}
             {visibleCombos.length > 0 && (
@@ -1633,9 +1641,10 @@ function PosInner({
             )}
           </div>
           {/* A phone has no room for the order beside the menu: the order is a sheet, and this
-              bar says what is in it and opens it. */}
+              bar says what is in it and opens it. It sits on the screen's bottom edge, so it keeps
+              clear of the home indicator (pb-safe; 0.75rem as before where there is none). */}
           {(lines.length > 0 || hasNotice) && (
-            <div className="border-t border-border/60 bg-card p-3 sm:hidden">
+            <div className="border-t border-border/60 bg-card px-3 pb-safe pt-3 sm:hidden">
               <button
                 ref={cartBarRef}
                 type="button"
@@ -1681,7 +1690,9 @@ function PosInner({
                 type="button"
                 onClick={() => setCartOpen(false)}
                 aria-label={t('cart.backToMenu')}
-                className="focus-ring -ml-2 grid h-9 w-9 place-items-center rounded-full hover:bg-muted sm:hidden"
+                // Phone-only (the sheet's way back to the menu), so 44px; -ml-3 keeps the arrow
+                // where it was.
+                className="focus-ring -ml-3 grid h-11 w-11 place-items-center rounded-full hover:bg-muted sm:hidden"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -1692,7 +1703,8 @@ function PosInner({
             {lines.length > 0 && (
               <button
                 onClick={clear}
-                className="focus-ring inline-flex items-center gap-1 text-sm font-medium text-danger"
+                // 44px tall on a phone, level with the back arrow beside the title.
+                className="focus-ring inline-flex items-center gap-1 text-sm font-medium text-danger max-sm:min-h-touch"
               >
                 <Trash2 className="h-4 w-4" /> {t('cart.clear')}
               </button>
@@ -1811,7 +1823,9 @@ function PosInner({
               </ul>
             )}
           </div>
-          <div className="border-t border-border/60 p-4 space-y-3">
+          {/* Charge is the last thing in the panel, and on a phone the panel is a full-screen sheet:
+              the bottom padding keeps it above the home indicator (1rem wherever there is none). */}
+          <div className="border-t border-border/60 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 space-y-3">
             {/* The customer's details scroll on their own, so a delivery's extra fields can
                 never push Charge off a short screen. */}
             <div className="-mx-1 max-h-[42dvh] space-y-3 overflow-y-auto px-1">
@@ -2304,7 +2318,8 @@ function PosInner({
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
-            className="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit rounded-2xl bg-success px-5 py-3 text-white shadow-warm"
+            // Above a phone's home indicator; 1.5rem wherever there is none, as before.
+            className="fixed inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-50 mx-auto w-fit rounded-2xl bg-success px-5 py-3 text-white shadow-warm"
           >
             <span className="font-semibold">✓ {t('pay.success', { number: success })}</span>
           </motion.div>

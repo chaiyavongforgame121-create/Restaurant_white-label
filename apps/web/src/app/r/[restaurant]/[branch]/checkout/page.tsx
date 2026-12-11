@@ -22,9 +22,10 @@ export default async function CheckoutPage({ params }: Props) {
   // carry it. Read it here: the summary must show the tax place-order will charge
   // from the first paint, not discover it a round-trip later.
   const supabase = await getServerClient();
-  // resolveScheduleDelivery also reads is_branch_open (scheduleDelivery.openNow): Pickup is
-  // prepared immediately, so a closed branch cannot take it. An ASAP delivery keeps delivery's own
-  // hours instead (scheduleDelivery.deliveryOpenNow), which may lie outside opening hours.
+  // resolveScheduleDelivery also reads is_branch_open (scheduleDelivery.openNow): a pickup for now
+  // is prepared immediately, so a closed branch cannot take one, though it may take a pickup booked
+  // for later (scheduleDelivery.canSchedulePickup). An ASAP delivery keeps delivery's own hours
+  // instead (scheduleDelivery.deliveryOpenNow), which may lie outside opening hours.
   const [{ data: taxRow }, scheduleDelivery] = await Promise.all([
     supabase.from('branches').select('sales_tax_rate').eq('id', tenant.branch.id).maybeSingle(),
     resolveScheduleDelivery(supabase, tenant.branch.id, status),
@@ -43,14 +44,19 @@ export default async function CheckoutPage({ params }: Props) {
         deliveryOffered={scheduleDelivery.offered}
         // Closed for pickup puts Delivery first and says when Pickup can be had, as on the menu.
         pickupOpenNow={scheduleDelivery.openNow}
+        // ...or that a pickup can be booked for later, when one can.
+        canSchedulePickup={scheduleDelivery.canSchedulePickup}
       />
       <CheckoutView
         branchId={tenant.branch.id}
         base={base}
         canDeliver={scheduleDelivery.canDeliver}
+        // A pickup can be booked for a later slot inside opening hours (one "Accept scheduled
+        // orders" switch for both ways to order, docs/PICKUP-SCHEDULING-2026-12-12.md).
+        canSchedulePickup={scheduleDelivery.canSchedulePickup}
         deliveryOffered={scheduleDelivery.offered}
         // Only an explicit false: a failed read must not block ordering, and place-order still
-        // refuses a pickup at a closed branch.
+        // refuses a pickup for now at a closed branch.
         branchOpenNow={scheduleDelivery.openNow}
         // Delivery is open this minute on its own hours (storefront_status.delivery_open_now,
         // is_branch_open_for 'delivery'): with a payment method for "now" orders, that is ASAP
@@ -86,7 +92,8 @@ export default async function CheckoutPage({ params }: Props) {
           maxDays: status.schedule_max_days,
           slotMinutes: status.schedule_slot_minutes,
           // A booked delivery is judged on delivery's own hours at its time: the delivery windows
-          // while they are switched on (replacing opening hours), else opening hours.
+          // while they are switched on (replacing opening hours), else opening hours. A booked
+          // pickup always on opening hours, so the checkout never reads these for one.
           deliveryWindows: status.delivery_hours_on ? status.delivery_windows : null,
         }}
       />

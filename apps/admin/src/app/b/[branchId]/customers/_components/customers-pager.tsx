@@ -12,8 +12,9 @@ interface Props {
   total: number;
 }
 
+// 44px tall on a phone, where Previous and Next are tapped; as before from sm.
 const PILL =
-  'focus-ring rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold';
+  'focus-ring inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold max-sm:min-h-touch max-sm:px-4';
 
 /**
  * Plain links rather than a client component: the page is already a server render

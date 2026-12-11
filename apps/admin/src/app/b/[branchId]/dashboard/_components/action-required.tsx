@@ -343,7 +343,7 @@ export function ActionRequired({
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-end sm:inset-x-auto sm:right-6"
+        className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+var(--admin-tabbar-offset,0px))] z-50 flex justify-end sm:inset-x-auto sm:right-6"
       >
         {alerts.toast && (
           <div className="pointer-events-auto flex w-full max-w-sm animate-fade-in items-start gap-3 rounded-2xl border border-danger/40 bg-card p-4 shadow-warm">

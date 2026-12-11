@@ -1099,7 +1099,7 @@ export function LiveOpsView({
 
   return (
     <div className="container max-w-6xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="flex items-center gap-2 font-display text-3xl font-bold">
           <Bike className="h-7 w-7 text-primary" /> {t('header.title')}
         </h1>
@@ -1169,7 +1169,7 @@ export function LiveOpsView({
                 <MapView
                   center={{ lat: branchLat as number, lng: branchLng as number }}
                   zoom={12.5}
-                  className="h-[480px] w-full"
+                  className="h-[50dvh] w-full sm:h-[480px]"
                   onMapReady={handleMapReady}
                 />
                 <div className="absolute right-3 top-3">
@@ -1192,7 +1192,7 @@ export function LiveOpsView({
               </p>
             </>
           ) : (
-            <div className="grid h-[480px] place-items-center px-6 text-center text-sm text-muted-foreground">
+            <div className="grid h-[50dvh] place-items-center px-6 sm:h-[480px] text-center text-sm text-muted-foreground">
               {!hasMapboxToken() ? (
                 <p>{t('map.noToken')}</p>
               ) : (

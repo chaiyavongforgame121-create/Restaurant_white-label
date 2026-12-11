@@ -68,7 +68,29 @@ export interface Entitlements {
   trialEndsAt: string | null;
   branchSeats: number;
   branchesUsed: number;
+  /**
+   * What the restaurant pays every month: NET of its running monthly discount since
+   * 20261212100000 (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §4). The catalog
+   * price × branches is `monthlyListTotal`; the two are equal whenever no discount runs.
+   */
   monthlyTotal: number;
+  /**
+   * The monthly bill before the running discount (subscription_items stay at catalog prices).
+   * A payload from before monthly discounts has no key and no discount, so it reads as
+   * `monthlyTotal`.
+   */
+  monthlyListTotal: number;
+  /**
+   * What the running discount (public.billing_subscription_discounts) takes off each month, on
+   * the package the restaurant has now. 0 when none runs — the only value an older payload gives.
+   */
+  monthlyDiscount: number;
+  /** The code that discount came from, for the merchant to recognise it by; null when none. */
+  monthlyDiscountCode: string | null;
+  /** How many months it was given for; null means every month for as long as the plan runs. */
+  monthlyDiscountMonths: number | null;
+  /** When it stops coming off; null when it never does (or when there is none). */
+  monthlyDiscountEndsAt: string | null;
   /**
    * RAW grants (what was bought). Use hasFeature(), which also checks the deadline.
    *
@@ -122,6 +144,11 @@ export const DENIED_ENTITLEMENTS: Entitlements = Object.freeze({
   branchSeats: 0,
   branchesUsed: 0,
   monthlyTotal: 0,
+  monthlyListTotal: 0,
+  monthlyDiscount: 0,
+  monthlyDiscountCode: null,
+  monthlyDiscountMonths: null,
+  monthlyDiscountEndsAt: null,
   features: NO_FEATURES,
   addons: [] as string[],
   deliveryBranchIds: [] as string[],
@@ -172,6 +199,17 @@ export function parseEntitlements(raw: unknown): Entitlements {
   const deadlineOk = entitledThrough !== null && Date.parse(entitledThrough) > Date.now();
   const entitled = r.entitled === true && deadlineOk;
 
+  const monthlyTotal = asNumber(r.monthly_total);
+  // An older payload carries none of the discount keys: no discount, and the list price is the
+  // net one. A discount without its list total (a payload nobody should send) adds back up.
+  const monthlyDiscount = Math.max(0, asNumber(r.monthly_discount));
+  const listRaw = r.monthly_list_total;
+  const monthlyListTotal =
+    listRaw === undefined || listRaw === null
+      ? monthlyTotal + monthlyDiscount
+      : Math.max(0, asNumber(listRaw, monthlyTotal + monthlyDiscount));
+  const discountMonths = Math.trunc(asNumber(r.monthly_discount_months, NaN));
+
   return {
     restaurantId: typeof r.restaurant_id === 'string' ? r.restaurant_id : '',
     planCode: typeof r.plan_code === 'string' ? r.plan_code : 'none',
@@ -181,7 +219,18 @@ export function parseEntitlements(raw: unknown): Entitlements {
     trialEndsAt: asIsoOrNull(r.trial_ends_at),
     branchSeats: Math.max(0, Math.trunc(asNumber(r.branch_seats))),
     branchesUsed: Math.max(0, Math.trunc(asNumber(r.branches_used))),
-    monthlyTotal: asNumber(r.monthly_total),
+    monthlyTotal,
+    monthlyListTotal,
+    monthlyDiscount,
+    // The code, the months and the end date describe a discount; with none running they are
+    // noise, so they are only read beside one.
+    monthlyDiscountCode:
+      monthlyDiscount > 0 && typeof r.monthly_discount_code === 'string' && r.monthly_discount_code
+        ? r.monthly_discount_code
+        : null,
+    monthlyDiscountMonths:
+      monthlyDiscount > 0 && Number.isFinite(discountMonths) && discountMonths >= 1 ? discountMonths : null,
+    monthlyDiscountEndsAt: monthlyDiscount > 0 ? asReadableIsoOrNull(r.monthly_discount_ends_at) : null,
     features,
     addons: asIdList(r.addons),
     // delivery_unlocked_branch_ids is still in the payload for old readers and deliberately
@@ -532,6 +581,10 @@ export function currentSelection(e: Entitlements | null | undefined): PackageSel
  * - nothing_to_discount: there is nothing to pay once, so no code has anything to come off.
  * - rate_limited: 10 unsuccessful code checks in 15 minutes; every check, a good code
  *   included, is refused until the window passes.
+ * - monthly_needs_invoice: the code also comes off the monthly bill, and the restaurant pays
+ *   the platform by card. Monthly discounts ride on the invoice rail only (Stripe would charge
+ *   the full monthly price), so the code is refused rather than quietly losing its monthly part
+ *   (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §7).
  */
 export const DISCOUNT_REASONS = [
   'invalid_code',
@@ -541,6 +594,7 @@ export const DISCOUNT_REASONS = [
   'not_applicable',
   'nothing_to_discount',
   'rate_limited',
+  'monthly_needs_invoice',
 ] as const;
 
 export type DiscountReason = (typeof DISCOUNT_REASONS)[number];
@@ -676,6 +730,8 @@ const BILLING_ERROR_COPY: Record<UiLocale, BillingErrorCopy> = {
       not_applicable: 'That code does not apply to anything in this purchase.',
       nothing_to_discount: 'There is nothing to pay once today, so this code has nothing to come off.',
       rate_limited: 'Too many codes tried. Wait 15 minutes, then try again.',
+      monthly_needs_invoice:
+        'This code also comes off the monthly bill, which only works when the FavorNoms team invoices you. You pay by card, so ask the FavorNoms team about it.',
       unknown: 'That code could not be applied.',
     },
   },
@@ -695,6 +751,8 @@ const BILLING_ERROR_COPY: Record<UiLocale, BillingErrorCopy> = {
       not_applicable: 'Ese código no se aplica a nada de esta compra.',
       nothing_to_discount: 'Hoy no hay ningún pago único, así que este código no tiene nada que descontar.',
       rate_limited: 'Probaste demasiados códigos. Espera 15 minutos y vuelve a intentarlo.',
+      monthly_needs_invoice:
+        'Este código también descuenta la factura mensual, y eso solo funciona cuando el equipo de FavorNoms te factura. Pagas con tarjeta, así que consúltalo con el equipo de FavorNoms.',
       unknown: 'No se pudo aplicar ese código.',
     },
   },
@@ -713,6 +771,8 @@ const BILLING_ERROR_COPY: Record<UiLocale, BillingErrorCopy> = {
       not_applicable: 'Mã này không áp dụng cho khoản nào trong lần mua này.',
       nothing_to_discount: 'Hôm nay không có khoản thanh toán một lần nào, nên mã này không có gì để giảm.',
       rate_limited: 'Bạn đã thử quá nhiều mã. Vui lòng đợi 15 phút rồi thử lại.',
+      monthly_needs_invoice:
+        'Mã này cũng giảm phí hằng tháng, điều này chỉ áp dụng khi đội ngũ FavorNoms gửi hóa đơn cho bạn. Bạn đang thanh toán bằng thẻ, vì vậy hãy liên hệ đội ngũ FavorNoms.',
       unknown: 'Không thể áp dụng mã này.',
     },
   },
@@ -731,6 +791,8 @@ const BILLING_ERROR_COPY: Record<UiLocale, BillingErrorCopy> = {
       not_applicable: 'รหัสนี้ใช้กับรายการในการซื้อครั้งนี้ไม่ได้',
       nothing_to_discount: 'วันนี้ไม่มียอดที่ต้องชำระครั้งเดียว รหัสนี้จึงไม่มีส่วนใดให้ลด',
       rate_limited: 'ลองรหัสหลายครั้งเกินไป โปรดรอ 15 นาทีแล้วลองอีกครั้ง',
+      monthly_needs_invoice:
+        'รหัสนี้ลดค่ารายเดือนด้วย ซึ่งใช้ได้เฉพาะร้านที่ทีม FavorNoms ออกใบแจ้งหนี้ให้ ร้านของคุณจ่ายด้วยบัตร จึงใช้รหัสนี้ไม่ได้ โปรดติดต่อทีม FavorNoms',
       unknown: 'ไม่สามารถใช้รหัสนี้ได้',
     },
   },

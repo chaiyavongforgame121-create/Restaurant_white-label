@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from 'next-intl';
 import { branchDayKey, shiftDayKey, startOfBranchDayUtc } from '@favornoms/database/queries';
 import type {
   DashboardKitchenOrder,
@@ -9,6 +10,7 @@ import type {
 import {
   bookingPaymentMethods,
   bookingState,
+  bookingStateLabel,
   heldOrderIds,
   lastReadyAt,
   leadTimeMs,
@@ -18,8 +20,11 @@ import {
   readKitchen,
   readScheduled,
   readScheduledDeliveries,
+  readyClockStartMs,
   spanOf,
   unacceptedReason,
+  type BookingState,
+  type BookingStateLabel,
 } from './action-model';
 
 // The shapes here are the ones the live project actually carries: twenty-two kitchen
@@ -254,6 +259,89 @@ describe('readKitchen', () => {
       BRANCH,
     );
     expect(forDelivery.customersWaiting).toHaveLength(0);
+  });
+
+  it('does not chase a booked pickup that is ready before its customer is due', () => {
+    // Booked for 12:30, released at 12:15, ready at 11:50 (placed inside the lead, cooked early):
+    // the customer is not due for another half hour, so nobody is waiting on the pass.
+    const reading = readKitchen(
+      [
+        kitchenOrder({
+          status: 'ready',
+          channel: 'pickup',
+          created_at: minsAgo(40),
+          scheduled_for: inMin(30),
+          status_history: [{ status: 'ready', at: minsAgo(10) }],
+        }),
+      ],
+      NOW,
+      LEAD_MS,
+      BRANCH,
+    );
+    expect(reading.ready).toBe(1);
+    expect(reading.customersWaiting).toHaveLength(0);
+  });
+
+  it('chases a booked pickup once it has waited past its booked time, timed from that time', () => {
+    // Ready an hour ago for a 11:52 collection: eight minutes past its time, not sixty.
+    const reading = readKitchen(
+      [
+        kitchenOrder({
+          status: 'ready',
+          channel: 'pickup',
+          created_at: minsAgo(120),
+          scheduled_for: inMin(-8),
+          status_history: [{ status: 'ready', at: minsAgo(60) }],
+        }),
+      ],
+      NOW,
+      LEAD_MS,
+      BRANCH,
+    );
+    expect(reading.customersWaiting.map((r) => r.why)).toEqual([{ code: 'readyNotCollected' }]);
+    expect(reading.customersWaiting[0]?.ageMs).toBe(8 * 60_000);
+
+    // Four minutes past its time is still inside the pass's five.
+    const early = readKitchen(
+      [
+        kitchenOrder({
+          status: 'ready',
+          channel: 'pickup',
+          created_at: minsAgo(120),
+          scheduled_for: inMin(-4),
+          status_history: [{ status: 'ready', at: minsAgo(60) }],
+        }),
+      ],
+      NOW,
+      LEAD_MS,
+      BRANCH,
+    );
+    expect(early.customersWaiting).toHaveLength(0);
+  });
+});
+
+describe('readyClockStartMs', () => {
+  const readyAt = (m: number) => [{ status: 'ready', at: minsAgo(m) }];
+
+  it('is the ready time for an order placed for now', () => {
+    expect(readyClockStartMs({ status_history: readyAt(10), scheduled_for: null }, 0)).toBe(NOW - 10 * 60_000);
+  });
+
+  it('is the booked time for a booking ready before it, the ready time for one ready after it', () => {
+    expect(readyClockStartMs({ status_history: readyAt(10), scheduled_for: inMin(20) }, 0)).toBe(NOW + 20 * 60_000);
+    expect(readyClockStartMs({ status_history: readyAt(10), scheduled_for: inMin(-30) }, 0)).toBe(NOW - 10 * 60_000);
+  });
+
+  it('reads the Postgres text form of the booked time, and ignores one it cannot read', () => {
+    expect(readyClockStartMs({ status_history: readyAt(10), scheduled_for: '2026-09-08 12:20:00+00' }, 0)).toBe(
+      NOW + 20 * 60_000,
+    );
+    expect(readyClockStartMs({ status_history: readyAt(10), scheduled_for: 'soon' }, 0)).toBe(NOW - 10 * 60_000);
+  });
+
+  it('falls back to the given start when no ready stamp says, still never before the booked time', () => {
+    expect(readyClockStartMs({ status_history: [], scheduled_for: null }, NOW - 5_000)).toBe(NOW - 5_000);
+    expect(readyClockStartMs({ status_history: [], scheduled_for: inMin(15) }, NOW - 5_000)).toBe(NOW + 15 * 60_000);
   });
 });
 
@@ -509,6 +597,7 @@ function delivered(over: Partial<DashboardScheduledDelivery> = {}): DashboardSch
     id: 'b1',
     order_number: 'A-2609-300001',
     status: 'confirmed',
+    channel: 'delivery',
     held: true,
     awaiting_payment: false,
     scheduled_for: new Date(NOW + 5 * 60 * 60_000).toISOString(),
@@ -541,6 +630,24 @@ describe('bookingState', () => {
   it('calls a booking still held after its release time stuck, whatever its status', () => {
     expect(stateOf({ status: 'confirmed', held: true, scheduled_for: inMin(5) })).toBe('stuckHeld');
     expect(stateOf({ status: 'pending', held: true, scheduled_for: inMin(5) })).toBe('stuckHeld');
+  });
+
+  it('takes a booked pickup through the same stages, and never puts it on the road', () => {
+    expect(stateOf({ channel: 'pickup', status: 'pending' })).toBe('notAccepted');
+    expect(stateOf({ channel: 'pickup', status: 'confirmed', held: true })).toBe('accepted');
+    expect(stateOf({ channel: 'pickup', status: 'preparing', held: false })).toBe('inKitchen');
+    expect(stateOf({ channel: 'pickup', status: 'ready', held: false })).toBe('ready');
+    expect(stateOf({ channel: 'pickup', status: 'out_for_delivery', held: false })).toBe('ready');
+    expect(stateOf({ channel: 'pickup', status: 'pending', awaiting_payment: true })).toBe('unpaid');
+  });
+});
+
+describe('bookingStateLabel', () => {
+  it('words a ready pickup as ready for collection, and every other row by its state', () => {
+    expect(bookingStateLabel({ channel: 'pickup', state: 'ready' })).toBe('readyForCollection');
+    expect(bookingStateLabel({ channel: 'delivery', state: 'ready' })).toBe('ready');
+    expect(bookingStateLabel({ channel: 'delivery', state: 'onTheWay' })).toBe('onTheWay');
+    expect(bookingStateLabel({ channel: 'pickup', state: 'inKitchen' })).toBe('inKitchen');
   });
 });
 
@@ -696,6 +803,51 @@ describe('readScheduledDeliveries', () => {
     expect(rows[0]?.customerName).toBeNull();
   });
 
+  it('lists booked pickups beside booked deliveries, each with its channel', () => {
+    const { rows } = readScheduledDeliveries(
+      [
+        delivered({ id: 'd', scheduled_for: inMin(90) }),
+        delivered({ id: 'p', channel: 'pickup', scheduled_for: inMin(60) }),
+      ],
+      NOW,
+      LEAD_MS,
+      BRANCH,
+    );
+    expect(rows.map((r) => [r.key, r.channel])).toEqual([
+      ['p', 'pickup'],
+      ['d', 'delivery'],
+    ]);
+  });
+
+  it('calls a booked pickup late past its time only while the food is not ready', () => {
+    const reading = readScheduledDeliveries(
+      [
+        delivered({ id: 'cooking', channel: 'pickup', status: 'preparing', held: false, scheduled_for: inMin(-10) }),
+        delivered({ id: 'waiting', channel: 'pickup', status: 'ready', held: false, scheduled_for: inMin(-10) }),
+        delivered({ id: 'early', channel: 'pickup', status: 'ready', held: false, scheduled_for: inMin(20) }),
+        // A delivery ready past its time is still late: the rider has not taken it.
+        delivered({ id: 'rider', status: 'ready', held: false, scheduled_for: inMin(-10) }),
+      ],
+      NOW,
+      LEAD_MS,
+      BRANCH,
+    );
+    const byKey = Object.fromEntries(reading.rows.map((r) => [r.key, r]));
+    expect(byKey.cooking).toMatchObject({ state: 'inKitchen', late: true, needsAction: true, weight: 'strong' });
+    // Ready and waiting for its customer: the next thing out of the door, not the restaurant's lateness.
+    expect(byKey.waiting).toMatchObject({ state: 'ready', late: false, needsAction: false, weight: 'normal' });
+    expect(byKey.early).toMatchObject({ state: 'ready', late: false, needsAction: false, weight: 'normal' });
+    expect(byKey.rider).toMatchObject({ state: 'ready', late: true, needsAction: true });
+    expect(reading.needsAction).toBe(2);
+  });
+
+  it('reads a row with no channel as the delivery every booking used to be', () => {
+    const legacy = { ...delivered({ status: 'out_for_delivery', held: false }) } as Partial<DashboardScheduledDelivery>;
+    delete legacy.channel;
+    const { rows } = readScheduledDeliveries([legacy as DashboardScheduledDelivery], NOW, LEAD_MS, BRANCH);
+    expect(rows[0]).toMatchObject({ channel: 'delivery', state: 'onTheWay' });
+  });
+
   it('with a lead time of 0, lets a booking out at its time and does not call it stuck before', () => {
     const lead = leadTimeMs({ prep_time_min: 0 });
     const reading = readScheduledDeliveries(
@@ -809,6 +961,53 @@ describe('branch-local days', () => {
   it('steps whole days across a DST boundary', () => {
     expect(shiftDayKey('2026-03-08', -1)).toBe('2026-03-07');
     expect(shiftDayKey('2026-01-01', -1)).toBe('2025-12-31');
+  });
+});
+
+describe('the bookings copy', () => {
+  const STATE_LABELS: Record<BookingStateLabel, true> = {
+    unpaid: true,
+    stuckHeld: true,
+    notAccepted: true,
+    accepted: true,
+    inKitchen: true,
+    ready: true,
+    onTheWay: true,
+    readyForCollection: true,
+  };
+  // BookingState is a subset of the labels; this line fails to compile if a state is added
+  // without its label above.
+  const _every: Record<BookingState, true> = STATE_LABELS;
+  void _every;
+
+  it.each(['en', 'es', 'th', 'vi'])('words every booking state, a ready pickup included, in %s', async (locale) => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const json = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../messages', locale, 'dashboard.json'), 'utf8')) as {
+      buckets: Record<string, unknown>;
+      bookings: { state: Record<string, unknown> };
+    };
+    for (const key of Object.keys(STATE_LABELS)) {
+      const value = json.bookings.state[key];
+      expect(typeof value === 'string' && value.trim().length > 0, `${locale} bookings.state.${key}`).toBe(true);
+    }
+    // A ready pickup waits for its customer: worded apart from the delivery's plain "ready".
+    expect(json.bookings.state.readyForCollection).not.toBe(json.bookings.state.ready);
+    // The bookings bucket and the pre-order bucket hold different orders now; their names must differ.
+    expect(json.buckets.scheduledDeliveries).not.toBe(json.buckets.scheduled);
+
+    // The lines that count bookings render with the values the page passes.
+    const t = createTranslator({
+      locale,
+      messages: { dashboard: json } as never,
+      namespace: 'dashboard',
+      onError: (error) => {
+        throw error;
+      },
+    }) as unknown as (key: string, values?: Record<string, unknown>) => string;
+    expect(t('action.upcomingOnly', { count: 1 })).toContain('1');
+    expect(t('action.upcomingOnly', { count: 3 })).toContain('3');
+    expect(t('action.seeAll.bookings', { count: 3 }).trim()).not.toBe('');
   });
 });
 

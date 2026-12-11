@@ -2,7 +2,11 @@
 // runs. Both follow the rule public.is_branch_open_for(branch, 'delivery', at) enforces
 // (owner report, 2026-11-16): with "Limit delivery to set hours" on, the Delivery card's windows
 // ARE the delivery hours and may lie before opening or after closing; off, delivery follows
-// opening hours exactly as pickup does. Kept out of the components so the cases can be tested.
+// opening hours exactly as pickup does. Since customers can book a pickup too (owner request
+// 2026-12-12) the Scheduled orders card also reads back when a pickup can be booked: opening
+// hours, is_branch_open_for(branch, 'pickup', at), and nothing else. The booking windows ("Limit
+// the times customers can book a delivery") are delivery's and never narrow a pickup (decided the
+// same day). Kept out of the components so the cases can be tested.
 
 import {
   bookableRangesForDay,
@@ -41,13 +45,16 @@ export function deliveryOutsideOpening(
 }
 
 /**
- * Why a day's booking windows offer nothing, when they do not:
- *  - 'noWindows'        the day has no booking window of its own or spilled from the day before;
- *  - 'outsideOpening'   delivery hours are off, so opening hours decide, and the windows miss them.
- *                       The fix is the Delivery card's "Limit delivery to set hours";
- *  - 'outsideDelivery'  delivery hours are on and the windows miss those delivery windows.
+ * Why a day offers nothing to book, when it does not:
+ *  - 'noWindows'        (delivery) the day has no booking window of its own or spilled from the
+ *                       day before;
+ *  - 'outsideOpening'   (delivery) delivery hours are off, so opening hours decide, and the windows
+ *                       miss them. The fix is the Delivery card's "Limit delivery to set hours";
+ *  - 'outsideDelivery'  (delivery) delivery hours are on and the windows miss those delivery
+ *                       windows;
+ *  - 'closedAllDay'     (pickup) the opening hours have no time on this day.
  */
-export type BookingEmptyReason = 'noWindows' | 'outsideOpening' | 'outsideDelivery';
+export type BookingEmptyReason = 'noWindows' | 'outsideOpening' | 'outsideDelivery' | 'closedAllDay';
 
 /**
  * Delivery hours on `dow` that a diner cannot book because the booking windows ("Limit the times
@@ -94,4 +101,31 @@ export function bookingPreview(
   const ranges = effectiveBookableRanges(opening ?? [], bookable, dow, deliveryHoursOn ? deliveryWindows : null);
   if (ranges.length > 0) return { ranges, empty: null, notBookable };
   return { ranges, empty: deliveryHoursOn ? 'outsideDelivery' : 'outsideOpening', notBookable };
+}
+
+/**
+ * What a customer can book for PICKUP on `dow`: the SAVED opening hours of that day, and nothing
+ * else. The rule is the one place-order (bookingWindowsApply) and tg_enforce_scheduled_time
+ * (20261212110000) apply: the branch must be open at the booked time
+ * (is_branch_open_for(branch, 'pickup', at) is opening hours), and the booking windows are not
+ * asked. The windows are delivery's, "Limit the times customers can book a delivery" (decided
+ * 2026-12-12): branches set them as delivery times before opening and after closing (Hamburger opens
+ * 09:00-17:00 and books 07:00-08:30 and 18:00-20:30), which left a pickup nothing to book while
+ * they narrowed it. The Delivery card's windows never apply either.
+ *
+ * That is why the two previews can differ, and why the card shows the pickup line even on a day
+ * with no booking window. Null when opening hours could not be read: an unread week is not an
+ * always-open one. No opening hours at all is always open, as is_branch_open reads it.
+ */
+export function pickupBookingPreview(opening: WeekdayWindow[] | null, dow: number): BookingPreview | null {
+  if (!opening) return null;
+  const ranges = effectiveBookableRanges(opening, null, dow, null);
+  return { ranges, empty: ranges.length > 0 ? null : 'closedAllDay', notBookable: [] };
+}
+
+/** Whether two previews would read the same to the merchant, so the card can say it once for
+ *  delivery and pickup together. Both are already merged and sorted by effectiveBookableRanges. */
+export function samePreview(a: BookingPreview | null, b: BookingPreview | null): boolean {
+  if (!a || !b || a.empty !== b.empty || a.ranges.length !== b.ranges.length) return false;
+  return a.ranges.every(([start, end], i) => start === b.ranges[i]?.[0] && end === b.ranges[i]?.[1]);
 }

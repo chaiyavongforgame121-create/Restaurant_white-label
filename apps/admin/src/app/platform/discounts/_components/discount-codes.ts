@@ -1,10 +1,13 @@
 // The rules a discount code has to obey, away from the form that collects it.
 //
-// Codes come off ONE-TIME charges only — the first-time setup and the additional
-// branch setup (docs/PACKAGING-2026-10-24.md §1). Nothing here touches the
-// monthly bill, and nothing here prices anything: the server quotes every code
-// (private.billing_discount_quote), and this module only decides whether a draft
-// is worth sending and how an existing code reads on the list.
+// A code comes off the ONE-TIME charges it names — the first-time setup and the
+// additional branch setup (docs/PACKAGING-2026-10-24.md §1) — and, only when
+// "Monthly bill too" is ticked on it, off the whole monthly bill as well, every
+// month or for a set number of months
+// (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md). Nothing here prices
+// anything: the server quotes every code (private.billing_discount_quote), and this
+// module only decides whether a draft is worth sending and how an existing code
+// reads on the list.
 //
 // Nothing in this file is worded. It returns error codes and states; the screen
 // turns those into the reader's language.
@@ -43,9 +46,17 @@ export type DraftError =
   | 'codeDuplicate'
   | 'valueRequired'
   | 'percentRange'
+  | 'monthlyMonths'
   | 'maxRedemptions'
   | 'perRestaurantLimit'
   | 'datesBackwards';
+
+/**
+ * The longest a monthly discount may run, in months. billing_discount_codes refuses more (and
+ * fewer than 1) with monthly_months_invalid; ten years is "for good" in all but name, and blank
+ * already says that.
+ */
+export const MONTHLY_MONTHS_MAX = 120;
 
 /** The form's own state: raw strings, because that is what inputs hold. */
 export interface DraftCode {
@@ -56,6 +67,10 @@ export interface DraftCode {
   value: string;
   /** Empty means every one-time charge. */
   productCodes: string[];
+  /** "Monthly bill too": the same kind and value also come off the whole monthly bill. */
+  monthly: boolean;
+  /** For how many months, 1–120; empty means every month. Ignored while `monthly` is off. */
+  monthlyMonths: string;
   /** Empty means unlimited. */
   maxRedemptions: string;
   perRestaurantLimit: string;
@@ -71,6 +86,9 @@ export const EMPTY_DRAFT: DraftCode = {
   kind: 'percent',
   value: '',
   productCodes: [],
+  // Off by default, as in the table: a code gives away a monthly bill only when someone says so.
+  monthly: false,
+  monthlyMonths: '',
   maxRedemptions: '',
   perRestaurantLimit: '1',
   startsAt: '',
@@ -86,6 +104,9 @@ export function draftFrom(code: DiscountCode): DraftCode {
     kind: code.kind === 'percent' ? 'percent' : 'fixed',
     value: String(code.value),
     productCodes: [...code.product_codes],
+    monthly: code.applies_to_monthly,
+    monthlyMonths:
+      code.applies_to_monthly && code.monthly_months !== null ? String(code.monthly_months) : '',
     maxRedemptions: code.max_redemptions === null ? '' : String(code.max_redemptions),
     perRestaurantLimit: String(code.per_restaurant_limit),
     startsAt: dateInputValue(code.starts_at),
@@ -127,6 +148,13 @@ export function validateDraft(
 
   if (!draft.value.trim() || !Number.isFinite(value) || value <= 0) errors.push('valueRequired');
   else if (draft.kind === 'percent' && value > 100) errors.push('percentRange');
+
+  // Blank is "every month". A count is checked only while the monthly part is on: switching it
+  // off throws the count away (draftToInput), so a stale one must not block the save.
+  if (draft.monthly && draft.monthlyMonths.trim()) {
+    const months = Number(draft.monthlyMonths);
+    if (!Number.isInteger(months) || months < 1 || months > MONTHLY_MONTHS_MAX) errors.push('monthlyMonths');
+  }
 
   if (draft.maxRedemptions.trim()) {
     const max = Number(draft.maxRedemptions);
@@ -190,6 +218,9 @@ export function draftToInput(draft: DraftCode): DiscountCodeInput {
     kind: draft.kind,
     value: Number(draft.value),
     product_codes: [...draft.productCodes],
+    applies_to_monthly: draft.monthly,
+    // The table refuses a month count without the monthly part, so off always sends null.
+    monthly_months: draft.monthly && draft.monthlyMonths.trim() ? Number(draft.monthlyMonths) : null,
     max_redemptions: draft.maxRedemptions.trim() ? Number(draft.maxRedemptions) : null,
     per_restaurant_limit: Math.max(1, Number(draft.perRestaurantLimit) || 1),
     starts_at: startsAtIso(draft.startsAt) ?? new Date().toISOString(),
@@ -212,6 +243,10 @@ export function draftToInput(draft: DraftCode): DiscountCodeInput {
  * null, because absent would keep the date the operator just deleted. A cleared start date means
  * "from now", as the hint under it says. The code is never sent: a code that has been given away
  * has to keep the string it was given away as.
+ *
+ * The monthly switch and its month count travel together too, for the same reason as kind and
+ * value: a count means nothing without the switch, and switching off has to clear the count (the
+ * server does as well, but the patch says what the operator sees).
  */
 export function draftToPatch(draft: DraftCode, original: DraftCode): Partial<DiscountCodeInput> {
   const next = draftToInput(draft);
@@ -224,6 +259,10 @@ export function draftToPatch(draft: DraftCode, original: DraftCode): Partial<Dis
   }
   if (!sameCodes(next.product_codes ?? [], before.product_codes ?? [])) {
     patch.product_codes = next.product_codes;
+  }
+  if (next.applies_to_monthly !== before.applies_to_monthly || next.monthly_months !== before.monthly_months) {
+    patch.applies_to_monthly = next.applies_to_monthly;
+    patch.monthly_months = next.monthly_months;
   }
   if (next.max_redemptions !== before.max_redemptions) patch.max_redemptions = next.max_redemptions;
   if (next.per_restaurant_limit !== before.per_restaurant_limit) {
@@ -313,6 +352,8 @@ export function writeErrorKey(raw: string | undefined): string {
   if (/code_invalid_chars/i.test(raw)) return 'discounts.errors.codeCharset';
   if (/code_too_long/i.test(raw)) return 'discounts.errors.codeTooLong';
   if (/product_not_one_time/i.test(raw)) return 'discounts.errors.productNotOneTime';
+  // 22023 from either RPC, or the table's own range / toggle checks.
+  if (/monthly_months/i.test(raw)) return 'discounts.errors.monthlyMonths';
   if (/ends_before_start/i.test(raw)) return 'discounts.errors.datesBackwards';
   if (/per_restaurant_limit_(invalid|check)/i.test(raw)) return 'discounts.errors.perRestaurantLimit';
   if (/billing_discount_codes_percent_range/i.test(raw)) return 'discounts.errors.percentRange';
@@ -328,6 +369,18 @@ export function writeErrorKey(raw: string | undefined): string {
   return 'errors.saveFailed';
 }
 
+/**
+ * How long a code's monthly part runs, as the list words it: null when the code has none (it
+ * comes off one-time charges only), 'every' for every month for as long as the plan runs, or a
+ * number of months.
+ */
+export function monthlyTerm(
+  code: Pick<DiscountCode, 'applies_to_monthly' | 'monthly_months'>,
+): null | 'every' | number {
+  if (!code.applies_to_monthly) return null;
+  return code.monthly_months === null ? 'every' : code.monthly_months;
+}
+
 /** Uses left, or null when the code has no cap. */
 export function remainingRedemptions(code: DiscountCode): number | null {
   if (code.max_redemptions === null) return null;
@@ -338,6 +391,8 @@ export function remainingRedemptions(code: DiscountCode): number | null {
 export type RedemptionLike = Pick<DiscountRedemption, 'request_id' | 'amount_off'> & {
   /** 'reserved' or 'redeemed' when the server says; absent from an older read. */
   status?: string | null;
+  /** Off each month, as priced when the use was taken; absent from an older read (none). */
+  monthly_amount_off?: number;
 };
 
 /**
@@ -393,4 +448,28 @@ export function splitRedemptions(
     else given += amount;
   }
   return { given, reserved };
+}
+
+/**
+ * The monthly side of a code's GIVEN uses: how many of them took money off a monthly bill, and
+ * how much a month that came to when each was taken.
+ *
+ * It is a rate, not a total, and it is kept apart from splitRedemptions on purpose: one-time money
+ * is given once, whereas a monthly discount keeps giving until its months run out (or a newer
+ * code replaces it), and a sum of the two would be neither. Reserved uses are left out for the
+ * same reason as above — the request may never activate.
+ */
+export function monthlyGiven(
+  rows: RedemptionLike[],
+  pendingRequestIds: ReadonlySet<string>,
+): { perMonth: number; uses: number } {
+  let perMonth = 0;
+  let uses = 0;
+  for (const r of rows) {
+    const off = Number.isFinite(r.monthly_amount_off) ? Math.max(0, r.monthly_amount_off ?? 0) : 0;
+    if (off <= 0 || isReservedUse(r, pendingRequestIds)) continue;
+    perMonth += off;
+    uses += 1;
+  }
+  return { perMonth: Math.round(perMonth * 100) / 100, uses };
 }

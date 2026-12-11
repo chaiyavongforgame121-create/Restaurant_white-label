@@ -17,6 +17,9 @@
   "rateOrder": "Rate order",
   "reconnecting": "Reconnecting… this page may be a moment behind.",
   "arrivingNow": "🛵 Arriving now",
+  "bookedPickup": "Pickup booked for {time}",
+  "bookedDelivery": "Delivery booked for {time}",
+  "bookedHeld": "The kitchen starts on it closer to that time.",
   "lastSeen": "Last seen {age}",
   "closed": {
     "refunded": "This order was refunded",

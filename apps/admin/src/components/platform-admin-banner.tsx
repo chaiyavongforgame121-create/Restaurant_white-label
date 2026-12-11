@@ -18,6 +18,10 @@ import { ShieldAlert } from 'lucide-react';
  * It also says when the restaurant's subscription has ended, to a platform admin whether or not
  * they are staff there (D7): they keep the whole back office, so nothing else tells them that its
  * staff see only Plan & billing, or why the delivery entries are missing.
+ *
+ * Below lg it pins under the phone header (--admin-header-h, app/globals.css), not at top-0,
+ * where it would slide behind that header. (Before the header, it was painted over the floating ☰
+ * at the same z-index, so on a phone a tap meant for the menu landed on the banner.)
  */
 export function PlatformAdminBanner({
   branchName,
@@ -34,7 +38,7 @@ export function PlatformAdminBanner({
   return (
     <div
       role="status"
-      className="sticky top-0 z-30 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-warning/30 bg-warning/15 py-2.5 pl-16 pr-4 text-sm text-warning backdrop-blur lg:pl-5"
+      className="sticky top-[var(--admin-header-h,3.5rem)] z-30 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-warning/30 bg-warning/15 px-4 py-2.5 text-sm text-warning backdrop-blur lg:top-0 lg:pl-5"
     >
       <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
       <span className="font-semibold">{t('title')}</span>

@@ -338,6 +338,28 @@ function SubscriptionCard({
         />
       </dl>
 
+      {/* The manual rail's Monthly figure is NET of the restaurant's running monthly discount
+          (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md): a store on a 100% code reads
+          $0, so the code and the list price it comes off are said beside it. A card store's
+          figure is Stripe's, and the card rail carries no monthly discount. */}
+      {!stripe && ent.monthlyDiscount > 0 && (
+        // break-words: a code is one word of up to 40 characters, wider than a phone's card.
+        <p className="mt-2 break-words text-xs text-success">
+          {ent.monthlyDiscountEndsAt
+            ? t('subscriptions.monthlyDiscountUntil', {
+                code: ent.monthlyDiscountCode ?? '—',
+                amount: money(ent.monthlyDiscount),
+                list: money(ent.monthlyListTotal),
+                date: date(ent.monthlyDiscountEndsAt, locale),
+              })
+            : t('subscriptions.monthlyDiscountEvery', {
+                code: ent.monthlyDiscountCode ?? '—',
+                amount: money(ent.monthlyDiscount),
+                list: money(ent.monthlyListTotal),
+              })}
+        </p>
+      )}
+
       {stripe && <StripeBilling row={row} nowMs={nowMs} locale={locale} />}
 
       <div className="mt-3 flex flex-wrap gap-4">

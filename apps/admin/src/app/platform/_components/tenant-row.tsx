@@ -23,7 +23,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Badge, Button, cn } from '@favornoms/ui';
-import { usePlatformText } from './platform-text';
+import { usePlatformText, type PlatformText } from './platform-text';
 import { RailChip } from './rail-chip';
 import { monthlyFigure, showRailInIndex } from './stripe-rail';
 import {
@@ -49,6 +49,30 @@ const RAIL_CLS: Record<Rail, string> = {
   warning: 'border-l-warning',
   none: 'border-l-transparent',
 };
+
+/**
+ * The running monthly discount's figures, for the notes beside a restaurant's monthly figure (the
+ * row, the drawer, the extend dialog), or null when none runs.
+ *
+ * The monthly figure is NET of that discount since 20261212100000
+ * (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §4): a restaurant on a free code reads
+ * "$0/mo", which without the code and the list price beside it looks like a store nobody bills.
+ * Manual rail only, as on the subscription card: Stripe never carries a monthly discount (§7), and a
+ * card store's figure is Stripe's own amount, which no discount on our side changes.
+ */
+export function runningDiscountValues(row: TenantRow, p: Pick<PlatformText, 'date'>): Record<string, string> | null {
+  const { ent } = row;
+  if (row.billing.rail === 'stripe' || !(ent.monthlyDiscount > 0)) return null;
+  return {
+    hasCode: ent.monthlyDiscountCode ? 'yes' : 'no',
+    code: ent.monthlyDiscountCode ?? '',
+    amount: money(ent.monthlyDiscount),
+    list: money(ent.monthlyListTotal),
+    net: money(ent.monthlyTotal),
+    hasEnd: ent.monthlyDiscountEndsAt ? 'yes' : 'no',
+    date: ent.monthlyDiscountEndsAt ? p.date(ent.monthlyDiscountEndsAt) : '',
+  };
+}
 
 const ROW_GRID =
   'grid grid-cols-1 gap-1 md:grid-cols-[minmax(0,1fr)_16rem_8rem_1.5rem] md:items-center md:gap-4';
@@ -92,6 +116,7 @@ export function TenantIndexRow({
 }) {
   const p = usePlatformText();
   const { t, text } = p;
+  const discount = runningDiscountValues(row, p);
   return (
     <li className={cn('border-l-4 border-t border-border/40', RAIL_CLS[health.rail])}>
       <button
@@ -139,6 +164,13 @@ export function TenantIndexRow({
               mono: (chunks) => <span className="font-mono">{chunks}</span>,
             })}
           </span>
+          {/* The figure above is net of the running code: "$0/mo" is a free code, not a store
+              nobody bills. Its own line, so a long slug never pushes it out of view. */}
+          {discount && (
+            <span className="mt-0.5 block truncate text-xs text-success">
+              {t('index.monthlyDiscount', discount)}
+            </span>
+          )}
         </span>
 
         <span className="min-w-0">

@@ -300,7 +300,7 @@ export function MenuManager({
   return (
     <div className="container max-w-6xl py-8">
       <header className="mb-6 flex flex-col gap-3 px-2 lg:flex-row lg:items-start lg:justify-between lg:px-0">
-        <div className="pl-14 lg:pl-0">
+        <div>
           <h1 className="font-display text-3xl font-bold">{t('header.title')}</h1>
           <p className="mt-1 text-muted-foreground">
             {t('header.summary', { items: items.length, categories: categories.length })}

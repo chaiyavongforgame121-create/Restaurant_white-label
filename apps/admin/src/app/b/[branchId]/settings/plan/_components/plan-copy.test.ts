@@ -57,6 +57,36 @@ const ROW = {
 
 const selection = { planCode: 'base', branchSeats: 1 };
 
+// --- the monthly discount on a filed request -----------------------------------
+
+describe('a filed request says what it takes off the monthly bill', () => {
+  it('reads the monthly discount, its months and whether the server activated it', () => {
+    const filed = filedRequest({
+      ...ROW,
+      monthly_total: 0,
+      monthly_discount: 49,
+      monthly_discount_months: 3,
+      auto_approved: true,
+    })!;
+    expect(filed).toMatchObject({ monthlyTotal: 0, monthlyDiscount: 49, monthlyDiscountMonths: 3, autoApproved: true });
+  });
+
+  it('reads a row from before monthly discounts as nothing off and not activated', () => {
+    expect(filedRequest(ROW)).toMatchObject({
+      monthlyTotal: 49,
+      monthlyDiscount: 0,
+      monthlyDiscountMonths: null,
+      autoApproved: false,
+    });
+  });
+
+  it('keeps no month count without a discount, and none that is not a whole month', () => {
+    expect(filedRequest({ ...ROW, monthly_discount: 0, monthly_discount_months: 3 })!.monthlyDiscountMonths).toBeNull();
+    expect(filedRequest({ ...ROW, monthly_discount: 10, monthly_discount_months: 1.5 })!.monthlyDiscountMonths).toBeNull();
+    expect(filedRequest({ ...ROW, monthly_discount: 10, monthly_discount_months: null })!.monthlyDiscountMonths).toBeNull();
+  });
+});
+
 // --- the Pay-once box after a request is filed -------------------------------
 
 describe('the Pay-once box never says "already paid" for money nobody has taken', () => {
@@ -269,6 +299,8 @@ describe('a code the server refused on submit is dropped from the page', () => {
   it('reads the reason the code was refused with, and nothing else', () => {
     expect(refusedCodeReason('discount_invalid:code_expired')).toBe('code_expired');
     expect(refusedCodeReason('Error: discount_invalid:rate_limited')).toBe('rate_limited');
+    // A code with a monthly part, typed by a restaurant the card bills (20261212100000).
+    expect(refusedCodeReason('discount_invalid:monthly_needs_invoice')).toBe('monthly_needs_invoice');
     expect(refusedCodeReason('forbidden')).toBeNull();
     expect(refusedCodeReason('quote_changed')).toBeNull();
     expect(refusedCodeReason('stripe_billing_failed:internal_error')).toBeNull();
@@ -286,6 +318,26 @@ describe('no request is paid for at figures the merchant did not see (D1)', () =
     expect(filedAsConfirmed({ oneTime: 99.5, monthly: 49 }, repriced)).toBe(false);
     // The monthly figure counts as well.
     expect(filedAsConfirmed({ oneTime: 199, monthly: 49 }, filedRequest({ ...ROW, monthly_total: 98 })!)).toBe(false);
+  });
+
+  it('compares the NET monthly figure, and skips it when the page could not work it out', () => {
+    // FREE3: $199 off the setup and the whole $49 off each month for 3 months. The row's
+    // monthly_total is net since 20261212100000.
+    const free = filedRequest({
+      ...ROW,
+      one_time_total: 0,
+      discount_code: 'FREE3',
+      discount_amount: 199,
+      monthly_total: 0,
+      monthly_discount: 49,
+      monthly_discount_months: 3,
+    })!;
+    expect(filedAsConfirmed({ oneTime: 0, monthly: 0 }, free)).toBe(true);
+    // Comparing the list price with the net one would refuse every discounted request.
+    expect(filedAsConfirmed({ oneTime: 0, monthly: 49 }, free)).toBe(false);
+    // A running discount on a package it was not priced on: the server's figure is the only one.
+    expect(filedAsConfirmed({ oneTime: 0, monthly: null }, free)).toBe(true);
+    expect(filedAsConfirmed({ oneTime: 89, monthly: null }, free)).toBe(false);
   });
 
   it('does not read floating-point noise as a new price', () => {

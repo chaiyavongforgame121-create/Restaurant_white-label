@@ -47,6 +47,10 @@
     "closeMenu": "Cerrar menú de navegación",
     "branchDashboard": "Panel de {branch}"
   },
+  "mobileNav": {
+    "label": "Secciones principales",
+    "more": "Más"
+  },
   "theme": {
     "switchToLight": "Cambiar a modo claro",
     "switchToDark": "Cambiar a modo oscuro",
@@ -209,5 +213,73 @@
     },
     "branchHoursOnly": "Aquí puedes fijar el horario de atención y los cierres de esta sucursal. El nombre, la dirección, los impuestos, los pagos y la tienda en línea los cambia el propietario o un administrador.",
     "addBranchOwnerOnly": "Solo el propietario puede agregar una sucursal, porque cada sucursal nueva suma un cupo de sucursal de pago al plan."
+  },
+  "install": {
+    "rowTitle": "Instalar app",
+    "rowInstalled": "Instalada",
+    "cta": "Instalar",
+    "bannerTitle": "Pon FavorNoms Merchant en tu pantalla de inicio",
+    "bannerBody": "Se abre a pantalla completa con un toque: pedidos, menú y caja, como cualquier otra app.",
+    "bannerIos": "Toca <b>Compartir</b> y luego <b>Añadir a pantalla de inicio</b>.",
+    "bannerInApp": "Abre esta página en Chrome o Safari primero y luego añádela a tu pantalla de inicio.",
+    "showMe": "Ver cómo",
+    "notNow": "Ahora no",
+    "close": "Cerrar",
+    "sheetTitle": "Instalar FavorNoms Merchant",
+    "sheetIntro": "Después ábrela desde tu pantalla de inicio como cualquier otra app: a pantalla completa, sin barra de direcciones.",
+    "iphoneSignIn": "En iPhone y iPad la app instalada tiene su propio inicio de sesión: ábrela desde la pantalla de inicio e inicia sesión una vez dentro de ella.",
+    "alreadyInstalled": "¿Ya la instalaste? Busca el icono de FavorNoms en tu pantalla de inicio.",
+    "copyLink": "Copiar enlace",
+    "copied": "Enlace copiado",
+    "done": "Entendido",
+    "steps": {
+      "iosSafari": {
+        "share": "Toca <b>Compartir</b> (el cuadrado con una flecha hacia arriba) en la parte inferior de Safari. Si no lo ves, toca <b>⋯</b> primero.",
+        "add": "Desliza hacia abajo y toca <b>Añadir a pantalla de inicio</b>.",
+        "confirm": "Toca <b>Añadir</b> arriba a la derecha."
+      },
+      "ipadSafari": {
+        "share": "Toca <b>Compartir</b> (el cuadrado con una flecha hacia arriba) arriba a la derecha de Safari, junto a la barra de direcciones.",
+        "add": "Toca <b>Añadir a pantalla de inicio</b>.",
+        "confirm": "Toca <b>Añadir</b>."
+      },
+      "iosOtherBrowser": {
+        "share": "Toca <b>Compartir</b>: en Chrome está en la barra de direcciones; en otros navegadores, en el menú.",
+        "add": "Toca <b>Añadir a pantalla de inicio</b> (quizá tengas que tocar <b>Más</b> para verlo).",
+        "safari": "¿No aparece? Abre esta página en <b>Safari</b> y añádela desde allí."
+      },
+      "inAppBrowser": {
+        "why": "Esta página está abierta dentro de otra app (LINE, Facebook…), que no puede instalar apps.",
+        "open": "Toca el menú (<b>⋯</b> o <b>⋮</b>) y elige <b>Abrir en el navegador</b>, o copia el enlace de abajo y pégalo en Chrome o Safari.",
+        "then": "En el navegador, abre el menú otra vez y añade FavorNoms a tu pantalla de inicio."
+      },
+      "android": {
+        "menu": "Toca <b>⋮</b> arriba a la derecha de Chrome.",
+        "install": "Toca <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>).",
+        "confirm": "Toca <b>Instalar</b>."
+      },
+      "desktopChromium": {
+        "icon": "Haz clic en el icono de instalar al final de la barra de direcciones.",
+        "menu": "¿No ves el icono? Abre el menú del navegador (<b>⋮</b> o <b>⋯</b>): en Chrome elige <b>Enviar, guardar y compartir</b> › <b>Instalar página como aplicación</b>; en Edge elige <b>Aplicaciones</b> › <b>Instalar este sitio como una aplicación</b>.",
+        "confirm": "Haz clic en <b>Instalar</b>."
+      },
+      "desktopSafari": {
+        "menu": "En la barra de menús elige <b>Archivo</b> › <b>Añadir al Dock</b>.",
+        "confirm": "Haz clic en <b>Añadir</b>."
+      },
+      "desktopFirefox": {
+        "cannot": "Firefox en un ordenador no puede instalar apps web.",
+        "other": "Abre esta página en Chrome, Edge o Safari para instalarla."
+      },
+      "unknown": {
+        "browser": "Abre esta página en Chrome (Android u ordenador) o Safari (iPhone o iPad).",
+        "menu": "Abre el menú del navegador y elige <b>Instalar app</b> o <b>Añadir a pantalla de inicio</b>."
+      }
+    }
+  },
+  "update": {
+    "ready": "Hay una nueva versión de FavorNoms.",
+    "reload": "Recargar",
+    "later": "Más tarde"
   }
 }

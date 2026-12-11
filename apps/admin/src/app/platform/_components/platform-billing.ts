@@ -135,6 +135,45 @@ export function requestOneTime(request: {
   };
 }
 
+/** The monthly money on a request, split the way the merchant was quoted it. */
+export interface MonthlyMoney {
+  /** The catalog price × branches, before any discount. */
+  list: number;
+  /** Off each month (the code's monthly part, or the running discount carried onto it). */
+  discount: number;
+  /** What will be paid each month — what billing_requests.monthly_total stores. */
+  net: number;
+  /** How many months the discount runs; null is every month (or no discount). */
+  months: number | null;
+}
+
+/**
+ * Split a request's monthly figures (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md).
+ *
+ * Same convention as requestOneTime: `monthly_total` is stored NET of `monthly_discount`, so the
+ * list price is the two added back together. A request filed before monthly discounts has no
+ * discount and its monthly_total is the list price.
+ */
+export function requestMonthly(request: {
+  monthly_total: number;
+  monthly_discount?: number | null;
+  monthly_discount_months?: number | null;
+}): MonthlyMoney {
+  const net = Math.max(0, Number(request.monthly_total ?? 0) || 0);
+  const discount = Math.max(0, Number(request.monthly_discount ?? 0) || 0);
+  return {
+    list: cents(net + discount),
+    discount,
+    net,
+    months: discount > 0 ? (request.monthly_discount_months ?? null) : null,
+  };
+}
+
+/** Rounded to the cent: sums of dollar-and-cent figures drift in binary floating point. */
+export function cents(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
 /**
  * The contract error behind a failed write, or null when it is not one of ours.
  *

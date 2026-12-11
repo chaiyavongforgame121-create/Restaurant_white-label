@@ -221,7 +221,7 @@ async function BranchHoursOnly({ branchId, timezone }: { branchId: string; timez
   ]);
   return (
     <div className="container max-w-3xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('settings.title')}</h1>
       </header>
       <div className="space-y-5 px-2 lg:px-0">

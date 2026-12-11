@@ -74,6 +74,14 @@ export function Sheet({
 
   const isBottom = side === 'bottom';
 
+  // A bottom sheet ends at the bottom edge of the screen, which on an iPhone or a gesture-nav
+  // Android phone is under the home indicator: the last row (a Save button, the last option) sat
+  // beneath it. The sheet pads by the inset, which is 0 everywhere else, so nothing moves on a
+  // desktop or a phone with buttons. Sheets that already pad their own sticky footer with pb-safe
+  // (the storefront's item and combo sheets, the admin install steps) keep only that padding,
+  // rather than gaining a second strip under it.
+  const safeBottom = 'pb-[env(safe-area-inset-bottom)] has-[.pb-safe]:pb-0';
+
   // Portalled, because a sheet is opened from wherever its button happens to live -- a
   // sticky table cell, a card mid-animation -- and inline it could only rise as high as
   // that ancestor let it (see Portal). The portal sits inside AnimatePresence so it stays
@@ -104,7 +112,7 @@ export function Sheet({
               className={cn(
                 'absolute bg-card text-card-foreground shadow-2xl',
                 isBottom
-                  ? 'inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl flex flex-col'
+                  ? cn('inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl flex flex-col', safeBottom)
                   : 'inset-y-0 right-0 w-full max-w-md flex flex-col',
                 className,
               )}

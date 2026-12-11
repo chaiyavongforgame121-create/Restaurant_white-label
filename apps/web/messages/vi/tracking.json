@@ -17,6 +17,9 @@
   "rateOrder": "Đánh giá đơn hàng",
   "reconnecting": "Đang kết nối lại… trang này có thể chậm cập nhật một chút.",
   "arrivingNow": "🛵 Sắp đến",
+  "bookedPickup": "Hẹn đến lấy: {time}",
+  "bookedDelivery": "Hẹn giao hàng: {time}",
+  "bookedHeld": "Bếp sẽ bắt đầu chuẩn bị khi gần đến giờ đó.",
   "lastSeen": "Vị trí cuối {age}",
   "closed": {
     "refunded": "Đơn hàng này đã được hoàn tiền",

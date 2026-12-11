@@ -59,6 +59,7 @@ describe('resolveScheduleDelivery', () => {
       canDeliver: true,
       canDeliverNow: false,
       canScheduleDelivery: true,
+      canSchedulePickup: true,
       openNow: true,
       deliveryOpenNow: false,
       paused: false,
@@ -78,6 +79,7 @@ describe('resolveScheduleDelivery', () => {
       canDeliver: false,
       canDeliverNow: false,
       canScheduleDelivery: false,
+      canSchedulePickup: false,
       openNow: true,
       // As far as hours go; the pause is what keeps ASAP shut.
       deliveryOpenNow: true,
@@ -292,8 +294,9 @@ describe('resolveScheduleDelivery', () => {
         thaiBurrito({ delivery_hours_on: false, delivery: true, delivery_open_now: true }),
         MONDAY_NOON_CHICAGO,
       );
-      // What the merchant saw: nothing left to book. Unchanged while the switch is off.
-      expect(off).toMatchObject({ canScheduleDelivery: false, canDeliver: false });
+      // What the merchant saw: no delivery left to book. Unchanged while the switch is off. A pickup
+      // books the rest of today's opening hours: the booking windows are delivery's (2026-12-12).
+      expect(off).toMatchObject({ canScheduleDelivery: false, canDeliver: false, canSchedulePickup: true });
       const on = await resolveScheduleDelivery(
         fakeClient({}, bookingOnDeliveryHours),
         'b',
@@ -384,5 +387,177 @@ describe('resolveScheduleDelivery', () => {
       SUNDAY_NOON_UTC,
     );
     expect(r.canDeliver).toBe(false);
+  });
+  // Pickup can be booked too (owner's request 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md):
+  // the same switch, lead time, horizon and closures as delivery, over OPENING hours alone, and
+  // never through delivery's own hours, the booking windows (delivery's: "Limit the times customers
+  // can book a delivery") or delivery being sold here.
+  describe('booked pickup', () => {
+    it('books a pickup at a branch that does not deliver', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient({}),
+        'b',
+        status({ delivery_entitled: false }),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canDeliver: false, canScheduleDelivery: false, canSchedulePickup: true, offered: false });
+    });
+
+    it('books a pickup at a branch with both delivery switches off', async () => {
+      // "Accept ASAP delivery orders" off is a delivery matter; "Accept scheduled orders" on books pickups.
+      const r = await resolveScheduleDelivery(fakeClient({ asap_delivery_enabled: false }), 'b', status(), SUNDAY_NOON_UTC);
+      expect(r).toMatchObject({ canSchedulePickup: true, canScheduleDelivery: true });
+    });
+
+    it('books a pickup while closed right now, for a later slot today', async () => {
+      // 07:00 in Chicago, open 09:00-18:00: closed now, bookable from 09:00.
+      const r = await resolveScheduleDelivery(fakeClient({}, null, false), 'b', status(), SUNDAY_NOON_UTC);
+      expect(r).toMatchObject({ openNow: false, canSchedulePickup: true });
+    });
+
+    it('books no pickup while orders are paused', async () => {
+      const r = await resolveScheduleDelivery(fakeClient({ orders_paused: true }), 'b', status(), SUNDAY_NOON_UTC);
+      expect(r).toMatchObject({ paused: true, canSchedulePickup: false, canScheduleDelivery: false });
+    });
+
+    it('books no pickup with "Accept scheduled orders" off', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient(ASAP),
+        'b',
+        status({ scheduling_enabled: false, delivery: true }),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canSchedulePickup: false, canScheduleDelivery: false, canDeliverNow: true });
+    });
+
+    it('books no pickup on a status that could not be read', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient({}),
+        'b',
+        status({ known: false, delivery_entitled: false, scheduling_enabled: false }),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r.canSchedulePickup).toBe(false);
+    });
+
+    it('booking windows armed with none leave no delivery to book, and every pickup slot', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient({}, { schedule_hours_enabled: true, schedule_windows: [], closures: [] }),
+        'b',
+        status(),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canSchedulePickup: true, canScheduleDelivery: false });
+    });
+
+    it('booking windows narrow a delivery, with delivery hours off, and never a pickup', async () => {
+      // Open 09:00-18:00 on Sunday, booking 19:00-21:00 only: no delivery slot (opening hours and
+      // the windows never meet), and a pickup still books across opening hours.
+      const r = await resolveScheduleDelivery(
+        fakeClient({}, {
+          schedule_hours_enabled: true,
+          schedule_windows: [{ day_of_week: 0, opens_at: '19:00', closes_at: '21:00' }],
+          closures: [],
+        }),
+        'b',
+        status(),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canScheduleDelivery: false, canSchedulePickup: true, canDeliver: false });
+    });
+
+    it('books no pickup through a closure covering the rest of the horizon', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient({}, {
+          schedule_hours_enabled: false,
+          closures: [{ starts_at: '2026-08-30T00:00:00Z', ends_at: '2026-09-01T00:00:00Z' }],
+        }),
+        'b',
+        status(),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r.canSchedulePickup).toBe(false);
+    });
+
+    it('a pickup is booked on opening hours, not on delivery hours or booking windows outside them', async () => {
+      // Open 09:00-18:00 on Sunday; delivery 19:00-21:00 on its own hours, booked then. A pickup is
+      // collected while the shop is open, 09:00-18:00, whatever the delivery side says.
+      const r = await resolveScheduleDelivery(
+        fakeClient({}, {
+          schedule_hours_enabled: true,
+          schedule_windows: [{ day_of_week: 0, opens_at: '19:00', closes_at: '21:00' }],
+          closures: [],
+        }),
+        'b',
+        status({
+          delivery_hours_on: true,
+          delivery_windows: [{ day_of_week: 0, opens_at: '19:00', closes_at: '21:00' }],
+        }),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canScheduleDelivery: true, canSchedulePickup: true });
+    });
+
+    it('a pickup keeps opening hours where delivery hours leave nothing to deliver', async () => {
+      const r = await resolveScheduleDelivery(
+        fakeClient({}),
+        'b',
+        status({ delivery_hours_on: true, delivery_windows: [] }),
+        SUNDAY_NOON_UTC,
+      );
+      expect(r).toMatchObject({ canScheduleDelivery: false, canSchedulePickup: true });
+    });
+
+    // Thai Burrito (America/Chicago): open 09:00-17:30, booking windows on its delivery hours
+    // (08:00-09:00 and 18:00-19:00). Delivery books on those; a pickup books across opening hours,
+    // which the windows no longer narrow (2026-12-12). Before, it had nothing to book.
+    it('Thai Burrito: booking windows outside opening hours book deliveries, and pickups on opening hours', async () => {
+      const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+      const deliveryWindows = EVERY_DAY.flatMap((d) => [
+        { day_of_week: d, opens_at: '08:00', closes_at: '09:00' },
+        { day_of_week: d, opens_at: '18:00', closes_at: '19:00' },
+      ]);
+      const r = await resolveScheduleDelivery(
+        fakeClient({}, { schedule_hours_enabled: true, schedule_windows: deliveryWindows, closures: [] }),
+        'b',
+        status({
+          opening_hours: EVERY_DAY.map((d) => ({ day_of_week: d, opens_at: '09:00', closes_at: '17:30' })),
+          delivery_windows: deliveryWindows,
+          delivery_hours_on: true,
+          schedule_slot_minutes: 30,
+          schedule_max_days: 2,
+        }),
+        new Date('2026-11-16T18:00:00Z'),
+      );
+      expect(r).toMatchObject({ canScheduleDelivery: true, canSchedulePickup: true, openNow: true });
+    });
+
+    // Hamburger, live on 2026-12-12 (America/Chicago): open 09:00-17:00, booking windows switched on
+    // at 07:00-08:30 and 18:00-20:30 with delivery hours on the same windows. The owner's own
+    // branch: with the windows applied to pickup it offered no pickup time at all.
+    it('Hamburger: delivery books its windows, a pickup books opening hours', async () => {
+      const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+      const windows = EVERY_DAY.flatMap((d) => [
+        { day_of_week: d, opens_at: '07:00', closes_at: '08:30' },
+        { day_of_week: d, opens_at: '18:00', closes_at: '20:30' },
+      ]);
+      const hamburger = status({
+        opening_hours: EVERY_DAY.map((d) => ({ day_of_week: d, opens_at: '09:00', closes_at: '17:00' })),
+        delivery_windows: windows,
+        delivery_hours_on: true,
+        schedule_slot_minutes: 30,
+        schedule_max_days: 0,
+      });
+      const policy = { schedule_hours_enabled: true, schedule_windows: windows, closures: [] };
+      // Monday 2026-11-16, 08:45 in Chicago: closed now, the morning window over. Today's slots are
+      // the evening deliveries and the pickups from 09:00 on.
+      const morning = new Date('2026-11-16T14:45:00Z');
+      const r = await resolveScheduleDelivery(fakeClient({}, policy, false), 'b', hamburger, morning);
+      expect(r).toMatchObject({ canScheduleDelivery: true, canSchedulePickup: true, openNow: false });
+      // 17:30, closed for the day with max days 0: only the 18:00-20:30 deliveries are left; no pickup.
+      const evening = new Date('2026-11-16T23:30:00Z');
+      const late = await resolveScheduleDelivery(fakeClient({}, policy, false), 'b', hamburger, evening);
+      expect(late).toMatchObject({ canScheduleDelivery: true, canSchedulePickup: false });
+    });
   });
 });

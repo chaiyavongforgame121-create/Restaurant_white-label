@@ -17,6 +17,9 @@
   "rateOrder": "Calificar pedido",
   "reconnecting": "Reconectando… esta página puede ir un poco atrasada.",
   "arrivingNow": "🛵 Llegando",
+  "bookedPickup": "Recogida programada: {time}",
+  "bookedDelivery": "Entrega programada: {time}",
+  "bookedHeld": "La cocina empezará a prepararlo más cerca de esa hora.",
   "lastSeen": "Última ubicación {age}",
   "closed": {
     "refunded": "Este pedido fue reembolsado",

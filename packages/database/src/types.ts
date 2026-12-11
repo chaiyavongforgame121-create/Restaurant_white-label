@@ -203,6 +203,7 @@ export type Database = {
       }
       billing_discount_codes: {
         Row: {
+          applies_to_monthly: boolean
           code: string
           created_at: string
           created_by: string | null
@@ -212,6 +213,7 @@ export type Database = {
           is_active: boolean
           kind: string
           max_redemptions: number | null
+          monthly_months: number | null
           per_restaurant_limit: number
           product_codes: string[]
           redemption_count: number
@@ -220,6 +222,7 @@ export type Database = {
           value: number
         }
         Insert: {
+          applies_to_monthly?: boolean
           code: string
           created_at?: string
           created_by?: string | null
@@ -229,6 +232,7 @@ export type Database = {
           is_active?: boolean
           kind: string
           max_redemptions?: number | null
+          monthly_months?: number | null
           per_restaurant_limit?: number
           product_codes?: string[]
           redemption_count?: number
@@ -237,6 +241,7 @@ export type Database = {
           value: number
         }
         Update: {
+          applies_to_monthly?: boolean
           code?: string
           created_at?: string
           created_by?: string | null
@@ -246,6 +251,7 @@ export type Database = {
           is_active?: boolean
           kind?: string
           max_redemptions?: number | null
+          monthly_months?: number | null
           per_restaurant_limit?: number
           product_codes?: string[]
           redemption_count?: number
@@ -260,6 +266,8 @@ export type Database = {
           amount_off: number
           code_id: string
           id: string
+          monthly_amount_off: number
+          monthly_months: number | null
           redeemed_at: string
           request_id: string | null
           restaurant_id: string | null
@@ -269,6 +277,8 @@ export type Database = {
           amount_off: number
           code_id: string
           id?: string
+          monthly_amount_off?: number
+          monthly_months?: number | null
           redeemed_at?: string
           request_id?: string | null
           restaurant_id?: string | null
@@ -278,6 +288,8 @@ export type Database = {
           amount_off?: number
           code_id?: string
           id?: string
+          monthly_amount_off?: number
+          monthly_months?: number | null
           redeemed_at?: string
           request_id?: string | null
           restaurant_id?: string | null
@@ -523,6 +535,7 @@ export type Database = {
       billing_requests: {
         Row: {
           addons: string[]
+          auto_approved: boolean
           branch_seats: number
           created_at: string
           decided_at: string | null
@@ -532,6 +545,8 @@ export type Database = {
           discount_amount: number
           discount_code: string | null
           id: string
+          monthly_discount: number
+          monthly_discount_months: number | null
           monthly_total: number
           note: string | null
           one_time_total: number
@@ -550,6 +565,7 @@ export type Database = {
         }
         Insert: {
           addons?: string[]
+          auto_approved?: boolean
           branch_seats?: number
           created_at?: string
           decided_at?: string | null
@@ -559,6 +575,8 @@ export type Database = {
           discount_amount?: number
           discount_code?: string | null
           id?: string
+          monthly_discount?: number
+          monthly_discount_months?: number | null
           monthly_total?: number
           note?: string | null
           one_time_total?: number
@@ -577,6 +595,7 @@ export type Database = {
         }
         Update: {
           addons?: string[]
+          auto_approved?: boolean
           branch_seats?: number
           created_at?: string
           decided_at?: string | null
@@ -586,6 +605,8 @@ export type Database = {
           discount_amount?: number
           discount_code?: string | null
           id?: string
+          monthly_discount?: number
+          monthly_discount_months?: number | null
           monthly_total?: number
           note?: string | null
           one_time_total?: number
@@ -645,6 +666,73 @@ export type Database = {
             foreignKeyName: "billing_stripe_customers_restaurant_id_fkey"
             columns: ["restaurant_id"]
             isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      billing_subscription_discounts: {
+        Row: {
+          code: string
+          code_id: string | null
+          created_at: string
+          ended_at: string | null
+          ends_at: string | null
+          id: string
+          kind: string
+          months: number | null
+          request_id: string | null
+          restaurant_id: string
+          starts_at: string
+          value: number
+        }
+        Insert: {
+          code: string
+          code_id?: string | null
+          created_at?: string
+          ended_at?: string | null
+          ends_at?: string | null
+          id?: string
+          kind: string
+          months?: number | null
+          request_id?: string | null
+          restaurant_id: string
+          starts_at?: string
+          value: number
+        }
+        Update: {
+          code?: string
+          code_id?: string | null
+          created_at?: string
+          ended_at?: string | null
+          ends_at?: string | null
+          id?: string
+          kind?: string
+          months?: number | null
+          request_id?: string | null
+          restaurant_id?: string
+          starts_at?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_subscription_discounts_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "billing_discount_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "billing_subscription_discounts_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "billing_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "billing_subscription_discounts_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
             referencedRelation: "restaurants"
             referencedColumns: ["id"]
           },
@@ -5973,6 +6061,7 @@ export type Database = {
       platform_create_discount_code: {
         Args: { p: Json }
         Returns: {
+          applies_to_monthly: boolean
           code: string
           created_at: string
           created_by: string | null
@@ -5982,6 +6071,7 @@ export type Database = {
           is_active: boolean
           kind: string
           max_redemptions: number | null
+          monthly_months: number | null
           per_restaurant_limit: number
           product_codes: string[]
           redemption_count: number
@@ -6000,6 +6090,7 @@ export type Database = {
       platform_list_discount_codes: {
         Args: never
         Returns: {
+          applies_to_monthly: boolean
           code: string
           created_at: string
           created_by: string | null
@@ -6009,6 +6100,7 @@ export type Database = {
           is_active: boolean
           kind: string
           max_redemptions: number | null
+          monthly_months: number | null
           per_restaurant_limit: number
           product_codes: string[]
           redemption_count: number
@@ -6035,6 +6127,7 @@ export type Database = {
       platform_update_discount_code: {
         Args: { p: Json; p_id: string }
         Returns: {
+          applies_to_monthly: boolean
           code: string
           created_at: string
           created_by: string | null
@@ -6044,6 +6137,7 @@ export type Database = {
           is_active: boolean
           kind: string
           max_redemptions: number | null
+          monthly_months: number | null
           per_restaurant_limit: number
           product_codes: string[]
           redemption_count: number

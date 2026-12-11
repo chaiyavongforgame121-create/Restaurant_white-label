@@ -27,6 +27,7 @@ import { featureLabel, hasFeature, ownsFeature, FEATURE_KEYS } from '@favornoms/
 import { Badge, Button, Sheet, Skeleton, buttonVariants, cn } from '@favornoms/ui';
 import { usePlatformText, type PlatformText } from './platform-text';
 import { RailChip } from './rail-chip';
+import { runningDiscountValues } from './tenant-row';
 import {
   cardBrandName,
   cardExpired,
@@ -375,6 +376,7 @@ function Package({
   // carries a full grant blob. Split it rather than painting it as provisioned.
   const live = FEATURE_KEYS.filter((k) => hasFeature(ent, k));
   const dormant = FEATURE_KEYS.filter((k) => ownsFeature(ent, k) && !hasFeature(ent, k));
+  const discount = runningDiscountValues(row, p);
 
   return (
     <section className="space-y-3">
@@ -388,6 +390,14 @@ function Package({
           <dt className="text-xs text-muted-foreground">{t('drawer.package.monthly')}</dt>
           {/* What Stripe bills every month for a card store, not the catalog-priced total. */}
           <dd className="font-semibold tabular-nums">{money(monthlyFigure(row.billing, ent.monthlyTotal))}</dd>
+          {/* Net of the running code: which one, how much it takes off the list price, until when.
+              break-words: a code is one word of up to 40 characters, and this is half a phone-wide
+              drawer. */}
+          {discount && (
+            <dd className="mt-0.5 break-words text-xs text-muted-foreground">
+              {t('drawer.package.monthlyDiscount', discount)}
+            </dd>
+          )}
         </div>
         <div>
           {/* "Paid through" on the manual rail, where nothing renews by itself and the

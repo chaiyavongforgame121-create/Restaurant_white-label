@@ -145,7 +145,8 @@ export function CounterComboSheet({
             rows={2}
             maxLength={300}
             placeholder={t('combo.notePlaceholder')}
-            className="focus-ring border-border bg-background w-full rounded-xl border px-3 py-2 text-sm"
+            // 16px on a touch till: iOS zooms the page into any field set smaller.
+            className="focus-ring border-border bg-background w-full rounded-xl border px-3 py-2 text-sm [@media(pointer:coarse)]:text-base"
           />
         </label>
 

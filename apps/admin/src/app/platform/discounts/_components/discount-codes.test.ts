@@ -13,6 +13,9 @@ import {
   endsAtIso,
   normalizeCode,
   isReservedUse,
+  MONTHLY_MONTHS_MAX,
+  monthlyGiven,
+  monthlyTerm,
   oneTimeChargeKey,
   remainingRedemptions,
   reservationWait,
@@ -37,6 +40,8 @@ function code(over: Partial<DiscountCode> = {}): DiscountCode {
     kind: 'percent',
     value: 20,
     product_codes: [],
+    applies_to_monthly: false,
+    monthly_months: null,
     max_redemptions: null,
     redemption_count: 0,
     per_restaurant_limit: 1,
@@ -312,6 +317,94 @@ describe('draftToPatch', () => {
   });
 });
 
+describe('the monthly part of a code (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md)', () => {
+  it('starts off, as the table does', () => {
+    expect(EMPTY_DRAFT.monthly).toBe(false);
+    expect(draftToInput(draft())).toMatchObject({ applies_to_monthly: false, monthly_months: null });
+  });
+
+  it('takes blank as every month, and a whole number of months from 1 to 120', () => {
+    expect(validateDraft(draft({ monthly: true, monthlyMonths: '' }), [])).toEqual([]);
+    expect(validateDraft(draft({ monthly: true, monthlyMonths: '1' }), [])).toEqual([]);
+    expect(validateDraft(draft({ monthly: true, monthlyMonths: String(MONTHLY_MONTHS_MAX) }), [])).toEqual([]);
+    for (const bad of ['0', '121', '2.5', '-3', 'x']) {
+      expect(validateDraft(draft({ monthly: true, monthlyMonths: bad }), []), bad).toEqual(['monthlyMonths']);
+    }
+  });
+
+  it('ignores a month count left behind while the monthly part is off', () => {
+    expect(validateDraft(draft({ monthly: false, monthlyMonths: '999' }), [])).toEqual([]);
+    expect(draftToInput(draft({ monthly: false, monthlyMonths: '6' }))).toMatchObject({
+      applies_to_monthly: false,
+      monthly_months: null,
+    });
+  });
+
+  it('sends the switch and the months on a new code', () => {
+    expect(draftToInput(draft({ monthly: true, monthlyMonths: '3' }))).toMatchObject({
+      applies_to_monthly: true,
+      monthly_months: 3,
+    });
+    expect(draftToInput(draft({ monthly: true, monthlyMonths: ' ' }))).toMatchObject({
+      applies_to_monthly: true,
+      monthly_months: null,
+    });
+  });
+
+  it('opens an existing code with its monthly part, and round-trips it', () => {
+    const free3 = code({ applies_to_monthly: true, monthly_months: 3 });
+    expect(draftFrom(free3)).toMatchObject({ monthly: true, monthlyMonths: '3' });
+    expect(draftFrom(code({ applies_to_monthly: true, monthly_months: null }))).toMatchObject({
+      monthly: true,
+      monthlyMonths: '',
+    });
+    expect(draftToPatch(draftFrom(free3), draftFrom(free3))).toEqual({});
+  });
+
+  it('patches the switch and the months together, and clears the months when switched off', () => {
+    const one = draftFrom(code());
+    expect(draftToPatch({ ...one, monthly: true }, one)).toEqual({ applies_to_monthly: true, monthly_months: null });
+    expect(draftToPatch({ ...one, monthly: true, monthlyMonths: '6' }, one)).toEqual({
+      applies_to_monthly: true,
+      monthly_months: 6,
+    });
+    const six = draftFrom(code({ applies_to_monthly: true, monthly_months: 6 }));
+    expect(draftToPatch({ ...six, monthlyMonths: '12' }, six)).toEqual({ applies_to_monthly: true, monthly_months: 12 });
+    expect(draftToPatch({ ...six, monthlyMonths: '' }, six)).toEqual({ applies_to_monthly: true, monthly_months: null });
+    // Off: the count goes too, even if the field still shows it.
+    expect(draftToPatch({ ...six, monthly: false }, six)).toEqual({ applies_to_monthly: false, monthly_months: null });
+    // A count typed while the part is off changes nothing.
+    expect(draftToPatch({ ...one, monthlyMonths: '4' }, one)).toEqual({});
+  });
+
+  it('words how long the monthly part runs', () => {
+    expect(monthlyTerm(code())).toBeNull();
+    expect(monthlyTerm(code({ applies_to_monthly: true, monthly_months: null }))).toBe('every');
+    expect(monthlyTerm(code({ applies_to_monthly: true, monthly_months: 3 }))).toBe(3);
+  });
+
+  it('adds up the monthly part of given uses as a rate, leaving reserved ones out', () => {
+    const rows = [
+      { request_id: 'a', amount_off: 199, monthly_amount_off: 49, status: 'redeemed' },
+      { request_id: 'b', amount_off: 0, monthly_amount_off: 24.5, status: 'redeemed' },
+      { request_id: 'pending-1', amount_off: 199, monthly_amount_off: 49 },
+      { request_id: 'c', amount_off: 99 },
+      { request_id: 'd', amount_off: 0, monthly_amount_off: Number.NaN },
+    ];
+    expect(monthlyGiven(rows, new Set(['pending-1']))).toEqual({ perMonth: 73.5, uses: 2 });
+    expect(monthlyGiven([], new Set())).toEqual({ perMonth: 0, uses: 0 });
+  });
+
+  it('maps the server\'s refusal of a month count to the form\'s own message', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(writeErrorKey('monthly_months_invalid')).toBe('discounts.errors.monthlyMonths');
+    expect(
+      writeErrorKey('new row for relation "billing_discount_codes" violates check constraint "billing_discount_codes_monthly_months_check"'),
+    ).toBe('discounts.errors.monthlyMonths');
+    spy.mockRestore();
+  });
+});
+
 describe('codeState', () => {
   it('is live inside its window', () => {
     expect(codeState(code(), NOW)).toBe('live');
@@ -443,6 +536,7 @@ describe('writeErrorKey', () => {
       'code_required',
       'code_invalid_chars',
       'product_not_one_time',
+      'monthly_months_invalid',
       'ends_before_start',
       'per_restaurant_limit_invalid',
       'billing_discount_codes_percent_range',

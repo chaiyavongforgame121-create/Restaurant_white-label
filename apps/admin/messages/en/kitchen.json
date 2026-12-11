@@ -12,6 +12,7 @@
     "mute": "Mute",
     "unmute": "Unmute",
     "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen",
     "connectionLost": "Connection lost — reconnecting. New tickets may not appear until this clears.",
     "readFailed": "Tickets could not be loaded — retrying. Orders may be missing from this board until this clears.",
     "ordersPaused": "Orders paused — customers cannot order while this is on.",
@@ -19,6 +20,7 @@
     "soundLocked": "Tap to enable order sounds",
     "soundLockedHint": "The browser keeps this screen silent until someone touches it.",
     "soundSettings": "Sound settings",
+    "more": "Sound and more",
     "testSound": "Test sound",
     "voice": "Read new orders aloud",
     "soundHelp": "A chime plays for every new order. It repeats every 30 seconds while a ticket in New has not been accepted. An accepted ticket reminds for up to 2 minutes, or until someone touches the screen. A low tone plays once when a ticket runs late.",
@@ -42,7 +44,8 @@
     "new": "New",
     "cooking": "Cooking",
     "ready": "Ready",
-    "empty": "All clear, chef."
+    "empty": "All clear, chef.",
+    "switcher": "Lanes"
   },
   "channel": {
     "dine_in": "Dine-in",

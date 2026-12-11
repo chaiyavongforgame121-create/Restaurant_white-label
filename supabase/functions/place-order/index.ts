@@ -2,7 +2,15 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v11.12 — a booking is held until its branch's Prep time plus busy mode before its booked
+// Current: v11.13 — a pickup can be booked for later (owner's request 2026-12-12,
+// docs/PICKUP-SCHEDULING-2026-12-12.md): pickup_is_asap_only is gone, and a booked pickup is judged
+// like a booked delivery (opening hours at its time, the lead time, the horizon, the 'scheduled'
+// payment column) and held until its kitchen time, except that the booking windows ("Limit the
+// times customers can book a delivery") are delivery's and never asked of a pickup. A dine-in or
+// QR table order naming a time is refused with 400 scheduling_not_for_channel instead of being
+// held. The timing rules live in ./order-timing.ts. DEPLOY ORDER: the migration
+// 20261212110000_pickup_bookings_follow_opening_hours, then this function, then the web app.
+// v11.12 — a booking is held until its branch's Prep time plus busy mode before its booked
 // time (./kitchen-lead.ts), the figure the diner's ETA is built from; "Send to kitchen (minutes
 // before)" (schedule_lead_time_min) is no longer read. The release job reads the same rule.
 // v11.11 — the open check is asked per channel (public.is_branch_open_for): a delivery at a
@@ -60,6 +68,10 @@ import { asapDeliveryEnabled } from './asap-delivery.ts';
 import { optionNotOnItem } from './item-options.ts';
 // Which code a refusal of the open check gets, pinned from ./closed-refusal.test.ts.
 import { closedRefusalCode } from './closed-refusal.ts';
+// Which channels may name a time and which must (booked pickup yes, table orders no, delivery
+// without a time only with ASAP on), and whom the booking windows apply to (a diner's booking that
+// is not a pickup), pinned from ./order-timing.test.ts.
+import { bookingWindowsApply, timingRefusal } from './order-timing.ts';
 
 interface PlaceOrderRequest {
   branch_id: string;
@@ -440,6 +452,29 @@ Deno.serve(async (req: Request) => {
   }
   if (discountPercent > 0 && !staffPlaced) return json(403, { error: 'discount_requires_staff' });
 
+  // WHEN, by channel (./order-timing.ts, docs/PICKUP-SCHEDULING-2026-12-12.md). Asked as soon as
+  // the caller is known, because the answer needs only the channel, the time and one setting, and
+  // a table order naming a time has no business reaching the session gate or the pricing:
+  // - pickup: for now or booked for later, both allowed (v11.13; refused as pickup_is_asap_only
+  //   from 2026-09-16 until v11.12). A booked pickup has already been judged by opening hours at
+  //   its time above, and meets the same scheduling policy below as a booked delivery, the booking
+  //   windows aside (they are delivery's: bookingWindowsApply);
+  // - delivery: booked, or for now only while "Accept ASAP delivery orders" is ticked (v11.9);
+  // - dine-in and QR table orders: never with a time. One used to be taken and held off the
+  //   kitchen board until its "kitchen time" while the diner sat at the table.
+  // Staff are exempt, like the payment matrix and the booking windows.
+  {
+    const refusal = timingRefusal({
+      channel: payload.channel,
+      scheduled: scheduledFor != null,
+      staffPlaced,
+      asapDeliveryOn: asapDeliveryEnabled(branch.settings),
+    });
+    if (refusal) {
+      return json(refusal.status, { error: refusal.error, ...(refusal.hint ? { hint: refusal.hint } : {}) });
+    }
+  }
+
   // Structured drop-off (delivery only). dropoff_pref is required from the storefront; a staff
   // sale defaults to 'hand_to_me' (the rider phones the customer). The whitelisted object is
   // merged into delivery_address later so it survives a saved-address rebuild.
@@ -796,6 +831,12 @@ Deno.serve(async (req: Request) => {
     // all day may still only take pre-orders 17:00-22:00 Monday to Saturday and 10:00-14:00
     // on Sunday, which no amount of opening-hours data can express.
     //
+    // Delivery's only (v11.13, decided 2026-12-12): "Limit the times customers can book a
+    // delivery". The windows were made when only a delivery could be booked, and branches use them
+    // as delivery times outside opening hours (Hamburger: open 09:00-17:00, booking 07:00-08:30 and
+    // 18:00-20:30), so asked of a pickup, which is collected while the shop is open, they left no
+    // time at all. A booked pickup follows opening hours, judged by the open check above.
+    //
     // Evaluated in the database so the BRANCH's timezone decides. Doing the weekday
     // arithmetic here would use the edge runtime's UTC clock and put a shop in Asia/Bangkok
     // seven hours out — its 17:00 window would be read as 17:00 UTC, which is midnight
@@ -804,10 +845,10 @@ Deno.serve(async (req: Request) => {
     //
     // Staff surfaces are exempt on purpose: the window is a self-service policy for diners,
     // and a manager taking a phone booking at the till IS the override. They are NOT exempt
-    // from the open check above. tg_enforce_scheduled_time exempts exactly the same sources;
-    // if the two ever diverge, a counter booking clears this check and dies in the trigger
-    // as a bare 500.
-    if (source === 'web') {
+    // from the open check above. tg_enforce_scheduled_time exempts exactly the same sources and
+    // the same channel (bookingWindowsApply, 20261212110000); if the two ever diverge, an order
+    // clears this check and dies in the trigger (answered 409 outside_scheduling_window below).
+    if (bookingWindowsApply({ channel: payload.channel, source })) {
       const { data: windowOk } = await admin.rpc('is_schedule_window_open', {
         p_branch_id: payload.branch_id,
         p_at: scheduledFor,
@@ -856,30 +897,12 @@ Deno.serve(async (req: Request) => {
   let deliveryFee = payload.channel === 'delivery' ? defaultDeliveryFee : 0;
   const tipAmount = Math.max(0, r2(payload.tip_amount ?? 0));
 
-  // Pickup is always for now: the storefront never books one, but a hand-made request (or a tab
-  // from before 2026-09-16) can still send a booked pickup, so the rule lives here as well.
-  // Delivery is either ASAP or booked (docs/ASAP-AND-SCHEDULING-2026-10-25.md §1). An ASAP
-  // delivery is already judged for "now" by is_branch_open_for above (its delivery hours while
-  // "Limit delivery to set hours" is on, else opening hours as a pickup is), the 'asap' column of
-  // the payment matrix below and the delivery-hours trigger at insert. Staff are
-  // exempt, like the payment matrix and the booking window. Dine-in and QR table orders are
-  // untouched — the order type is the table's.
-  //
-  // `hint` carries a code the checkout has matched for a long time. The checkout finds its copy by
-  // substring over the whole response body, so a tab opened before this code existed still reads
-  // "choose delivery or pickup and try again" instead of this body printed as raw JSON.
-  if (!staffPlaced && payload.channel === 'pickup' && scheduledFor) {
-    return json(409, { error: 'pickup_is_asap_only', hint: 'invalid_channel' });
-  }
-  // v11.9: ASAP delivery is the branch's choice ("Accept ASAP delivery orders"). Unticked — or
-  // never set: only `true` is on — the storefront hides the "As soon as possible" box and books
-  // every delivery, so a web delivery with no booked time is a stale tab or a hand-made request.
-  // The code is the one used for the same refusal from 2026-09-16 until v11.8, which the storefront
-  // still maps to "please choose a delivery time" (order-errors.ts), so an open checkout says so.
-  // Counter and POS are exempt: staff ring up a delivery for now whatever the storefront offers.
-  if (!staffPlaced && payload.channel === 'delivery' && !scheduledFor && !asapDeliveryEnabled(settings)) {
-    return json(409, { error: 'delivery_must_be_scheduled', hint: 'invalid_channel' });
-  }
+  // Which channel may name a time (a booked pickup may since v11.13, a table order may not) and
+  // whether a delivery must (ASAP off) was decided right after the caller was resolved, by
+  // timingRefusal() in ./order-timing.ts. An ASAP order of either kind is judged for "now" by
+  // is_branch_open_for above, the 'asap' column of the payment matrix below and, for a delivery,
+  // the delivery-hours trigger at insert; a booked one by the same open check at its own time, the
+  // scheduling policy above and the 'scheduled' column.
 
   // Payment gating: settings.payment_methods = { asap: { cash, card }, scheduled: { cash, card } }.
   // Absent key/subkey => enabled (backward compatible); only an explicit false blocks.

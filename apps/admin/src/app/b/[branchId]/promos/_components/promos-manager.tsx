@@ -135,7 +135,7 @@ export function PromosManager({
 
   return (
     <div className="container max-w-5xl py-8">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 px-2 pl-16 lg:px-0">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 px-2 lg:px-0">
         <div>
           <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
           <p className="mt-1 text-muted-foreground">{t('subtitle')}</p>
@@ -183,9 +183,9 @@ export function PromosManager({
       ) : (
         <Card className="divide-y divide-border/40">
           {list.map((p) => (
-            <div key={p.id} className="flex items-center justify-between p-4">
-              <div>
-                <p className="font-mono text-lg font-bold">{p.code}</p>
+            <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
+              <div className="min-w-0">
+                <p className="break-all font-mono text-lg font-bold">{p.code}</p>
                 <p className="text-xs text-muted-foreground">{describePromo(p)}</p>
               </div>
               <div className="flex items-center gap-2">

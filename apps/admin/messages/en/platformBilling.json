@@ -157,6 +157,8 @@
       "trialEnds": "Trial ends",
       "paidOnce": "Paid once"
     },
+    "monthlyDiscountEvery": "With code {code}: {amount} a month off the {list} list price, every month",
+    "monthlyDiscountUntil": "With code {code}: {amount} a month off the {list} list price, until {date}",
     "close": "Close",
     "changePackage": "Change package",
     "featureSwitches": "Feature switches",
@@ -227,12 +229,14 @@
       "pending": "pending",
       "approved": "approved",
       "rejected": "rejected",
-      "cancelled": "cancelled"
+      "cancelled": "cancelled",
+      "autoApproved": "activated automatically ({zero})"
     },
     "empty": "Nothing here.",
     "thisRestaurant": "this restaurant",
     "requested": "Requested",
     "decisionNote": "Decision note: {note}",
+    "autoApprovedNote": "A discount brought this to {zero} today and {zero} a month, so it started on its own the moment it was sent — nobody approved it.",
     "loadFailed": "Could not load {name}’s current package, so this card cannot show what approving removes. Approving replaces whatever they have now.",
     "notePlaceholder": "Note (optional)",
     "approve": "Approve & activate",
@@ -267,6 +271,8 @@
     "discountApplied": "Code {code} took {amount} off {list}",
     "discountNothingOff": "Code {code} took nothing off.",
     "nothingOnce": "Nothing to pay once — it is all bought already.",
+    "monthlyOffEvery": "{amount} off every month (list {list}/mo)",
+    "monthlyOffFor": "{amount} off a month for {count, plural, one {# month} other {# months}} (list {list}/mo)",
     "marksPaid": "Marks {amount} of one-time charges paid",
     "keepsCode": "Code {code} stays used — its use was reserved when the merchant sent this request"
   },
@@ -279,16 +285,18 @@
     "metaTitle": "Discount codes · FavorNoms",
     "title": "Discount codes",
     "subtitle": "Codes you hand out. The server prices every one of them.",
-    "oneTimeOnly": "<strong>Codes come off the one-time charges only</strong> — the first-time setup and the setup of each additional branch. They never change the monthly bill.",
+    "howCodesWork": "<strong>A code comes off the one-time charges it names</strong> — the first-time setup and each additional branch’s setup. <strong>With “Monthly bill too” ticked</strong>, it also comes off the whole monthly bill, every month or for the number of months you set. A request a code brings to {zero} today and {zero} a month starts at once, with no approval.",
     "newCode": "New code",
     "emptyTitle": "No codes yet",
-    "emptyBody": "Create one when you want to take something off what a restaurant pays to start.",
+    "emptyBody": "Create one when you want to take something off what a restaurant pays to start, or off its monthly bill.",
     "loadFailedTitle": "The codes could not be read",
     "loadFailedBody": "This does not mean there are no codes — the list did not load. Try again in a moment.",
     "retry": "Try again",
     "givesPercent": "{value}% off",
     "givesFixed": "{amount} off",
     "appliesAll": "All one-time charges",
+    "appliesMonthlyEvery": "Monthly bill (every month)",
+    "appliesMonthlyFor": "Monthly bill ({count, plural, one {# month} other {# months}})",
     "charge": {
       "firstSetup": "First-time setup",
       "extraBranch": "Additional branch setup"
@@ -304,12 +312,13 @@
       "appliesTo": "Applies to",
       "used": "Used",
       "perRestaurant": "Per restaurant",
-      "givenAway": "Given away"
+      "givenAway": "Given away (one-time)"
     },
     "usedUnlimited": "{count} (no cap)",
     "usedOfMax": "{count} of {max}",
     "perRestaurantValue": "{count, plural, one {# time} other {# times}}",
     "reservedNote": "{amount} more is held on requests still waiting for approval or a card payment.",
+    "monthlyGivenNote": "Plus {amount} a month off monthly bills, across {count, plural, one {# use} other {# uses}}, for as long as each runs.",
     "unsoldNote": "Names a charge that is no longer sold ({names}), so it never comes off it. Edit the code to remove it.",
     "windowBetween": "{from} → {to}",
     "windowFrom": "From {from}, no end date",
@@ -320,7 +329,7 @@
     "reactivate": "Reactivate",
     "confirmDeactivate": {
       "title": "Turn off {code}?",
-      "body": "Nobody can apply it after this. Requests already sent with it keep their discount when you approve them. It stays on this page with everything it has already given away — a code that has been used is never deleted.",
+      "body": "Nobody can apply it after this. Requests already sent with it keep their discount when you approve them, and restaurants already getting its monthly part keep it until it runs out. It stays on this page with everything it has already given away — a code that has been used is never deleted.",
       "confirm": "Turn it off"
     },
     "usesTitle": "Where it went",
@@ -330,6 +339,8 @@
     "reservedPayment": "Reserved · waiting for card payment",
     "reservedOpen": "Reserved · request still open",
     "onRequest": "request {id}",
+    "useMonthlyEvery": "Monthly bill: {amount} off a month, every month",
+    "useMonthlyFor": "Monthly bill: {amount} off a month for {count, plural, one {# month} other {# months}}",
     "form": {
       "newTitle": "New code",
       "editTitle": "Edit code",
@@ -348,6 +359,11 @@
       "productChip": "{name} ({amount} once)",
       "removeUnsold": "Remove {name}: it is no longer sold",
       "unsoldHint": "Crossed-out charges are no longer sold, so this code never comes off them. Click one to remove it.",
+      "monthlyChip": "Monthly bill too ({amount}/mo per branch)",
+      "monthlyChipPlain": "Monthly bill too",
+      "monthlyHint": "Ticked, the same discount also comes off the whole monthly bill — every branch — not only the one-time charges above.",
+      "monthlyMonths": "For how many months",
+      "monthlyMonthsHint": "Blank means every month, for as long as the plan runs. Or 1 to 120.",
       "maxRedemptions": "Total uses",
       "maxRedemptionsHint": "Leave blank for no cap.",
       "perRestaurant": "Uses per restaurant",
@@ -368,6 +384,7 @@
       "codeDuplicate": "That code already exists. Pick another one.",
       "valueRequired": "Set how much the code takes off.",
       "percentRange": "A percent cannot be more than 100.",
+      "monthlyMonths": "Months must be a whole number from 1 to 120, or blank for every month.",
       "maxRedemptions": "Total uses must be a whole number of 1 or more, or blank.",
       "perRestaurantLimit": "Uses per restaurant must be a whole number of 1 or more.",
       "datesBackwards": "The end date is before the start date, so the code could never be used.",
@@ -597,7 +614,10 @@
           "requestSettled": "Package paid and switched on",
           "settleFailed": "Paid, but the package could not be applied",
           "staleRefunded": "Stale checkout refunded",
-          "accessExpired": "Access expired"
+          "accessExpired": "Access expired",
+          "requestAutoApproved": "Request activated automatically (nothing to pay)",
+          "autoRenewed": "Free month renewed automatically",
+          "monthlyDiscountEnded": "Monthly discount ended"
         }
       }
     }

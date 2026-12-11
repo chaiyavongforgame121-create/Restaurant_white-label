@@ -65,7 +65,7 @@ export function ReportsView({
   const rangeLabel = reportRangeLabel(range);
 
   const title = (
-    <header className="mb-3 flex flex-wrap items-end justify-between gap-3 px-2 pl-16 lg:px-0">
+    <header className="mb-3 flex flex-wrap items-end justify-between gap-3 px-2 lg:px-0">
       <div>
         <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
         <p className="mt-1 text-muted-foreground">
@@ -90,19 +90,19 @@ export function ReportsView({
   //
   // The negative margins cancel `container`'s padding so the bar's own background hides the
   // cards passing underneath; the padding restores it, plus the `px-2` the title carries so
-  // the picker stays aligned with the export buttons. z-20 keeps it under the fixed
-  // hamburger (z-30), which has to stay clickable, and `pl-16` is that same hamburger —
-  // without it the controls pin themselves underneath it on a phone.
+  // the picker stays aligned with the export buttons. Below lg it pins under the phone header
+  // (--admin-header-h, app/globals.css) rather than behind it, and z-20 keeps it under that
+  // header and the platform-admin banner.
   const toolbar = (withTabs: boolean) => (
-    <div className="sticky top-0 z-20 -mx-4 mb-4 border-b border-border bg-background/95 px-6 py-2 backdrop-blur sm:-mx-6 sm:px-8 lg:-mx-8 lg:px-8">
-      <div className="flex flex-wrap items-center justify-end gap-3 pl-16 lg:pl-0">
+    <div className="sticky top-[var(--admin-header-h,3.5rem)] z-20 -mx-4 mb-4 border-b border-border bg-background/95 px-6 py-2 backdrop-blur sm:-mx-6 sm:px-8 lg:-mx-8 lg:top-0 lg:px-8">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <RangePicker range={range} today={today} />
       </div>
       {withTabs && (
         // overflow-x-auto belongs on the nav and never on the sticky wrapper: it resolves
         // overflow-y to auto as well, which would turn the bar into a scroll container and
         // clip the range picker's pills.
-        <nav aria-label={t('sectionsNav')} className="mt-2 flex gap-1 overflow-x-auto pl-16 lg:pl-0">
+        <nav aria-label={t('sectionsNav')} className="mt-2 flex gap-1 overflow-x-auto">
           {ANCHORS.map((id) => (
             <a
               key={id}

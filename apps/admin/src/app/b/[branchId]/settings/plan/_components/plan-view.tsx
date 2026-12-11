@@ -28,6 +28,12 @@
 // Every price is read from the catalog and every total is the server's to confirm; the
 // arithmetic the page shows lives in plan-model.ts, the sentences in plan-copy.ts and the
 // card-rail decisions in plan-billing.ts, so each can be tested.
+//
+// A code can also come off the monthly bill (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md):
+// the monthly box then shows the list price, the discount and what is paid, and the request sends
+// the NET monthly figure. Such a request never goes to the card. One that comes to $0 today and $0
+// a month is activated by the server the moment it is filed: the button reads "Activate now", and
+// the answer brings the active plan straight back instead of a request waiting for anyone.
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
@@ -52,6 +58,7 @@ import { getBrowserClient } from '@favornoms/database/client';
 import {
   confirmCheckout,
   openBillingPortal,
+  quoteWithoutDiscountCode,
   requestPackageChange,
   startCardPayment,
   validateBillingDiscount,
@@ -135,10 +142,17 @@ import {
 import {
   MAX_SEATS,
   SEAT_CODE,
+  activatesFree,
+  appliedMonthly,
   branchRows,
   canQuote,
+  carriedQuote,
+  carriedQuoteKey,
+  carriesMonthlyDiscount,
   isDirty,
   minimumSeats,
+  monthlyQuote,
+  needsCarriedQuote,
   netOneTime,
   openingSelection,
   planTotals,
@@ -148,6 +162,7 @@ import {
   summaryFacts,
   withSeats,
   type AppliedDiscount,
+  type CarriedQuote,
   type PlanBranch,
 } from './plan-model';
 
@@ -163,6 +178,8 @@ export interface DecidedRequest {
   decidedAt: string;
   /** Approved because a card payment settled it, not by the FavorNoms team. */
   paidByCard: boolean;
+  /** Activated by the server when it was filed: a discount brought it to $0 today and $0 a month. */
+  autoApproved: boolean;
 }
 
 interface Props {
@@ -198,6 +215,9 @@ interface Props {
 
 /** What taking payment for a filed request led to, for the caller's busy state. */
 type PayOutcome = 'leaving' | 'done' | 'failed';
+
+/** How long the stepper must rest before the page asks the server for the no-code price. */
+const CARRIED_QUOTE_DEBOUNCE_MS = 300;
 
 type PlanT = ReturnType<typeof useTranslations>;
 
@@ -259,6 +279,19 @@ export function PlanView({
   // files the same request twice. It is the row request_package_change returned, so even
   // in that moment the page repeats the server's figures rather than its own.
   const [queued, setQueued] = React.useState<FiledRequest | null>(null);
+  // The request the server activated on the spot ($0 today and $0 a month), for the success
+  // banner. Held here because the refresh that brings the active plan has no pending row to show.
+  const [activated, setActivated] = React.useState<{ id: string; summary: string } | null>(null);
+  // The refresh after an automatic activation, run as a transition: until the server's copy of the
+  // page lands (the plan active, the button back to "Current package") the button stays busy. The
+  // answer comes back before the refresh does, and in between the page still prices the old
+  // package — "Activate now", enabled — so a second press filed the same $0 request again.
+  const [refreshing, startRefresh] = React.useTransition();
+  // The server's no-code price for a package the restaurant does not have yet while a monthly
+  // discount runs (CarriedQuote in plan-model.ts), asked for below once the stepper settles.
+  const [carried, setCarried] = React.useState<CarriedQuote | null>(null);
+  // Bumped to ask again for the same package: after quote_changed the answer in hand may be stale.
+  const [carriedRound, setCarriedRound] = React.useState(0);
   // The refresh brings a new request id. Dropping the local copy then puts the banner back
   // on the stored row.
   const pendingId = pendingRequest?.id ?? null;
@@ -407,6 +440,8 @@ export function PlanView({
   // a page ends up promising money it cannot take off.
   const activeDiscount = applied && applied.key === selectionKey(sel) ? applied : null;
   const staleDiscount = applied !== null && activeDiscount === null;
+  // The applied code has a monthly part of its own (not only the running discount carried).
+  const codeTakesMonthly = activeDiscount?.monthly?.from === 'code' && activeDiscount.monthly.off > 0;
 
   // The request waiting for the FavorNoms team, in the server's own figures.
   const filed = queued ?? filedRequest(pendingRequest);
@@ -414,17 +449,78 @@ export function PlanView({
   const payOnce = payOnceView({ filed, showingFiled, quoteLines: totals.oneTimeLines.length });
   const payOnceTotal = payOnce.kind === 'filed' ? payOnce.total : dueNow;
 
+  // The monthly bill of the request the button would SEND (the quote for this selection, never
+  // the filed row), and the one the monthly box shows: the filed request's own figures when that
+  // is what is on screen. See monthlyQuote().
+  // The page's clock goes with it: the running discount counts only while it covers the whole
+  // month a request sent now would start, the rule the server carries it by.
+  //
+  // Worked out first without the server's no-code quote, to decide whether to ask for one: a
+  // running discount that will come off a package the page cannot price (needsCarriedQuote).
+  const unpriced = monthlyQuote({ sel, listTotal: totals.monthlyTotal, applied, entitlements, filed: null, nowMs });
+  const carriedKey = quotable && needsCarriedQuote(unpriced) ? carriedQuoteKey(sel, entitlements) : null;
+  const sending =
+    carriedKey === null
+      ? unpriced
+      : monthlyQuote({ sel, listTotal: totals.monthlyTotal, applied, entitlements, filed: null, nowMs, carried });
+  const monthly =
+    showingFiled && filed
+      ? monthlyQuote({ sel, listTotal: totals.monthlyTotal, applied, entitlements, filed, nowMs })
+      : sending;
+  // What is paid each month. A running discount the page cannot price (its no-code quote still on
+  // the way, or failed) leaves the list price on screen, with a line saying the discount comes off
+  // it too.
+  const monthlyDue = monthly.net ?? monthly.list;
+
+  // Ask the server what this package costs with the running discount on it (validate_billing_discount
+  // with a blank code: not a guess, never throttled). Debounced, because every press of the stepper
+  // is a new package; the latest wins — an answer for a package the merchant has already left is
+  // dropped by the cleanup, and could not be shown anyway (its key would not match). Until it is
+  // in, and if it fails, the box says what it said before: the discount comes off this too, and the
+  // request sends no monthly figure to compare.
+  const carriedPlan = sel.planCode;
+  const carriedSeats = sel.branchSeats;
+  React.useEffect(() => {
+    if (carriedKey === null) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        // A failed read comes back as a refusal, which carriedQuote() keeps as nothing.
+        const quote = await quoteWithoutDiscountCode(getBrowserClient(), {
+          restaurantId,
+          selection: { planCode: carriedPlan, branchSeats: carriedSeats },
+        });
+        if (live) setCarried(carriedQuote(carriedKey, quote));
+      } catch (e) {
+        console.error('Pricing the package with the running discount failed', e);
+      }
+    }, CARRIED_QUOTE_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // The key names the selection and the discount; the plan and seats are what the call sends.
+  }, [carriedKey, carriedPlan, carriedSeats, carriedRound, restaurantId]);
+
   // How this purchase is paid. `stripeEnabled` is the platform's switch for NEW card purchases;
   // the rail says whether this restaurant already pays by card, in which case a change is charged
   // to the card on file instead of opening Checkout again — switch or no switch (paysByCard).
-  const byCard = paysByCard(billing);
+  // A request carrying a monthly discount is the team's to invoice, never the card's.
+  const byCard = paysByCard(billing, carriesMonthlyDiscount(monthly));
   const onStripeRail = billing.rail === 'stripe';
+  // $0 today and $0 a month thanks to a discount: the server activates it on the spot.
+  const free =
+    !showingFiled &&
+    activatesFree({ quotable, onStripeRail, dueNow, monthly: sending, activeDiscount });
   // Stripe's page for a change waiting on 3-D Secure or a declined card. Read from our records,
   // so it is only ever linked when it is Stripe's own page.
   const invoiceUrl = isStripeUrl(billing.pendingInvoiceUrl) ? billing.pendingInvoiceUrl : null;
   // A card-rail package renews on the card by itself: there is nothing to renew by hand, so a
   // stale ?renew=1 link is not allowed to offer it.
-  const renewing = renew && !onStripeRail;
+  // Nor once this page has just activated the plan itself ($0 today and $0 a month): no request
+  // is left pending to say so, so ?renew=1 would otherwise keep offering "Activate now" on the
+  // plan the merchant has just started, and each press would start it again.
+  const renewing = renew && !onStripeRail && activated === null;
   // The stored request's rail comes with the row; the overview says the same thing about it and
   // is read as well, so an older get_pending_billing_request that leaves the column out does not
   // turn a checkout in progress back into a request for the team.
@@ -437,14 +533,15 @@ export function PlanView({
     // A card restaurant's request waits for the card even while its row still reads 'manual'
     // (a change whose card step failed before Stripe invoiced it, read again after a reload).
     restaurantRail: billing.rail,
-    byCard,
+    // Judged by the WAITING request's own discount, not the selection on screen.
+    byCard: paysByCard(billing, (filed?.monthlyDiscount ?? 0) > 0),
     invoiceUrl,
     startFailedFor,
     unconfirmedFor,
     result,
   });
   const continuable = canContinuePayment(pendingKind);
-  const monthlyNow = showingFiled && filed ? filed.monthlyTotal : totals.monthlyTotal;
+  const monthlyNow = showingFiled && filed ? filed.monthlyTotal : monthlyDue;
   const charge = cardCharge({
     rail: billing.rail,
     entitlements,
@@ -669,6 +766,7 @@ export function PlanView({
         amountOff: quote.amountOff,
         netTotal: quote.netTotal,
         key: selectionKey(sel),
+        monthly: appliedMonthly(quote),
       });
     } catch (e) {
       console.error('validate_billing_discount failed', e);
@@ -747,7 +845,9 @@ export function PlanView({
     // dialog above read out. The exception is "Send to the FavorNoms team instead" while a card
     // request waits: the Pay-once box still shows THAT request (perhaps with a code the merchant
     // did not apply again), and confirming its figures would be refused as quote_changed every time.
-    await fileAndPay({ oneTime: dueNow, monthly: totals.monthlyTotal });
+    // The monthly figure is the NET one; null (not compared) when a running discount comes off a
+    // figure the page cannot price.
+    await fileAndPay({ oneTime: dueNow, monthly: sending.net });
   };
 
   /**
@@ -761,6 +861,9 @@ export function PlanView({
   const priceChanged = async (change: QuoteChange): Promise<ConfirmedQuote | null> => {
     router.refresh();
     if (applied) void priceCode(applied.code);
+    // The no-code quote is asked for again as well: the running discount it carried may be what moved.
+    setCarried(null);
+    setCarriedRound((n) => n + 1);
     const next = quotedFigures(change);
     if (next) {
       const sentences = [
@@ -801,6 +904,7 @@ export function PlanView({
     setResult(null);
     setStartFailedFor(null);
     setUnconfirmedFor(null);
+    setActivated(null);
     // Checkout and Stripe's invoice page are followed in this tab; the button stays busy until
     // the browser has left, so it cannot be pressed twice on the way out.
     let leaving = false;
@@ -832,7 +936,25 @@ export function PlanView({
         const refusal = (row as unknown as { error?: unknown } | null)?.error;
         throw new Error(typeof refusal === 'string' && refusal ? refusal : 'request_not_filed');
       }
+      if (sent.autoApproved) {
+        // Activated by the server on the spot: a discount brought it to $0 today and $0 a month
+        // (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md §5). Nothing waits on it and
+        // nothing is paid, so there is no card step and no pending banner. Reading the page again
+        // brings the active plan — and, for a restaurant whose subscription had ended, the whole
+        // back office around this page (the layout's lock and SidebarLockSync re-read it).
+        setQueued(null);
+        setApplied(null);
+        setCode('');
+        setActivated({ id: sent.id, summary: summaryLine(t, filedFacts(sent)) });
+        // As a transition, so the button stays busy until the refreshed page is on screen.
+        startRefresh(() => router.refresh());
+        return;
+      }
       setQueued(sent);
+      // Whether THIS request goes to the card, judged by the row the server wrote: one carrying a
+      // monthly discount (the code's, or the running one the server carried onto it) is the team's
+      // to invoice, and billing_checkout_context would refuse it anyway.
+      const cardStep = paysByCard(billing, sent.monthlyDiscount > 0);
       if (!filedAsConfirmed(expected, sent)) {
         // Filed, but not at the figures the merchant confirmed (a server that did not compare
         // them). It is shown in its own figures and NOT paid for: with card billing it waits on
@@ -843,11 +965,11 @@ export function PlanView({
             monthly: money(sent.monthlyTotal),
           }),
         );
-        if (byCard) setStartFailedFor(sent.id);
+        if (cardStep) setStartFailedFor(sent.id);
         router.refresh();
         return;
       }
-      if (!byCard) {
+      if (!cardStep) {
         router.refresh();
         return;
       }
@@ -919,7 +1041,7 @@ export function PlanView({
         return { label: t('action.pending'), enabled: false };
     }
   };
-  const action: { label: string; enabled: boolean; does?: 'continue' | 'finish' } = !quotable
+  const ladder: { label: string; enabled: boolean; does?: 'continue' | 'finish' } = !quotable
     ? { label: t('action.pricesUnavailable'), enabled: false }
     : isSettling(result)
       ? { label: t('stripe.action.processing'), enabled: false }
@@ -943,25 +1065,35 @@ export function PlanView({
               : renewing
                 ? { label: byCard ? payLabel : t('action.renew'), enabled: true }
                 : { label: t('action.current'), enabled: false };
+  // Whatever the button would send, a request that comes to $0 starts at once: say so on it.
+  // Only when the button sends something: the current package, free thanks to its running
+  // discount, is not "activated" again (its button stays "Current package").
+  const activating = free && ladder.enabled && ladder.does === undefined;
+  const action = activating ? { label: t('action.activateNow'), enabled: true } : ladder;
 
   // The sentence under the button. On the card rail it says what renews on the card by itself;
   // with nothing to buy and no card on file there is nothing true to say about a card, so none.
   // "Renews automatically" is not said about a subscription that is set to end (UIM-4).
   const renewsByItself = onStripeRail && !isCancelling(billing);
-  const footnote: string | null = !byCard
-    ? t('pay.footnote')
-    : action.enabled && action.does !== 'finish'
-      ? (() => {
-          const f = cardFootnote(charge);
-          return f.key === 'firstLater'
-            ? t('stripe.footnote.firstLater', { date: day(f.date), monthly: money(monthlyNow) })
-            : t(`stripe.footnote.${f.key}`, { monthly: money(monthlyNow) });
-        })()
-      : renewsByItself
-        ? t('stripe.footnote.renews', {
-            monthly: money(billing.nextChargeAmount ?? entitlements.monthlyTotal),
-          })
-        : null;
+  // A request that comes to $0 starts at once: no team to wait for and no card to charge. Said
+  // only beside the "Activate now" button it describes — not under a disabled "Current package"
+  // that is free because its discount runs (the page right after an automatic activation).
+  const footnote: string | null = activating
+    ? t('pay.footnoteFree')
+    : !byCard
+      ? t('pay.footnote')
+      : action.enabled && action.does !== 'finish'
+        ? (() => {
+            const f = cardFootnote(charge);
+            return f.key === 'firstLater'
+              ? t('stripe.footnote.firstLater', { date: day(f.date), monthly: money(monthlyNow) })
+              : t(`stripe.footnote.${f.key}`, { monthly: money(monthlyNow) });
+          })()
+        : renewsByItself
+          ? t('stripe.footnote.renews', {
+              monthly: money(billing.nextChargeAmount ?? entitlements.monthlyTotal),
+            })
+          : null;
   const trialNote: string | null = !onTrial
     ? null
     : !byCard
@@ -975,10 +1107,21 @@ export function PlanView({
 
   return (
     <div className="container max-w-4xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0 lg:pl-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
         <p className="mt-1 text-muted-foreground">{t('subtitle')}</p>
       </header>
+
+      {activated && (
+        // Not a note from the team: nobody decided it. The plan is simply on.
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-xl bg-success/10 px-4 py-3 text-sm">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <div className="min-w-0">
+            <p className="font-semibold">{t('activated.title')}</p>
+            <p className="text-muted-foreground">{t('activated.body', { summary: activated.summary })}</p>
+          </div>
+        </div>
+      )}
 
       {result && (
         <CardResultBanner
@@ -1020,7 +1163,8 @@ export function PlanView({
         />
       )}
 
-      {latestDecision && (
+      {/* The request just activated on this page is already announced above. */}
+      {latestDecision && latestDecision.id !== activated?.id && (
         <DecisionBanner decision={latestDecision} timezone={timezone} locale={locale} />
       )}
 
@@ -1029,6 +1173,16 @@ export function PlanView({
           kind={pendingKind}
           summary={summaryLine(t, filedFacts(filed))}
           oneTimeTotal={filed.oneTimeTotal}
+          monthlyNote={
+            filed.monthlyDiscount > 0
+              ? filed.monthlyDiscountMonths === null
+                ? t('pending.monthlyEvery', { amount: money(filed.monthlyDiscount) })
+                : t('pending.monthlyFor', {
+                    amount: money(filed.monthlyDiscount),
+                    count: filed.monthlyDiscountMonths,
+                  })
+              : null
+          }
           sentOn={filed.createdAt ? day(filed.createdAt) : null}
           // The cancelled-checkout banner above already carries the button.
           showContinue={continuable && result !== 'cancelled'}
@@ -1097,6 +1251,28 @@ export function PlanView({
                   {entitlements.entitledThrough
                     ? formatInZone(entitlements.entitledThrough, timezone, { dateOnly: true }, locale)
                     : t('now.noNextPayment')}
+                </Fact>
+              )}
+              {/* The discount running on the subscription: it comes off every bill, renewals
+                  included, until its months are up. */}
+              {entitlements.monthlyDiscount > 0 && (
+                <Fact label={t('now.monthlyDiscount')}>
+                  {entitlements.monthlyDiscountEndsAt
+                    ? t('now.discountUntil', {
+                        amount: money(entitlements.monthlyDiscount),
+                        date: day(entitlements.monthlyDiscountEndsAt),
+                      })
+                    : entitlements.monthlyDiscountMonths !== null
+                      ? t('now.discountFor', {
+                          amount: money(entitlements.monthlyDiscount),
+                          count: entitlements.monthlyDiscountMonths,
+                        })
+                      : t('now.discountEvery', { amount: money(entitlements.monthlyDiscount) })}
+                  {entitlements.monthlyDiscountCode && (
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      · {t('pay.onceCode', { code: entitlements.monthlyDiscountCode })}
+                    </span>
+                  )}
                 </Fact>
               )}
             </dl>
@@ -1192,7 +1368,7 @@ export function PlanView({
                   aria-label={t('seats.remove')}
                   disabled={sel.branchSeats <= minSeats}
                   onClick={() => setSeats(sel.branchSeats - 1)}
-                  className="focus-ring grid h-10 w-10 place-items-center rounded-full border border-border disabled:opacity-40"
+                  className="focus-ring grid h-11 w-11 place-items-center rounded-full border border-border disabled:opacity-40 lg:h-10 lg:w-10"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
@@ -1204,7 +1380,7 @@ export function PlanView({
                   aria-label={t('seats.add')}
                   disabled={sel.branchSeats >= MAX_SEATS}
                   onClick={() => setSeats(sel.branchSeats + 1)}
-                  className="focus-ring grid h-10 w-10 place-items-center rounded-full border border-border disabled:opacity-40"
+                  className="focus-ring grid h-11 w-11 place-items-center rounded-full border border-border disabled:opacity-40 lg:h-10 lg:w-10"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -1255,7 +1431,7 @@ export function PlanView({
                     </li>
                     {payOnce.discount > 0 && (
                       <li className="flex items-baseline justify-between gap-3 text-success">
-                        <span>
+                        <span className="min-w-0 break-words">
                           {payOnce.code ? t('pay.onceCode', { code: payOnce.code }) : t('discount.title')}
                         </span>
                         <span className="tabular-nums">−{money(payOnce.discount)}</span>
@@ -1272,9 +1448,11 @@ export function PlanView({
                         <span className="tabular-nums">{money(line.total)}</span>
                       </li>
                     ))}
-                    {activeDiscount && (
+                    {activeDiscount && (activeDiscount.amountOff > 0 || !codeTakesMonthly) && (
                       <li className="flex items-baseline justify-between gap-3 text-success">
-                        <span>{activeDiscount.label ?? activeDiscount.code}</span>
+                        {/* A code is one word of up to 40 characters: it wraps rather than pushing
+                            the amount out of a phone-width column. */}
+                        <span className="min-w-0 break-words">{activeDiscount.label ?? activeDiscount.code}</span>
                         <span className="tabular-nums">−{money(activeDiscount.amountOff)}</span>
                       </li>
                     )}
@@ -1292,7 +1470,8 @@ export function PlanView({
                   </p>
                 )}
 
-                {/* Discount code — it only ever comes off the one-time total. */}
+                {/* Discount code — off the one-time total, and off the monthly bill as well when
+                    the code includes it (the monthly box below shows that part). */}
                 <div className="mt-3">
                   <label className="text-xs font-medium" htmlFor="plan-discount">
                     {t('discount.title')}
@@ -1311,20 +1490,30 @@ export function PlanView({
                       }}
                       placeholder={t('discount.placeholder')}
                       autoComplete="off"
-                      className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm uppercase outline-none transition-colors focus-visible:border-primary"
+                      // 16px text and 44px tall below lg: iOS zooms the page into a smaller field on
+                      // focus. From lg it is the size it always was; a touch screen that wide (an
+                      // iPad) still gets 16px from the pointer: coarse rule in app/globals.css.
+                      className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-base uppercase outline-none transition-colors focus-visible:border-primary lg:h-10 lg:text-sm"
                     />
                     {activeDiscount ? (
-                      <Button size="sm" variant="outline" onClick={clearCode}>
+                      <Button size="sm" variant="outline" className="h-11 lg:h-9" onClick={clearCode}>
                         {t('discount.remove')}
                       </Button>
                     ) : (
-                      <Button size="sm" variant="soft" loading={codeBusy} onClick={applyCode} disabled={!code.trim()}>
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        className="h-11 lg:h-9"
+                        loading={codeBusy}
+                        onClick={applyCode}
+                        disabled={!code.trim()}
+                      >
                         {t('discount.apply')}
                       </Button>
                     )}
                   </div>
-                  {activeDiscount && (
-                    <p className="mt-1.5 text-xs text-success">
+                  {activeDiscount && (activeDiscount.amountOff > 0 || !codeTakesMonthly) && (
+                    <p className="mt-1.5 break-words text-xs text-success">
                       {activeDiscount.label
                         ? t('discount.applied', {
                             label: activeDiscount.label,
@@ -1333,12 +1522,22 @@ export function PlanView({
                         : t('discount.appliedPlain', { amount: money(activeDiscount.amountOff) })}
                     </p>
                   )}
+                  {activeDiscount?.monthly && codeTakesMonthly && (
+                    <p className="mt-1 text-xs text-success">
+                      {activeDiscount.monthly.months === null
+                        ? t('discount.monthlyEvery', { amount: money(activeDiscount.monthly.off) })
+                        : t('discount.monthlyFor', {
+                            amount: money(activeDiscount.monthly.off),
+                            count: activeDiscount.monthly.months,
+                          })}
+                    </p>
+                  )}
                   {/* One message at a time: `notApplied` already says to press Apply. */}
                   {staleDiscount && !codeProblem && (
                     <p className="mt-1.5 text-xs text-warning">{t('discount.repriced')}</p>
                   )}
                   {codeProblem && <p className="mt-1.5 text-xs text-destructive">{codeProblem}</p>}
-                  <p className="mt-1.5 text-xs text-muted-foreground">{t('discount.onlyOnce')}</p>
+                  <p className="mt-1.5 text-xs text-muted-foreground">{t('discount.covers')}</p>
                 </div>
               </section>
 
@@ -1364,11 +1563,30 @@ export function PlanView({
                       </span>
                     </li>
                   )}
+                  {monthly.from !== null && (
+                    // The monthly discount: what comes off each month and for how long. The lines
+                    // above stay at list price, so the box adds up.
+                    <li className="flex items-baseline justify-between gap-3 text-success">
+                      <span className="min-w-0 break-words">
+                        {monthly.code ? t('pay.onceCode', { code: monthly.code }) : t('pay.monthlyDiscount')}
+                        <span className="block text-xs text-muted-foreground">
+                          {monthly.off === null
+                            ? t('pay.monthlyTerm.later')
+                            : monthly.endsAt
+                              ? t('pay.monthlyTerm.until', { date: day(monthly.endsAt) })
+                              : monthly.months !== null
+                                ? t('pay.monthlyTerm.months', { count: monthly.months })
+                                : t('pay.monthlyTerm.every')}
+                        </span>
+                      </span>
+                      {monthly.off !== null && <span className="tabular-nums">−{money(monthly.off)}</span>}
+                    </li>
+                  )}
                 </ul>
                 <p className="mt-2 flex items-baseline justify-between gap-3 border-t border-border/60 pt-2">
                   <span className="font-semibold">{t('pay.total')}</span>
                   <span className="font-display text-2xl font-bold tabular-nums">
-                    {money(totals.monthlyTotal)}
+                    {money(monthlyDue)}
                     <span className="ml-1 text-sm font-normal text-muted-foreground">
                       {t('perMonth')}
                     </span>
@@ -1376,7 +1594,9 @@ export function PlanView({
                 </p>
               </section>
 
-              <p className="mt-3 text-sm">{summaryLine(t, facts)}</p>
+              <p className="mt-3 text-sm">
+                {summaryLine(t, { branches: facts.branches, monthlyTotal: monthlyDue })}
+              </p>
             </>
           )}
 
@@ -1388,8 +1608,10 @@ export function PlanView({
             variant="gradient"
             fullWidth
             className="mt-4"
-            loading={busy || (action.does === 'continue' && paying) || (action.does === 'finish' && invoiceBusy)}
-            disabled={!action.enabled || paying || (action.does === 'finish' && invoiceBusy)}
+            loading={
+              busy || refreshing || (action.does === 'continue' && paying) || (action.does === 'finish' && invoiceBusy)
+            }
+            disabled={!action.enabled || paying || refreshing || (action.does === 'finish' && invoiceBusy)}
             onClick={
               action.does === 'continue'
                 ? continuePayment
@@ -1451,10 +1673,12 @@ function oneTimeLabel(t: PlanT, line: PriceLine, planCode: string): string {
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  // min-w-0 and break-words: the running discount's code is one word of up to 40 characters, and
+  // a grid item is otherwise as wide as its longest word — wider than a phone's single column.
   return (
-    <div>
+    <div className="min-w-0">
       <dt className="text-xs uppercase tracking-wider text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 font-medium">{children}</dd>
+      <dd className="mt-0.5 break-words font-medium">{children}</dd>
     </div>
   );
 }
@@ -1583,6 +1807,9 @@ function DecisionBanner({
   // Settled by the merchant's own card payment: "paid", and no "note from the FavorNoms team",
   // because the team never saw it — the note on the row is the settlement's bookkeeping.
   const paid = approved && decision.paidByCard;
+  // Activated by the server itself ($0 today and $0 a month): nobody at FavorNoms decided it, so
+  // it carries no note from the team either.
+  const auto = approved && decision.autoApproved;
   const on = formatInZone(decision.decidedAt, timezone, { dateOnly: true }, locale);
   const summary = summaryLine(t, {
     branches: decision.branchSeats,
@@ -1603,7 +1830,9 @@ function DecisionBanner({
         <p className="font-semibold">
           {paid
             ? t('stripe.decision.paidOn', { date: on })
-            : approved
+            : auto
+              ? t('decision.autoApprovedOn', { date: on })
+              : approved
               ? t('decision.approvedOn', { date: on })
               : t('decision.declinedOn', { date: on })}
         </p>
@@ -1611,7 +1840,7 @@ function DecisionBanner({
           {summary}
           {decision.oneTimeTotal > 0 && ` ${t('pay.summary.plusOnce', { price: money(decision.oneTimeTotal) })}`}
         </p>
-        {paid ? null : decision.decisionNote ? (
+        {paid || auto ? null : decision.decisionNote ? (
           <p className="mt-1 whitespace-pre-line break-words">
             <span className="font-medium">{t('decision.noteLabel')}</span>{' '}
             {decision.decisionNote}
@@ -1623,7 +1852,13 @@ function DecisionBanner({
         )}
       </div>
       <Badge variant={approved ? 'success' : 'danger'} className="ml-auto shrink-0">
-        {paid ? t('stripe.decision.paid') : approved ? t('decision.approved') : t('decision.declined')}
+        {paid
+          ? t('stripe.decision.paid')
+          : auto
+            ? t('decision.autoApproved')
+            : approved
+              ? t('decision.approved')
+              : t('decision.declined')}
       </Badge>
     </div>
   );
@@ -1640,6 +1875,7 @@ function PendingBanner({
   kind,
   summary,
   oneTimeTotal,
+  monthlyNote = null,
   sentOn,
   showContinue,
   invoiceUrl,
@@ -1651,6 +1887,8 @@ function PendingBanner({
   kind: Exclude<PendingPayment, 'none' | 'settling'>;
   summary: string;
   oneTimeTotal: number;
+  /** What the request takes off each month, when it carries a monthly discount. */
+  monthlyNote?: string | null;
   sentOn: string | null;
   showContinue: boolean;
   invoiceUrl: string | null;
@@ -1704,7 +1942,8 @@ function PendingBanner({
         <p className="font-semibold">{title}</p>
         <p className="text-muted-foreground">
           {summary}
-          {oneTimeTotal > 0 && ` ${t('pay.summary.plusOnce', { price: money(oneTimeTotal) })}`} {body}
+          {oneTimeTotal > 0 && ` ${t('pay.summary.plusOnce', { price: money(oneTimeTotal) })}`}
+          {monthlyNote && ` ${monthlyNote}`} {body}
           {kind === 'teamOrCard' && ` ${t('stripe.pending.orPayByCard')}`}
         </p>
         {showContinue && (

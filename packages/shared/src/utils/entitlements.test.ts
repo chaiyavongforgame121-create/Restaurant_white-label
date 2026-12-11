@@ -491,3 +491,65 @@ describe('how the restaurant pays the platform', () => {
     expect(DENIED_ENTITLEMENTS.billingEndsAt).toBeNull();
   });
 });
+
+describe('the monthly discount (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md)', () => {
+  it('reads the running discount beside the net monthly total', () => {
+    const e = parseEntitlements({
+      restaurant_id: 'r1',
+      monthly_total: 0,
+      monthly_list_total: 98,
+      monthly_discount: 98,
+      monthly_discount_code: 'FREE3',
+      monthly_discount_months: 3,
+      monthly_discount_ends_at: '2027-03-12T00:00:00+00:00',
+    });
+    expect(e).toMatchObject({
+      monthlyTotal: 0,
+      monthlyListTotal: 98,
+      monthlyDiscount: 98,
+      monthlyDiscountCode: 'FREE3',
+      monthlyDiscountMonths: 3,
+      monthlyDiscountEndsAt: '2027-03-12T00:00:00+00:00',
+    });
+  });
+
+  it('reads an older payload as no discount, with the list price equal to the net one', () => {
+    // A server from before the migration sends monthly_total alone, and it is the list price.
+    const e = parseEntitlements({ restaurant_id: 'r1', monthly_total: 98 });
+    expect(e).toMatchObject({
+      monthlyTotal: 98,
+      monthlyListTotal: 98,
+      monthlyDiscount: 0,
+      monthlyDiscountCode: null,
+      monthlyDiscountMonths: null,
+      monthlyDiscountEndsAt: null,
+    });
+    expect(DENIED_ENTITLEMENTS).toMatchObject({ monthlyListTotal: 0, monthlyDiscount: 0, monthlyDiscountCode: null });
+  });
+
+  it('adds a discount back when the list total is missing, and ignores the details of none', () => {
+    expect(parseEntitlements({ monthly_total: 24.5, monthly_discount: 24.5 }).monthlyListTotal).toBe(49);
+    // "Every month" is what a null month count means; a junk one is not a count.
+    expect(parseEntitlements({ monthly_total: 0, monthly_discount: 49, monthly_discount_months: 'x' }).monthlyDiscountMonths).toBeNull();
+    expect(parseEntitlements({ monthly_total: 0, monthly_discount: 49, monthly_discount_months: 0 }).monthlyDiscountMonths).toBeNull();
+    // No discount: a stray code or date is not shown as one.
+    const none = parseEntitlements({
+      monthly_total: 49,
+      monthly_discount: 0,
+      monthly_discount_code: 'OLD',
+      monthly_discount_ends_at: '2027-01-01T00:00:00Z',
+    });
+    expect(none.monthlyDiscountCode).toBeNull();
+    expect(none.monthlyDiscountEndsAt).toBeNull();
+    expect(parseEntitlements({ monthly_total: 49, monthly_discount: -5 }).monthlyDiscount).toBe(0);
+  });
+
+  it('says why a monthly code is refused to a restaurant paying by card, in every language', () => {
+    expect(DISCOUNT_REASONS as readonly string[]).toContain('monthly_needs_invoice');
+    for (const locale of ['en', 'es', 'th', 'vi'] as const) {
+      const text = discountReasonMessage('monthly_needs_invoice', locale);
+      expect(text).not.toBe(discountReasonMessage('unknown', locale));
+      expect(text).toContain('FavorNoms');
+    }
+  });
+});

@@ -39,6 +39,7 @@
       "requestActivation": "Yêu cầu kích hoạt",
       "reactivate": "Kích hoạt lại tài khoản",
       "confirm": "Xác nhận gói",
+      "activateNow": "Kích hoạt ngay",
       "renew": "Yêu cầu gia hạn",
       "current": "Gói hiện tại",
       "pricesUnavailable": "Chưa có bảng giá"
@@ -53,6 +54,10 @@
       "nextPayment": "Lần thanh toán tới",
       "trialEnds": "Dùng thử kết thúc",
       "noNextPayment": "Chưa có lịch",
+      "monthlyDiscount": "Giảm giá hằng tháng",
+      "discountEvery": "Giảm {amount} mỗi tháng",
+      "discountFor": "Giảm {amount} mỗi tháng trong {count, plural, other {# tháng}}",
+      "discountUntil": "Giảm {amount} mỗi tháng đến ngày {date}",
       "includedTitle": "Có ở mọi chi nhánh"
     },
     "base": {
@@ -92,6 +97,13 @@
       "onceCode": "Mã {code}",
       "onceAwaiting": "Chưa có khoản nào bị tính phí. Bạn sẽ trả khoản này khi đội ngũ FavorNoms kích hoạt yêu cầu của bạn.",
       "monthlyTitle": "Rồi mỗi tháng",
+      "monthlyDiscount": "Giảm giá hằng tháng",
+      "monthlyTerm": {
+        "every": "Giảm mỗi tháng",
+        "months": "Giảm trong {count, plural, other {# tháng}}",
+        "until": "Giảm đến ngày {date}",
+        "later": "Mức giảm hằng tháng của bạn cũng được trừ vào khoản này. Yêu cầu bạn gửi sẽ ghi số tiền chính xác."
+      },
       "unusedSeats": "{count, plural, other {# chi nhánh chưa tạo}}",
       "setup": {
         "first": "Phí thiết lập ban đầu",
@@ -104,7 +116,8 @@
         "plusOnce": "Cộng thêm {price} trả một lần."
       },
       "trialNote": "Không bị tính phí trong thời gian dùng thử miễn phí. Đây là hóa đơn đầu tiên khi bạn xác nhận.",
-      "footnote": "Yêu cầu của bạn sẽ được gửi đến đội ngũ FavorNoms để kích hoạt. Hóa đơn được gửi hằng tháng."
+      "footnote": "Yêu cầu của bạn sẽ được gửi đến đội ngũ FavorNoms để kích hoạt. Hóa đơn được gửi hằng tháng.",
+      "footnoteFree": "Không có gì phải trả. Gói của bạn bắt đầu ngay khi bạn bấm Kích hoạt ngay — không cần chờ đội ngũ FavorNoms."
     },
     "discount": {
       "title": "Mã giảm giá",
@@ -113,9 +126,11 @@
       "remove": "Bỏ mã",
       "applied": "{label}: giảm {amount}",
       "appliedPlain": "giảm {amount}",
+      "monthlyEvery": "Giảm {amount} trên hoá đơn hằng tháng, mỗi tháng",
+      "monthlyFor": "Giảm {amount} trên hoá đơn hằng tháng trong {count, plural, other {# tháng}}",
       "repriced": "Bạn đã đổi gói. Hãy nhấn Áp dụng để kiểm tra mã với tổng mới.",
       "notApplied": "Mã này chưa được áp dụng. Hãy nhấn Áp dụng để dùng mã, hoặc xóa ô này để gửi yêu cầu mà không dùng mã.",
-      "onlyOnce": "Mã giảm giá chỉ trừ vào khoản trả một lần, không trừ vào hóa đơn hằng tháng."
+      "covers": "Mã giảm khoản trả một lần, và cả hoá đơn hằng tháng nếu mã có bao gồm."
     },
     "quoteChanged": {
       "title": "Giá đã thay đổi",
@@ -151,15 +166,23 @@
     "decision": {
       "approvedOn": "Yêu cầu đã được duyệt ngày {date}",
       "declinedOn": "Yêu cầu bị từ chối ngày {date}",
+      "autoApprovedOn": "Tự động kích hoạt ngày {date} — không phải trả gì",
       "noteLabel": "Ghi chú từ đội ngũ FavorNoms:",
       "noReason": "Không có lý do được đưa ra. Bạn có thể chọn một gói bên dưới và gửi yêu cầu mới.",
       "approved": "Đã duyệt",
-      "declined": "Bị từ chối"
+      "declined": "Bị từ chối",
+      "autoApproved": "Đang hoạt động"
+    },
+    "activated": {
+      "title": "Gói của bạn đã kích hoạt — không phải trả gì",
+      "body": "{summary} Mức giảm đã bao trọn, nên gói bắt đầu ngay mà không cần chờ đội ngũ FavorNoms."
     },
     "pending": {
       "title": "Yêu cầu đang chờ đội ngũ FavorNoms",
       "titleSent": "Yêu cầu đang chờ đội ngũ FavorNoms · gửi ngày {date}",
       "body": "Chưa có gì thay đổi cho đến khi được duyệt. Muốn yêu cầu khác, hãy đổi gói bên dưới và nhấn Thay thế yêu cầu đang chờ.",
+      "monthlyEvery": "Đã gồm giảm {amount} mỗi tháng.",
+      "monthlyFor": "Đã gồm giảm {amount} mỗi tháng trong {count, plural, other {# tháng}}.",
       "badge": "Đang chờ"
     },
     "stripe": {

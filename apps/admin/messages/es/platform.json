@@ -83,6 +83,7 @@
     "branches": "Sucursales",
     "franchise": "Franquicia",
     "slugLine": "<mono>{slug}</mono> · {plan} · {price}/mes",
+    "monthlyDiscount": "{hasCode, select, yes {{code}} other {Descuento mensual}} −{amount}/mes (lista {list}){hasEnd, select, yes { · hasta el {date}} other {}}",
     "rowLabel": "{name}: {lamps}. {branchCount}, {qualifier}. Abrir detalles.",
     "reactivated": "Reactivada"
   },
@@ -216,6 +217,7 @@
       "title": "Paquete",
       "plan": "Plan",
       "monthly": "Mensual",
+      "monthlyDiscount": "{hasCode, select, yes {Neto del código {code}} other {Neto de un descuento mensual}}: {amount} menos al mes sobre el precio de lista de {list}, {hasEnd, select, yes {hasta el {date}} other {todos los meses}}",
       "paidThrough": "Pagado hasta",
       "lapsed": "Venció",
       "seats": "Cupos",
@@ -248,7 +250,8 @@
       "bodyExtendLive": "Agrega 1 mes al paquete {plan} que ya tiene el restaurante{hasPrice, select, yes { a {price}/mes} other {}} para {seats, plural, one {# sucursal} other {# sucursales}}: el pago hasta el {from} pasa a cubrir hasta el {to}. La tienda sigue en línea, así que los clientes no notan nada.",
       "bodyRebill": "Vuelve a facturar el paquete {plan} que ya tiene el restaurante{hasPrice, select, yes { a {price}/mes} other {}} para {seats, plural, one {# sucursal} other {# sucursales}}, pagado hasta el {to}. La tienda en línea vuelve con la siguiente visita de un cliente.",
       "bodyConvert": "Pasa {name} de {current} a {plan}{hasPrice, select, yes { a {price}/mes} other {}} para {seats, plural, one {# sucursal} other {# sucursales}}, pagado hasta el {to}. La tienda en línea vuelve con la siguiente visita de un cliente.",
-      "warningSuspended": "{suspended} de {total} sucursales también están suspendidas por la plataforma y seguirán devolviendo 404 después de esto. Restablécelas por separado."
+      "warningSuspended": "{suspended} de {total} sucursales también están suspendidas por la plataforma y seguirán devolviendo 404 después de esto. Restablécelas por separado.",
+      "monthlyDiscount": "{hasPrice, select, yes {El precio de arriba es el de lista. } other {}}{hasCode, select, yes {El código {code}} other {El descuento mensual}} se sigue descontando de la factura mensual {hasEnd, select, yes {hasta el {date}} other {todos los meses}}: en el paquete actual son {amount} menos, así que al restaurante se le factura {net}/mes, no {list}."
     }
   },
   "stripe": {

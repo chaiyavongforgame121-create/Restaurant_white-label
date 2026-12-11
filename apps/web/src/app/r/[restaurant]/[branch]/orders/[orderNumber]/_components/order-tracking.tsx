@@ -19,6 +19,7 @@ import {
 } from '@favornoms/maps';
 import { Badge, Button, Card, IconButton, useUiLocale } from '@favornoms/ui';
 import { CARD_PAYMENT_TIME_TO_PAY_MINUTES } from '@/lib/card-payment';
+import { bookedTimeLabel } from '@/lib/schedule-slots';
 import { cancellationReasonKey } from '@/lib/cancellation-reason';
 import { DeliveryChat } from './delivery-chat';
 import { OrderActions, type ExistingRating } from './order-actions';
@@ -58,6 +59,13 @@ type OrderRow = {
   /** The table sitting this round belongs to, set when the diner scanned the table. Null
    *  for every other order, a dine-in order rung up at the till included. */
   session_id?: string | null;
+  /** The time a booked order is for (UTC ISO): when a pickup is collected, or when the driver
+   *  collects a delivery. Null for an order placed for now. */
+  scheduled_for?: string | null;
+  /** A booked order still waiting for its kitchen time (place-order holds it until
+   *  scheduled_for − prep time; the release sweep clears it). Arrives with the order's realtime
+   *  UPDATE, so the line under the time goes when the kitchen starts. */
+  held?: boolean | null;
   total: number | string;
   customer_name?: string | null;
   customer_phone?: string | null;
@@ -115,6 +123,9 @@ interface Props {
   /** branches.settings.qr_transfer. The code is shown HERE, not at checkout, so the diner
    *  pays against an order that already exists and has a number to quote. */
   qrTransfer?: QrTransfer | null;
+  /** branches.timezone: a booked order's time is read back in the branch's zone, as checkout
+   *  offered it. Missing falls back to the browser's zone (bookedTimeLabel). */
+  branchTimeZone?: string | null;
 }
 
 /**
@@ -168,7 +179,7 @@ function pickTrackedFields(row: Record<string, unknown>): Partial<DeliveryRow> {
   return out as Partial<DeliveryRow>;
 }
 
-export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransfer }: Props) {
+export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransfer, branchTimeZone }: Props) {
   const t = useTranslations('tracking');
   const locale = useUiLocale();
   const router = useRouter();
@@ -206,7 +217,7 @@ export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransf
     const { data } = await supabase
       .from('orders')
       .select(
-        'id, status, awaiting_payment, deliveries(id, status, driver_id, distance_km, estimated_duration_min, assigned_at, accepted_at, picked_up_at, delivered_at, driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq)',
+        'id, status, awaiting_payment, held, deliveries(id, status, driver_id, distance_km, estimated_duration_min, assigned_at, accepted_at, picked_up_at, delivered_at, driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq)',
       )
       .eq('id', order.id)
       .maybeSingle();
@@ -371,6 +382,16 @@ export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransf
   // A cancelled or refunded order has left the step ladder: the header must say so, not keep
   // showing the step it was on ("Order confirmed") above the cancellation notice.
   const closed = order.status === 'cancelled' || order.status === 'refunded';
+  // A booked pickup or delivery's time, '' for an order placed for now and once the order is
+  // finished or closed (the time is history by then).
+  const bookedLabel =
+    order.scheduled_for &&
+    (order.channel === 'pickup' || order.channel === 'delivery') &&
+    !closed &&
+    order.status !== 'completed' &&
+    order.status !== 'delivered'
+      ? bookedTimeLabel(order.scheduled_for, branchTimeZone, locale)
+      : '';
   const Icon = closed ? XCircle : (steps[statusIndex]?.icon ?? CheckCircle2);
   const delivery = order.deliveries[0];
   const cardPayment = order.payments?.find((p) => p.method === 'card') ?? null;
@@ -486,6 +507,21 @@ export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransf
           >
             {t('reconnecting')}
           </p>
+        )}
+
+        {/* A booked order sits on "Order received" until its kitchen time, which reads as stuck
+            to a diner who has forgotten they chose a time. Say the time back, in the branch's
+            zone and the words the pickers used, and — while it is still held — that the kitchen
+            starts on it nearer then. Gone once the order is finished or closed. */}
+        {bookedLabel && (
+          <div role="status" className="mx-5 mt-4 rounded-xl bg-primary/5 px-3 py-2 text-center">
+            <p className="text-sm font-semibold">
+              {order.channel === 'delivery'
+                ? t('bookedDelivery', { time: bookedLabel })
+                : t('bookedPickup', { time: bookedLabel })}
+            </p>
+            {order.held && <p className="mt-0.5 text-xs text-muted-foreground">{t('bookedHeld')}</p>}
+          </div>
         )}
 
         <div className="px-5 pb-5 pt-6">

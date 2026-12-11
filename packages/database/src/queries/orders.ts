@@ -148,13 +148,16 @@ export async function getOrderByNumber(
   // session_id is what tells a round of a table sitting from every other order. The
   // tracking page needs it to know that a bumped round is not a finished meal: a seated
   // party is still ordering, and their bill is settled at the counter much later.
+  // scheduled_for and held say an order was booked for a time and is waiting for its kitchen time:
+  // the page reads the time back ("Pickup booked for Sun 5:30 PM") so a diner who booked one does
+  // not watch "Order received" and wonder why nothing is moving.
   const { data } = await supabase
     .from('orders')
     .select(
       `id, order_number, branch_id, channel, status, total, subtotal,
        delivery_fee, service_fee, customer_name, customer_phone,
        delivery_address, customer_notes, created_at, confirmed_at, completed_at,
-       cancellation_reason, awaiting_payment, session_id,
+       cancellation_reason, awaiting_payment, session_id, scheduled_for, held,
        order_items(id, item_name, item_image_url, unit_price, quantity, subtotal, modifiers,
          category_position, item_position, created_at),
        payments(id, method, status, proof_image_url, gateway_metadata),

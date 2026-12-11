@@ -900,9 +900,10 @@ begin
   -- 16c. Every member learns the rail from the entitlements (UIM-6).
   perform pg_temp.expect('entitlements: billing_rail is manual once the card subscription has ended', 'manual',
     private.entitlements_json(v_rid) ->> 'billing_rail');
-  perform pg_temp.expect('entitlements: only billing_rail and billing_ends_at were added (§9.9, §10.8)',
-    'addons,billing_ends_at,billing_rail,branch_id,branch_seats,branches_used,delivery_branch_ids,delivery_unlocked_branch_ids,entitled,entitled_through,features,monthly_total,plan_code,restaurant_id,status,trial_ends_at',
-    (select string_agg(k, ',' order by k) from jsonb_object_keys(private.entitlements_json(v_rid, v_b1)) k));
+  -- The five monthly_discount / monthly_list_total keys are 20261212100000's (monthly discounts).
+  perform pg_temp.expect('entitlements: only billing_rail, billing_ends_at (§9.9, §10.8) and the monthly discount keys were added',
+    'addons,billing_ends_at,billing_rail,branch_id,branch_seats,branches_used,delivery_branch_ids,delivery_unlocked_branch_ids,entitled,entitled_through,features,monthly_discount,monthly_discount_code,monthly_discount_ends_at,monthly_discount_months,monthly_list_total,monthly_total,plan_code,restaurant_id,status,trial_ends_at',
+    (select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(private.entitlements_json(v_rid, v_b1)) k));
 
   -- 16d. A first purchase over a row that still carries another subscription names it (money-sql-2).
   perform pg_temp.act_as(v_owner);

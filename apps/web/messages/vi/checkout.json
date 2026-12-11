@@ -48,15 +48,19 @@
     "addressRequired": "Vui lòng nhập địa chỉ giao hàng.",
     "addressUnconfirmed": "Hãy chọn địa chỉ từ gợi ý hoặc trên bản đồ để chúng tôi xác định vị trí của bạn.",
     "scheduleRequired": "Vui lòng chọn ngày và giờ giao hàng.",
+    "scheduleRequiredPickup": "Vui lòng chọn ngày và giờ đến lấy món.",
     "timingRequired": "Hãy đánh dấu “Càng sớm càng tốt” hoặc chọn một giờ.",
     "scheduleStale": "Giờ giao hàng đó không còn nữa. Vui lòng kiểm tra giờ mới và đặt hàng lại.",
+    "scheduleStalePickup": "Giờ đến lấy đó không còn nữa. Vui lòng kiểm tra giờ mới và đặt hàng lại.",
     "dropoffRequired": "Vui lòng chọn nơi tài xế để đơn hàng của bạn.",
     "dropoffOtherRequired": "Vui lòng mô tả nơi giao.",
     "outOfRange": "Địa chỉ này nằm ngoài khu vực giao hàng.",
     "deliveryNotSold": "Chi nhánh này không giao hàng. Hãy chọn đến lấy.",
     "pickupClosedScheduleInstead": "Nhà hàng hiện đã đóng cửa nên không thể Tự đến lấy. Bạn có thể hẹn giờ giao hàng.",
     "scheduleNoneLeftAsap": "Không còn giờ giao hàng nào, nên đơn của bạn đã chuyển sang Càng sớm càng tốt. Hãy kiểm tra lại và đặt hàng lần nữa.",
-    "scheduleNoneLeft": "Không còn giờ giao hàng nào. Vui lòng chọn Tự đến lấy hoặc thử lại sau."
+    "scheduleNoneLeft": "Không còn giờ giao hàng nào. Vui lòng chọn Tự đến lấy hoặc thử lại sau.",
+    "scheduleNoneLeftAsapPickup": "Không còn giờ đến lấy nào, nên đơn của bạn đã chuyển sang Càng sớm càng tốt. Hãy kiểm tra lại và đặt hàng lần nữa.",
+    "scheduleNoneLeftPickup": "Không còn giờ đến lấy nào. Vui lòng thử lại sau."
   },
   "promoCode": "Bạn có mã khuyến mãi?",
   "placeOrder": "Đặt hàng — {amount}",
@@ -90,10 +94,12 @@
   "orderType": {
     "paused": "Nhà hàng tạm thời không nhận đơn. Vui lòng quay lại sau.",
     "pickupClosedCanSchedule": "Nhà hàng hiện đã đóng cửa nên không thể Tự đến lấy — bạn vẫn có thể hẹn giờ giao hàng.",
+    "pickupClosedCanBook": "Nhà hàng hiện đã đóng cửa — bạn vẫn có thể hẹn giờ đến lấy sau.",
     "pickupClosed": "Nhà hàng hiện đã đóng cửa nên không thể Tự đến lấy. Vui lòng đặt hàng trong giờ mở cửa.",
     "pickupClosedDeliveryOpen": "Tự đến lấy chỉ có trong giờ mở cửa — nhà hàng đang nhận giao hàng, bạn có thể đặt giao hàng thay thế.",
     "pickupOutsideHours": "Tự đến lấy chỉ có trong giờ mở cửa.",
     "pickupNoPaymentCanSchedule": "Không thể Tự đến lấy với các phương thức thanh toán hiện tại của nhà hàng — bạn vẫn có thể hẹn giờ giao hàng.",
+    "pickupNoPaymentCanBook": "Không thể Tự đến lấy ngay với các phương thức thanh toán hiện tại của nhà hàng — bạn vẫn có thể hẹn giờ đến lấy sau.",
     "pickupNoPayment": "Không thể Tự đến lấy với các phương thức thanh toán hiện tại của nhà hàng.",
     "pickupReady": "Được chuẩn bị ngay khi đơn hàng được xác nhận.",
     "deliveryUnavailablePickupOpen": "Nhà hàng hiện không nhận đơn giao hàng — bạn vẫn có thể Tự đến lấy.",
@@ -108,6 +114,7 @@
   "schedule": {
     "loading": "Đang tải các khung giờ nhà hàng nhận đặt trước…",
     "none": "Hiện không còn giờ giao hàng nào để đặt. Hãy chọn Tự đến lấy hoặc quay lại sau.",
+    "nonePickup": "Hiện không còn giờ đến lấy nào để đặt. Vui lòng quay lại sau.",
     "asap": "Càng sớm càng tốt",
     "asapHint": "Đơn hàng được chuyển vào bếp ngay khi bạn đặt.",
     "asapClosed": "Hiện chưa thể chọn — nhà hàng đã đóng cửa.",
@@ -118,7 +125,8 @@
     "chooseTime": "Chọn giờ",
     "today": "Hôm nay",
     "tomorrow": "Ngày mai",
-    "hint": "Giờ tài xế đến nhà hàng lấy món để giao cho bạn — bếp sẽ chuẩn bị xong trước giờ đó. Giờ hiển thị theo giờ địa phương của nhà hàng."
+    "hint": "Giờ tài xế đến nhà hàng lấy món để giao cho bạn — bếp sẽ chuẩn bị xong trước giờ đó. Giờ hiển thị theo giờ địa phương của nhà hàng.",
+    "hintPickup": "Giờ bạn đến nhà hàng lấy món — món sẽ sẵn sàng trước giờ đó. Giờ hiển thị theo giờ địa phương của nhà hàng."
   },
   "addresses": {
     "default": "Mặc định",

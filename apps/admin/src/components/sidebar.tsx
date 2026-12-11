@@ -7,7 +7,7 @@ import { motion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import {
   BarChart3, Building2, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
-  CreditCard, Gift, Landmark, LayoutDashboard, Menu as MenuIcon, Monitor,
+  CreditCard, Gift, Landmark, LayoutDashboard, Monitor,
   Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { isPlatformAdmin } from '@favornoms/database/queries';
 import type { Entitlements, FeatureKey } from '@favornoms/shared';
 import { cn, RiderIcon } from '@favornoms/ui';
+import { AdminInstallRow } from '@/components/install-app-button';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import {
   navEntryAllowed,
@@ -22,8 +23,11 @@ import {
   type DeliveryWindDown,
   type GatedEntry,
 } from '@/lib/delivery-gate-model';
+import { MobileHeader, MobileTabBar } from './mobile-shell';
+import { navHrefActive, pickMobileTabs } from './mobile-nav-model';
 import { SignOutButton } from './sign-out';
 import { ThemeToggle } from './theme-toggle';
+import { useMobileDrawer } from './use-mobile-drawer';
 
 interface Props {
   branchId: string;
@@ -97,7 +101,10 @@ export function Sidebar({
   const t = useTranslations('shell');
   const pathname = usePathname();
   const router = useRouter();
-  const [mobileOpen, setMobileOpen] = React.useState(false);
+  // Below lg the sidebar is a drawer, opened from ☰ in the phone header or More in the tab bar.
+  const drawer = useMobileDrawer(pathname);
+  const mobileOpen = drawer.open;
+  const drawerId = React.useId();
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
   const [platformAdmin, setPlatformAdmin] = React.useState(false);
   const base = `/b/${branchId}`;
@@ -214,14 +221,19 @@ export function Sidebar({
     },
   ];
 
+  // The core entries this person sees. The phone tab bar picks its tabs out of this same list,
+  // so a tab is shown exactly when its sidebar entry is (pickMobileTabs).
+  const shownCore = core.filter((i) => allowed(i) && permitted(i.capability));
+  const mobileTabs = pickMobileTabs(shownCore, base, locked);
+
   const renderItem = (item: NavItem) => {
-    const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+    const active = navHrefActive(pathname, item.href);
     const Icon = item.icon;
     return (
       <li key={item.href}>
         <Link
           href={item.href}
-          onClick={() => setMobileOpen(false)}
+          onClick={() => drawer.close(false)}
           title={item.description}
           className={cn(
             'focus-ring relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
@@ -242,57 +254,74 @@ export function Sidebar({
     );
   };
 
-  // Lifted out of the header because the logo and no-logo arms both render it: the
-  // switcher when there is more than one branch, the plain name otherwise.
+  // The switcher when there is more than one branch, the plain name otherwise. A function because
+  // the drawer's header and the phone header both show it, and the switch has to go to the same
+  // place from either.
+  const branchSwitch = (where: 'drawer' | 'header') =>
+    branches.length > 1 ? (
+      <select
+        value={branchId}
+        // The other branch belongs to the same restaurant, so it is locked too: straight to its
+        // Plan & billing rather than via a dashboard that only redirects there.
+        onChange={(e) => router.push(`/b/${e.target.value}/${locked ? 'settings/plan' : 'dashboard'}`)}
+        className={cn(
+          'focus-ring truncate rounded-md bg-transparent font-display text-base font-semibold',
+          where === 'drawer' ? '-ml-1 max-w-[150px] py-0.5' : 'h-11 max-w-full px-1',
+        )}
+        aria-label={t('sidebar.switchBranch')}
+      >
+        {branches.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <p className={cn('truncate font-display text-base font-semibold', where === 'header' && 'px-1')}>{branchName}</p>
+    );
+
+  // Lifted out of the drawer's header because the logo and no-logo arms both render it.
   const nameBlock = (
     <>
-      {branches.length > 1 ? (
-        <select
-          value={branchId}
-          // The other branch belongs to the same restaurant, so it is locked too: straight to its
-          // Plan & billing rather than via a dashboard that only redirects there.
-          onChange={(e) => router.push(`/b/${e.target.value}/${locked ? 'settings/plan' : 'dashboard'}`)}
-          className="focus-ring -ml-1 max-w-[150px] truncate rounded-md bg-transparent py-0.5 font-display text-base font-semibold"
-          aria-label={t('sidebar.switchBranch')}
-        >
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <p className="truncate font-display text-base font-semibold">{branchName}</p>
-      )}
+      {branchSwitch('drawer')}
       <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('sidebar.merchant')}</p>
     </>
   );
 
   return (
     <>
-      {/* Mobile toggle */}
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="focus-ring fixed left-3 top-3 z-30 grid h-11 w-11 place-items-center rounded-full bg-card shadow-warm lg:hidden"
-        aria-label={t('sidebar.openMenu')}
-      >
-        <MenuIcon className="h-5 w-5" />
-      </button>
+      <MobileHeader
+        menuOpen={mobileOpen}
+        drawerId={drawerId}
+        menuButtonRef={drawer.menuButtonRef}
+        onOpenMenu={drawer.openFrom}
+        branch={branchSwitch('header')}
+      />
 
-      {/* Backdrop */}
+      {/* Backdrop. touch-none: iOS scrolls the page under a fixed layer whatever body's overflow
+          says, so a swipe on the dimmed page would move it. */}
       {mobileOpen && (
         <button
+          type="button"
           aria-label={t('sidebar.closeMenu')}
-          onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm lg:hidden"
+          onClick={() => drawer.close(true)}
+          className="fixed inset-0 z-40 touch-none bg-black/40 backdrop-blur-sm lg:hidden"
         />
       )}
 
+      {/* Below lg the drawer pads by the screen's left inset too (a phone on its side puts the notch
+          there), outside its 16rem (box-content) so the entries keep their width. 0 in portrait. */}
       <aside
+        id={drawerId}
+        ref={drawer.drawerRef}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-border/60 bg-card pb-safe transition-transform lg:translate-x-0 lg:sticky lg:top-0 lg:h-dynamic-screen',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-border/60 bg-card pb-safe pt-safe-top transition-transform max-lg:box-content max-lg:pl-safe-left lg:translate-x-0 lg:sticky lg:top-0 lg:h-dynamic-screen',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
+        // The closed drawer sits just off the left edge on a phone; inert keeps its links out of
+        // the tab order and away from screen readers until ☰ brings it in. Never at lg and up,
+        // where this is the sidebar on the page.
+        inert={!drawer.desktop && !mobileOpen}
         // Read by SidebarLockSync on Plan & billing; see there.
         data-subscription-locked={locked ? 'true' : 'false'}
       >
@@ -311,7 +340,7 @@ export function Sidebar({
             <div className="min-w-0 flex-1">
               <Link
                 href={homeHref}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => drawer.close(false)}
                 className="focus-ring block w-fit max-w-full rounded-xl"
               >
                 {/* A plain <img>, not next/image: brands.logo_url is free-form text, and
@@ -331,7 +360,7 @@ export function Sidebar({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <Link
                 href={homeHref}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => drawer.close(false)}
                 className="focus-ring shrink-0"
                 aria-label={locked ? t('nav.planBilling') : t('sidebar.branchDashboard', { branch: branchName })}
               >
@@ -343,8 +372,10 @@ export function Sidebar({
             </div>
           )}
           <button
-            onClick={() => setMobileOpen(false)}
-            className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted lg:hidden"
+            ref={drawer.closeButtonRef}
+            type="button"
+            onClick={() => drawer.close(true)}
+            className="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted lg:hidden"
             aria-label={t('sidebar.closeMenu')}
           >
             <X className="h-5 w-5" />
@@ -352,17 +383,15 @@ export function Sidebar({
         </div>
 
         {locked ? (
-          <nav className="flex-1 space-y-2 overflow-y-auto px-3 pb-6">
+          <nav className="flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-6">
             <ul className="space-y-0.5">
               {renderItem({ href: planHref, label: t('nav.planBilling'), icon: CreditCard })}
             </ul>
             <p className="px-3 text-xs text-muted-foreground">{t('subscriptionLocked.sidebarNote')}</p>
           </nav>
         ) : (
-          <nav className="flex-1 space-y-2 overflow-y-auto px-3 pb-6">
-            <ul className="space-y-0.5">
-              {core.filter((i) => allowed(i) && permitted(i.capability)).map(renderItem)}
-            </ul>
+          <nav className="flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-6">
+            <ul className="space-y-0.5">{shownCore.map(renderItem)}</ul>
 
             <button
               type="button"
@@ -397,11 +426,24 @@ export function Sidebar({
           {platformAdmin && (
             <ul>{renderItem({ href: '/platform', label: t('nav.platformConsole'), icon: ShieldCheck })}</ul>
           )}
+          <AdminInstallRow />
           <LocaleSwitcher className="w-full" />
           <ThemeToggle />
           <SignOutButton className="pt-1" />
         </div>
       </aside>
+
+      {/* After the <aside>: <main> follows the shell in the branch layout, and the sidebar's own
+          <nav> stays the first on the page. Nothing while locked (pickMobileTabs). */}
+      {mobileTabs.length > 0 && (
+        <MobileTabBar
+          tabs={mobileTabs}
+          pathname={pathname}
+          menuOpen={mobileOpen}
+          drawerId={drawerId}
+          onOpenMenu={drawer.openFrom}
+        />
+      )}
     </>
   );
 }

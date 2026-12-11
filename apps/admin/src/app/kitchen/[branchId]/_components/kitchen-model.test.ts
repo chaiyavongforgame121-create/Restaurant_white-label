@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILT_IN_STATION_KEYS, type KitchenStation } from '@/lib/kitchen-stations';
 import {
   NO_STATION,
+  agingTierKey,
   batchGroups,
   boardHealth,
   dishStationKeys,
@@ -25,6 +26,7 @@ import {
   parseComboContents,
   parseTimestamp,
   partMatchesStation,
+  readyClockStartMs,
   readyStartedMs,
   reminderDue,
   safeElapsedSec,
@@ -151,6 +153,41 @@ describe('scheduled bookings: release and due time', () => {
     expect(workStartedMs(released, lead25)).toBe(at('11:05:00'));
     expect(lateTicketIds([{ ...released, status: 'confirmed' }], at('11:27:00'), perTicket)).toEqual([]);
     expect(lateTicketIds([{ ...released, status: 'confirmed' }], at('11:27:00'), lead25)).toEqual(['o-released']);
+  });
+
+  it('starts a booked ticket’s Ready clock at its booked time when it was ready sooner', () => {
+    // A pickup booked for 11:30 (owner request 2026-12-12), finished at 11:10: nobody is due to
+    // collect it until 11:30, so it is not "late at the pass" at 11:15, and it is from 11:35.
+    const early = order({
+      status: 'ready',
+      created_at: '2026-10-25T09:00:00.000Z',
+      scheduled_for: booked,
+      status_history: [{ status: 'ready', at: '2026-10-25 11:10:00+00' }],
+    });
+    expect(readyClockStartMs(early)).toBe(at('11:30:00'));
+    expect(agingTierKey(safeElapsedSec(readyClockStartMs(early), at('11:15:00')), 'ready')).toBe('fresh');
+    expect(safeElapsedSec(readyClockStartMs(early), at('11:15:00'))).toBe(0);
+    expect(agingTierKey(safeElapsedSec(readyClockStartMs(early), at('11:35:00')), 'ready')).toBe('late');
+    // Read from the ready time alone, the old way, it was late twenty minutes before its customer.
+    expect(agingTierKey(safeElapsedSec(readyStartedMs(early), at('11:15:00')), 'ready')).toBe('late');
+  });
+
+  it('keeps the ready time for a booking ready after its time, and for an order placed for now', () => {
+    const lateBooking = order({
+      status: 'ready',
+      scheduled_for: booked,
+      status_history: [{ status: 'ready', at: '2026-10-25T11:40:00.000Z' }],
+    });
+    expect(readyClockStartMs(lateBooking)).toBe(at('11:40:00'));
+    const asap = order({ status: 'ready', status_history: [{ status: 'ready', at: '2026-09-18T12:03:00.000Z' }] });
+    expect(readyClockStartMs(asap)).toBe(Date.parse('2026-09-18T12:03:00.000Z'));
+    // A local press newer than the history still wins, as in readyStartedMs; the Postgres text
+    // form of the booked time reads the same; an unreadable one is ignored.
+    expect(readyClockStartMs(lateBooking, at('11:41:00'))).toBe(at('11:41:00'));
+    expect(
+      readyClockStartMs({ ...lateBooking, scheduled_for: '2026-10-25 11:50:00+00' }),
+    ).toBe(at('11:50:00'));
+    expect(readyClockStartMs({ ...lateBooking, scheduled_for: 'soon' })).toBe(at('11:40:00'));
   });
 
   it('writes the due time on the branch’s clock, with the weekday only when it is not today there', () => {

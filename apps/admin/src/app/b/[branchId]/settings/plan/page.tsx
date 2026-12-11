@@ -77,6 +77,10 @@ function readDecision(raw: unknown): DecidedRequest | null {
     // decision_note is the settlement's own "Paid by card (Stripe)", which is no note to the
     // merchant. Paid is also the truer word than "approved" for money the owner just paid.
     paidByCard: status === 'approved' && r.rail === 'stripe',
+    // Activated by the server the moment it was filed ($0 today and $0 a month, thanks to a
+    // discount): nobody decided it, so it reads as activated, with no note from the team. Absent
+    // on a row from before 20261212100000.
+    autoApproved: status === 'approved' && r.auto_approved === true,
   };
 }
 
@@ -230,7 +234,7 @@ async function PlanNotYours({
   const t = await getTranslations('settings.plan');
   return (
     <div className="container max-w-2xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0 lg:pl-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
       </header>
       <Card className="flex items-start gap-3 p-5">

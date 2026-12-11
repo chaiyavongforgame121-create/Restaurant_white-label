@@ -157,6 +157,8 @@
       "trialEnds": "Hết dùng thử",
       "paidOnce": "Đã trả một lần"
     },
+    "monthlyDiscountEvery": "Với mã {code}: giảm {amount} mỗi tháng trên giá niêm yết {list}, áp dụng hằng tháng",
+    "monthlyDiscountUntil": "Với mã {code}: giảm {amount} mỗi tháng trên giá niêm yết {list}, đến {date}",
     "close": "Đóng",
     "changePackage": "Đổi gói",
     "featureSwitches": "Bật/tắt tính năng",
@@ -227,12 +229,14 @@
       "pending": "đang chờ",
       "approved": "đã duyệt",
       "rejected": "bị từ chối",
-      "cancelled": "đã huỷ"
+      "cancelled": "đã huỷ",
+      "autoApproved": "tự động kích hoạt ({zero})"
     },
     "empty": "Không có gì ở đây.",
     "thisRestaurant": "nhà hàng này",
     "requested": "Đã yêu cầu",
     "decisionNote": "Ghi chú quyết định: {note}",
+    "autoApprovedNote": "Nhờ mức giảm, yêu cầu này còn {zero} hôm nay và {zero} mỗi tháng, nên đã tự kích hoạt ngay khi gửi — không ai cần duyệt.",
     "loadFailed": "Không tải được gói hiện tại của {name}, nên thẻ này không thể cho thấy việc duyệt sẽ gỡ bỏ những gì. Duyệt sẽ thay thế mọi thứ họ đang có.",
     "notePlaceholder": "Ghi chú (không bắt buộc)",
     "approve": "Duyệt và kích hoạt",
@@ -267,6 +271,8 @@
     "discountApplied": "Mã {code} đã giảm {amount} từ {list}",
     "discountNothingOff": "Mã {code} không giảm được đồng nào.",
     "nothingOnce": "Không có khoản nào phải trả một lần — tất cả đã mua rồi.",
+    "monthlyOffEvery": "Giảm {amount} mỗi tháng (giá niêm yết {list}/tháng)",
+    "monthlyOffFor": "Giảm {amount} mỗi tháng trong {count, plural, other {# tháng}} (giá niêm yết {list}/tháng)",
     "marksPaid": "Đánh dấu {amount} khoản thu một lần là đã trả",
     "keepsCode": "Mã {code} được tính là đã dùng — lượt dùng đã được giữ từ lúc nhà hàng gửi yêu cầu này"
   },
@@ -279,16 +285,18 @@
     "metaTitle": "Mã giảm giá · FavorNoms",
     "title": "Mã giảm giá",
     "subtitle": "Những mã bạn phát ra. Máy chủ tính toán mức giảm cho từng mã.",
-    "oneTimeOnly": "<strong>Mã chỉ giảm các khoản trả một lần</strong> — phí thiết lập lần đầu và phí thiết lập cho mỗi chi nhánh thêm. Mã không bao giờ đổi hoá đơn hằng tháng.",
+    "howCodesWork": "<strong>Mã giảm các khoản trả một lần mà mã chỉ định</strong> — phí thiết lập lần đầu và phí thiết lập cho mỗi chi nhánh thêm. <strong>Khi đánh dấu “Cả hoá đơn hằng tháng”</strong>, mã còn giảm toàn bộ hoá đơn hằng tháng, mỗi tháng hoặc trong số tháng bạn đặt. Yêu cầu nào được mã giảm còn {zero} hôm nay và {zero} mỗi tháng sẽ được kích hoạt ngay, không cần duyệt.",
     "newCode": "Mã mới",
     "emptyTitle": "Chưa có mã nào",
-    "emptyBody": "Hãy tạo một mã khi bạn muốn bớt đi khoản nhà hàng phải trả lúc bắt đầu.",
+    "emptyBody": "Hãy tạo một mã khi bạn muốn bớt đi khoản nhà hàng phải trả lúc bắt đầu, hoặc hoá đơn hằng tháng.",
     "loadFailedTitle": "Không đọc được danh sách mã",
     "loadFailedBody": "Điều này không có nghĩa là chưa có mã nào — danh sách chưa tải được. Hãy thử lại sau giây lát.",
     "retry": "Thử lại",
     "givesPercent": "giảm {value}%",
     "givesFixed": "giảm {amount}",
     "appliesAll": "Mọi khoản trả một lần",
+    "appliesMonthlyEvery": "Hoá đơn hằng tháng (mỗi tháng)",
+    "appliesMonthlyFor": "Hoá đơn hằng tháng ({count, plural, other {# tháng}})",
     "charge": {
       "firstSetup": "Phí thiết lập ban đầu",
       "extraBranch": "Phí thiết lập chi nhánh thêm"
@@ -304,12 +312,13 @@
       "appliesTo": "Áp dụng cho",
       "used": "Đã dùng",
       "perRestaurant": "Mỗi nhà hàng",
-      "givenAway": "Đã giảm"
+      "givenAway": "Đã giảm (phí một lần)"
     },
     "usedUnlimited": "{count} (không giới hạn)",
     "usedOfMax": "{count} trên {max}",
     "perRestaurantValue": "{count, plural, other {# lần}}",
     "reservedNote": "Thêm {amount} đang được giữ cho các yêu cầu chờ duyệt hoặc chờ thanh toán bằng thẻ.",
+    "monthlyGivenNote": "Thêm {amount} mỗi tháng trên hoá đơn hằng tháng, qua {count, plural, other {# lượt dùng}}, chừng nào mỗi mức giảm còn hiệu lực.",
     "unsoldNote": "Mã này gồm một khoản không còn bán ({names}), nên không bao giờ được giảm vào khoản đó. Hãy sửa mã để bỏ khoản này.",
     "windowBetween": "{from} → {to}",
     "windowFrom": "Từ {from}, không có ngày kết thúc",
@@ -320,7 +329,7 @@
     "reactivate": "Bật lại",
     "confirmDeactivate": {
       "title": "Tắt mã {code}?",
-      "body": "Sau đó sẽ không ai áp dụng được nữa. Các yêu cầu đã gửi kèm mã này vẫn giữ phần giảm khi bạn duyệt. Mã vẫn nằm trên trang này cùng toàn bộ phần đã giảm — một mã đã được dùng thì không bao giờ bị xoá.",
+      "body": "Sau đó sẽ không ai áp dụng được nữa. Các yêu cầu đã gửi kèm mã này vẫn giữ phần giảm khi bạn duyệt, và các nhà hàng đang được giảm hằng tháng nhờ mã này vẫn được giảm cho đến khi hết hạn. Mã vẫn nằm trên trang này cùng toàn bộ phần đã giảm — một mã đã được dùng thì không bao giờ bị xoá.",
       "confirm": "Tắt mã"
     },
     "usesTitle": "Đã dùng ở đâu",
@@ -330,6 +339,8 @@
     "reservedPayment": "Đã giữ · chờ thanh toán bằng thẻ",
     "reservedOpen": "Đã giữ · yêu cầu vẫn đang mở",
     "onRequest": "yêu cầu {id}",
+    "useMonthlyEvery": "Hoá đơn hằng tháng: giảm {amount}/tháng, mọi tháng",
+    "useMonthlyFor": "Hoá đơn hằng tháng: giảm {amount}/tháng trong {count, plural, other {# tháng}}",
     "form": {
       "newTitle": "Mã mới",
       "editTitle": "Sửa mã",
@@ -348,6 +359,11 @@
       "productChip": "{name} ({amount} một lần)",
       "removeUnsold": "Bỏ {name}: khoản này không còn bán",
       "unsoldHint": "Các khoản bị gạch ngang không còn bán, nên mã này không bao giờ giảm vào chúng. Nhấn vào một khoản để bỏ nó.",
+      "monthlyChip": "Cả hoá đơn hằng tháng ({amount}/tháng mỗi chi nhánh)",
+      "monthlyChipPlain": "Cả hoá đơn hằng tháng",
+      "monthlyHint": "Khi đánh dấu, mức giảm này cũng áp dụng cho toàn bộ hoá đơn hằng tháng (mọi chi nhánh), không chỉ các khoản trả một lần ở trên.",
+      "monthlyMonths": "Trong bao nhiêu tháng",
+      "monthlyMonthsHint": "Để trống nghĩa là mỗi tháng, chừng nào gói còn dùng. Hoặc từ 1 đến 120.",
       "maxRedemptions": "Tổng số lượt dùng",
       "maxRedemptionsHint": "Để trống nếu không giới hạn.",
       "perRestaurant": "Số lượt mỗi nhà hàng",
@@ -368,6 +384,7 @@
       "codeDuplicate": "Mã này đã tồn tại. Hãy chọn mã khác.",
       "valueRequired": "Hãy đặt mức giảm của mã.",
       "percentRange": "Phần trăm không được lớn hơn 100.",
+      "monthlyMonths": "Số tháng phải là số nguyên từ 1 đến 120, hoặc để trống để giảm mỗi tháng.",
       "maxRedemptions": "Tổng số lượt dùng phải là số nguyên từ 1 trở lên, hoặc để trống.",
       "perRestaurantLimit": "Số lượt mỗi nhà hàng phải là số nguyên từ 1 trở lên.",
       "datesBackwards": "Ngày kết thúc trước ngày bắt đầu, nên mã sẽ không bao giờ dùng được.",
@@ -597,7 +614,10 @@
           "requestSettled": "Đã thanh toán và kích hoạt gói",
           "settleFailed": "Đã thanh toán nhưng không áp dụng được gói",
           "staleRefunded": "Đã hoàn tiền thanh toán cũ",
-          "accessExpired": "Hết quyền truy cập"
+          "accessExpired": "Hết quyền truy cập",
+          "requestAutoApproved": "Yêu cầu tự động kích hoạt (không phải trả gì)",
+          "autoRenewed": "Tự động gia hạn tháng miễn phí",
+          "monthlyDiscountEnded": "Đã hết giảm giá hằng tháng"
         }
       }
     }

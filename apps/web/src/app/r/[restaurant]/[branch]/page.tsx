@@ -202,6 +202,9 @@ export default async function MenuPage({ params, searchParams }: Props) {
         happyHours={happyHours}
         canDeliverNow={scheduleDelivery.canDeliverNow}
         canScheduleDelivery={scheduleDelivery.canScheduleDelivery}
+        // A pickup can be booked for later (opening hours, "Accept scheduled orders", not paused):
+        // the closed banner and the order-type gate offer it while the branch is shut.
+        canSchedulePickup={scheduleDelivery.canSchedulePickup}
         // Delivery is switched per branch: a branch that does not deliver says so, rather than
         // reading as "delivery is closed right now" (docs/PACKAGING-2026-10-24.md §3).
         deliveryOffered={scheduleDelivery.offered}

@@ -7,6 +7,8 @@
   "deliveryHintScheduled": "Pick a day and time, and we bring it to your address",
   "pickupHint": "Collect it at the restaurant while it's open",
   "pickupHintClosed": "Closed right now — pickup is available during opening hours",
+  "pickupHintCanBook": "Collect it at the restaurant now, or at a time you book",
+  "pickupHintClosedCanBook": "Closed right now — you can book a pickup for later",
   "changeLater": "You can change this any time from the menu.",
   "deliveryNotOffered": "Delivery is not offered at this branch.",
   "deliveryClosedNow": "Delivery is not available right now."

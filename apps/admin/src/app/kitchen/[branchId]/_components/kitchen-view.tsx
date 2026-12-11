@@ -14,17 +14,19 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { invokeDispatchDriver, listKitchenStations } from '@favornoms/database/queries';
 import { useRealtime } from '@favornoms/database/realtime';
 import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale, kitchenLeadMin } from '@favornoms/shared';
+import { cn } from '@favornoms/ui';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { SignOutIconButton } from '@/components/sign-out';
 import { stationLabel, type KitchenStation } from '@/lib/kitchen-stations';
 import { AvailabilityPanel } from './availability-panel';
+import { followLane, laneStorageKey, parseStoredLane, tapHeldAfterLaneMove, type LaneKey } from './kitchen-lanes';
 import { SUN } from './kitchen-theme';
 import { OpsToggles } from './ops-toggles';
 import {
   ACTIVE_STATUSES, AVAILABILITY_SELECT, KITCHEN_ORDER_SELECT, REMINDER_INTERVAL_MS, agingTierKey, batchGroups,
   boardHealth, comboParts, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
   lineMatchesStation, linesInMenuOrder, mergeAvailability, mergeSoldOut, minutesToRelease, overlaySnapshot, parseTimestamp, partMatchesStation,
-  readyStartedMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stockBadge, toAvailabilityItem,
+  readyClockStartMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stockBadge, toAvailabilityItem,
   withDishStation, workStartedMs, ALLERGY_RE, parseMods,
   type AvailabilityItem, type Delivery, type DriverLite, type Order, type OrderItem, type SoldOutItem, type TierKey,
 } from './kitchen-model';
@@ -115,6 +117,11 @@ const READ_RETRY_MS = 10_000;
 const BAR_CHIME_WINDOW_MS = 3_000;
 /** The station list while none has been read: one array, so it is the same on every render. */
 const NO_STATIONS: KitchenStation[] = [];
+/** On a phone, a small control's tap area grows to about 44px without changing how it looks or
+ *  where anything sits: an invisible ::after around it (vertically only for a pill in a row of
+ *  pills, so neighbours do not share a strip). The tablets keep theirs as they are. */
+const PHONE_HIT = "relative max-sm:after:absolute max-sm:after:-inset-2 max-sm:after:content-['']";
+const PHONE_HIT_Y = "relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2 max-sm:after:content-['']";
 
 function useTick(periodMs: number): number {
   const [now, setNow] = React.useState(() => Date.now());
@@ -161,6 +168,35 @@ function writePref(key: string, value: string): void {
   } catch {
     /* not persisted; the setting still holds for this visit */
   }
+}
+/** The same for what only lasts the session (the lane a phone shows): sessionStorage. */
+function readSessionPref(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeSessionPref(key: string, value: string): void {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    /* not persisted; the pick still holds until the page reloads */
+  }
+}
+
+/** Below sm, where the board shows one lane at a time and the header keeps only the controls used
+ *  mid-service. False on the server and the first client render, so the markup matches. Layout
+ *  itself is CSS (sm:); this is only for what CSS cannot say, such as a button's label. */
+const PHONE_QUERY = '(max-width: 639.98px)';
+function subscribePhone(onChange: () => void): () => void {
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+/** Nothing to listen to: whether this browser can go fullscreen does not change while the page is open. */
+function subscribeNothing(): () => void {
+  return () => undefined;
 }
 
 /* ──────────────────────────────────────────────────────────────────────── */
@@ -481,6 +517,19 @@ export function KitchenView({
     document.addEventListener('fullscreenchange', h);
     return () => document.removeEventListener('fullscreenchange', h);
   }, []);
+  // An iPhone has no Fullscreen API (fullscreenEnabled is false, or missing on older Safari), so
+  // the button did nothing there. True on the server, so a tablet's header does not shift once
+  // the page hydrates; a phone only offers it in the menu, which is closed until tapped.
+  const fsEnabled = React.useSyncExternalStore(
+    subscribeNothing,
+    () => Boolean(document.fullscreenEnabled),
+    () => true,
+  );
+  const isPhone = React.useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false,
+  );
 
   /* Keep the tablet awake while the board is open. A sleeping screen drops the socket and
      misses both the tickets and their chimes. The lock is released whenever the tab is hidden,
@@ -1264,6 +1313,52 @@ export function KitchenView({
   const newestFirst = (a: Order, b: Order) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   for (const k of Object.keys(byLane)) byLane[k]!.sort(newestFirst);
 
+  /* The lane a phone shows (below sm; the switcher above the board picks it). Until the cook picks
+     one it follows the work without leaving a lane that still holds tickets (followLane); a pick
+     holds for the session. The pick is read after mount, so the server render and the first
+     client render agree (both follow the work from the same tickets). */
+  const laneKey = laneStorageKey(branchId);
+  const [pickedLane, setPickedLane] = React.useState<LaneKey | null>(null);
+  React.useEffect(() => {
+    setPickedLane(parseStoredLane(readSessionPref(laneKey)));
+  }, [laneKey]);
+  const laneCounts = { new: byLane.new!.length, cooking: byLane.cooking!.length, ready: byLane.ready!.length };
+  // Written during render like ordersRef: followLane gives the same answer for the same counts, so
+  // a render React runs twice or throws away cannot move the lane.
+  const followedLaneRef = React.useRef<LaneKey | null>(null);
+  const followedLane = followLane(followedLaneRef.current, laneCounts);
+  followedLaneRef.current = followedLane;
+  const phoneLane: LaneKey = pickedLane ?? followedLane;
+  // When the lane moves by itself (its last ticket went on), card taps are held for a moment
+  // (tapHeldAfterLaneMove): the next lane's cards land under the finger that just tapped.
+  const shownLaneRef = React.useRef<LaneKey>(phoneLane);
+  const laneMovedAtRef = React.useRef(0);
+  React.useEffect(() => {
+    if (shownLaneRef.current === phoneLane) return;
+    shownLaneRef.current = phoneLane;
+    if (pickedLane === null) laneMovedAtRef.current = performance.now();
+  }, [phoneLane, pickedLane]);
+  const advanceFromCard = (order: Order) => {
+    if (isPhone && tapHeldAfterLaneMove(performance.now(), laneMovedAtRef.current)) return;
+    void advance(order);
+  };
+  const laneBarRef = React.useRef<HTMLDivElement>(null);
+  const boardRef = React.useRef<HTMLElement>(null);
+  const pickLane = (lane: LaneKey) => {
+    setPickedLane(lane);
+    writeSessionPref(laneKey, lane);
+    // A lane opens at its first ticket. The page keeps its scroll when the lane swaps, so a cook
+    // far down Cooking who tapped New landed somewhere in the middle of New (or past its end),
+    // with the newest tickets out of sight above the stuck switcher. Only when the board's top has
+    // gone under the switcher: above that the page is left where it is.
+    const bar = laneBarRef.current;
+    const board = boardRef.current;
+    if (bar && board) {
+      const hidden = board.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      if (hidden < 0) window.scrollBy({ top: hidden });
+    }
+  };
+
   /* The tab title carries the New count, so a backgrounded tab (or a second monitor) still says
      that tickets are waiting. The page's own title comes back when the board closes. */
   const newCount = byLane.new!.length;
@@ -1291,7 +1386,9 @@ export function KitchenView({
   const pills = stationPills(stations, dishStations, onBoard, station);
   const stationStat = stationStats(onBoard, pills, (o) => {
     const lane = laneOf(o.status);
-    const from = lane === 'ready' ? readyStartedMs(o, readyAtRef.current[o.id]) : workStartedMs(o, ticketLead);
+    // A booked ticket's Ready clock starts at its booked time when it was ready sooner: nobody is
+    // due to take it before then, so it cannot drown its station by waiting (readyClockStartMs).
+    const from = lane === 'ready' ? readyClockStartMs(o, readyAtRef.current[o.id]) : workStartedMs(o, ticketLead);
     const tier = agingTierKey(safeElapsedSec(from, now), lane);
     return tier === 'late' || tier === 'crit';
   });
@@ -1324,7 +1421,8 @@ export function KitchenView({
   const health = boardHealth(liveHealthy, readFailed);
 
   return (
-    <div className="flex min-h-dynamic-screen flex-col" style={{ background: SUN.page, color: SUN.text }}>
+    // The side insets are a landscape phone's notch (viewport-fit=cover); 0 on tablets and screens.
+    <div className="flex min-h-dynamic-screen flex-col pl-safe-left pr-safe-right" style={{ background: SUN.page, color: SUN.text }}>
       {/* header */}
       {/* A dropped socket used to look identical to a quiet kitchen, and so did a read of the
           tickets that the database refused. On a wall-mounted tablet nobody is watching for a
@@ -1354,32 +1452,38 @@ export function KitchenView({
           <span className="text-xs font-normal" style={{ opacity: 0.8 }}>{t('header.soundLockedHint')}</span>
         </button>
       )}
-      <header className="flex items-center gap-3 px-4 py-3 text-white" style={{ background: SUN.header }}>
+      {/* On a phone (below sm) the header is two rows: the title, then the controls a cook reaches
+          for mid-service (Scheduled, Busy, Pause, sound) at 44px. Dashboard, language, fullscreen
+          and sign out move into the sound menu there, which becomes "Sound and more". The header is
+          the popovers' anchor on a phone (max-sm:relative, their own wrappers only sm:relative), so
+          they open full-width under it and never past the screen's edge. From sm up it is one row,
+          exactly as on the tablets and screens the board is built for. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-white max-sm:relative sm:flex-nowrap" style={{ background: SUN.header }}>
         <span className="grid h-9 w-9 place-items-center rounded-[10px]" style={{ background: 'rgba(255,255,255,.24)' }}>
           <ChefHat className="h-5 w-5" />
         </span>
-        <div className="leading-tight">
+        <div className="leading-tight max-sm:min-w-0 max-sm:flex-1">
           <h1 className="text-[15px] font-semibold">{baseTitle}</h1>
           <p className="text-[11px] tracking-wide" style={{ opacity: 0.85 }}>
             {t(`header.${health.status}`, { count: visible.length })}
             {station ? ` · ${stationName(station)}` : ''}
           </p>
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
           {/* The way back to the back office for a manager, admin or owner who opened the board
               from the sidebar: it had none but the browser's Back. The kitchen role has no back
-              office and never sees it (dashboardHref is null). */}
+              office and never sees it (dashboardHref is null). In the menu on a phone. */}
           {dashboardHref && (
             <Link
               href={dashboardHref}
-              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+              className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium sm:flex"
               style={{ background: 'rgba(255,255,255,.24)', color: '#fff' }}
             >
               <LayoutDashboard className="h-4 w-4" />{t('header.dashboard')}
             </Link>
           )}
           {scheduled.length > 0 && (
-            <button onClick={() => setScheduledOpen(true)} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ background: 'rgba(255,255,255,.24)' }}>
+            <button onClick={() => setScheduledOpen(true)} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium max-sm:min-h-touch" style={{ background: 'rgba(255,255,255,.24)' }}>
               <CalendarClock className="h-4 w-4" />{t('header.scheduled', { count: scheduled.length })}
             </button>
           )}
@@ -1390,7 +1494,7 @@ export function KitchenView({
           />
           <LocaleSwitcher
             compact
-            className="rounded-lg border-transparent bg-white/[.22] text-white [&_svg]:text-white"
+            className="hidden rounded-lg border-transparent bg-white/[.22] text-white sm:inline-flex [&_svg]:text-white"
           />
           {soundOn ? (
             <HBtn onClick={() => changeSound(false)} label={t('header.mute')}>
@@ -1403,21 +1507,22 @@ export function KitchenView({
               onClick={() => changeSound(true)}
               title={t('header.unmute')}
               aria-label={t('header.unmute')}
-              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold"
+              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold max-sm:h-11"
               style={{ background: '#fff', color: '#C0382F' }}
             >
               <VolumeX className="h-4 w-4" />{t('header.soundOff')}
             </button>
           )}
-          <div className="relative">
-            <HBtn onClick={() => setSoundMenuOpen((o) => !o)} label={t('header.soundSettings')}>
-              <BellRing className="h-[18px] w-[18px]" />
+          <div className="sm:relative">
+            <HBtn onClick={() => setSoundMenuOpen((o) => !o)} label={isPhone ? t('header.more') : t('header.soundSettings')}>
+              <BellRing className="hidden h-[18px] w-[18px] sm:block" />
+              <MoreVertical className="h-[18px] w-[18px] sm:hidden" />
             </HBtn>
             {soundMenuOpen && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setSoundMenuOpen(false)} />
                 <div
-                  className="absolute right-0 top-11 z-20 w-72 rounded-xl p-3 text-left"
+                  className="absolute right-0 top-11 z-20 w-72 rounded-xl p-3 text-left max-sm:left-3 max-sm:right-3 max-sm:top-full max-sm:max-h-[calc(100dvh-8rem)] max-sm:w-auto max-sm:overflow-y-auto"
                   style={{ background: SUN.card, color: SUN.text, border: `1px solid ${SUN.cardBorder}`, boxShadow: '0 8px 24px rgba(0,0,0,.14)' }}
                 >
                   <button
@@ -1440,13 +1545,47 @@ export function KitchenView({
                     </label>
                   )}
                   <p className="mt-2.5 text-xs leading-snug" style={{ color: SUN.muted }}>{t('header.soundHelp')}</p>
+                  {/* What the phone header has no room for. Used rarely mid-service, and none of
+                      it may be lost: the dashboard link is a manager's way back, sign out the
+                      kitchen role's only one. */}
+                  <div className="mt-3 space-y-1.5 border-t pt-3 sm:hidden" style={{ borderColor: SUN.line }}>
+                    {dashboardHref && (
+                      <Link
+                        href={dashboardHref}
+                        className="flex min-h-touch w-full items-center gap-2 rounded-lg px-3 text-sm font-medium"
+                        style={{ background: SUN.page, color: SUN.text }}
+                      >
+                        <LayoutDashboard className="h-4 w-4" style={{ color: SUN.muted }} />{t('header.dashboard')}
+                      </Link>
+                    )}
+                    <LocaleSwitcher className="flex h-11 w-full rounded-lg border-transparent bg-[#FCF3EA] px-3 text-[#3E2A1E] [&_svg]:text-[#9C8470]" />
+                    {fsEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => { setSoundMenuOpen(false); void toggleFs(); }}
+                        className="flex min-h-touch w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium"
+                        style={{ background: SUN.page, color: SUN.text }}
+                      >
+                        {isFs
+                          ? <Minimize2 className="h-4 w-4" style={{ color: SUN.muted }} />
+                          : <Maximize2 className="h-4 w-4" style={{ color: SUN.muted }} />}
+                        {isFs ? t('header.exitFullscreen') : t('header.fullscreen')}
+                      </button>
+                    )}
+                    <SignOutIconButton label className="h-11 w-full justify-start px-3 text-sm" style={{ background: SUN.page, color: '#C0382F' }} />
+                  </div>
                 </div>
               </>
             )}
           </div>
-          <HBtn onClick={toggleFs} label={t('header.fullscreen')}>{isFs ? <Minimize2 className="h-[18px] w-[18px]" /> : <Maximize2 className="h-[18px] w-[18px]" />}</HBtn>
-          {/* The kitchen role has no back office, so the board is its only place to sign out. */}
-          <SignOutIconButton style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }} />
+          {fsEnabled && (
+            <HBtn onClick={toggleFs} label={t('header.fullscreen')} className="hidden sm:grid">
+              {isFs ? <Minimize2 className="h-[18px] w-[18px]" /> : <Maximize2 className="h-[18px] w-[18px]" />}
+            </HBtn>
+          )}
+          {/* The kitchen role has no back office, so the board is its only place to sign out. On a
+              phone it is in the menu above. */}
+          <SignOutIconButton className="hidden sm:inline-flex" style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }} />
         </div>
       </header>
 
@@ -1474,7 +1613,7 @@ export function KitchenView({
         <button
           type="button"
           onClick={openAvailability}
-          className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
+          className={cn('ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium', PHONE_HIT_Y)}
           style={{ color: SUN.muted, border: `1px solid ${SUN.cardBorder}` }}
         >
           <ListChecks className="h-4 w-4" /> {t('availability.toggle')}
@@ -1484,7 +1623,7 @@ export function KitchenView({
             </span>
           )}
         </button>
-        <button onClick={() => setBatchOpen((b) => !b)} className="flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium" style={batchOpen ? { background: SUN.accentBg, color: SUN.accentTx, border: `1px solid ${SUN.accent}` } : { color: SUN.muted, border: `1px solid ${SUN.cardBorder}` }}>
+        <button onClick={() => setBatchOpen((b) => !b)} className={cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium', PHONE_HIT_Y)} style={batchOpen ? { background: SUN.accentBg, color: SUN.accentTx, border: `1px solid ${SUN.accent}` } : { color: SUN.muted, border: `1px solid ${SUN.cardBorder}` }}>
           <Layers className="h-4 w-4" /> {t('batch.toggle')}
         </button>
       </div>
@@ -1533,10 +1672,53 @@ export function KitchenView({
         </div>
       )}
 
-      {/* board */}
-      <main className="grid min-h-0 flex-1 gap-2.5 p-3" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+      {/* A phone has room for one lane: three side by side were about 110px each at 375px. The
+          switcher stays at the top while the lane scrolls, and every lane's count stays on it, so a
+          ticket landing in New while the cook reads Cooking is seen as well as heard. z-[5]: under
+          the popovers' backdrop (z-10), so a tap on it while a menu is open closes the menu. */}
+      <div
+        ref={laneBarRef}
+        role="group"
+        aria-label={t('lanes.switcher')}
+        className="sticky top-0 z-[5] grid grid-cols-3 gap-1.5 px-3 py-2 sm:hidden"
+        style={{ background: SUN.page, borderBottom: `1px solid ${SUN.line}` }}
+      >
+        {LANES.map((lane) => {
+          const active = phoneLane === lane.key;
+          const count = byLane[lane.key]!.length;
+          // New tickets waiting behind another lane are the ones that cannot wait: their count
+          // is solid orange until the cook looks.
+          const waiting = !active && lane.key === 'new' && count > 0;
+          return (
+            <button
+              key={lane.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => pickLane(lane.key)}
+              className="flex min-h-touch min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold"
+              style={active
+                ? { background: lane.grad, color: lane.tone, border: '1px solid transparent' }
+                : { background: SUN.card, color: SUN.muted, border: `1px solid ${SUN.cardBorder}` }}
+            >
+              <span className="truncate">{t(`lanes.${lane.key}`)}</span>
+              <span
+                className="shrink-0 rounded-full px-1.5 text-xs tabular-nums"
+                style={waiting ? { background: SUN.accent, color: '#fff' } : { background: 'rgba(0,0,0,.08)' }}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* board: one lane below sm (the switcher above), the three side by side from sm up. The
+          columns are a class, not an inline style, so the breakpoint can change them; `1fr` as
+          before (not grid-cols-3's minmax(0,1fr)), so the tablets lay out exactly as they did. The
+          bottom padding keeps the last ticket clear of a phone's home indicator. */}
+      <main ref={boardRef} className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 px-3 pb-safe pt-3 sm:grid-cols-[1fr_1fr_1fr]">
         {LANES.map((lane) => (
-          <Column key={lane.key} lane={lane} count={byLane[lane.key]!.length}>
+          <Column key={lane.key} lane={lane} count={byLane[lane.key]!.length} phoneHidden={phoneLane !== lane.key}>
             <AnimatePresence initial={false}>
               {byLane[lane.key]!.length === 0 ? (
                 // "All clear" only from a read that worked: after a failed one the lane may be
@@ -1552,10 +1734,10 @@ export function KitchenView({
                     lane={lane.key}
                     now={now}
                     station={station}
-                    readyAt={readyStartedMs(order, readyAtRef.current[order.id])}
+                    readyAt={readyClockStartMs(order, readyAtRef.current[order.id])}
                     workStartedAt={workStartedMs(order, ticketLead)}
                     due={fmtDue(order.scheduled_for)}
-                    onAdvance={() => advance(order)}
+                    onAdvance={() => advanceFromCard(order)}
                     onReject={() => reject(order)}
                     onRecall={() => recall(order)}
                     on86={eightySix}
@@ -1601,9 +1783,10 @@ export function KitchenView({
 
 /* ── building blocks ─────────────────────────────────────────────────────── */
 
-function HBtn({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label: string }) {
+/** A header icon button: 36px on the tablets, 44px on a phone, where it is pressed with a thumb. */
+function HBtn({ children, onClick, label, className }: { children: React.ReactNode; onClick: () => void; label: string; className?: string }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className="grid h-9 w-9 place-items-center rounded-lg" style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }}>
+    <button type="button" onClick={onClick} aria-label={label} title={label} className={cn('grid h-9 w-9 place-items-center rounded-lg max-sm:h-11 max-sm:w-11', className)} style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }}>
       {children}
     </button>
   );
@@ -1618,18 +1801,20 @@ function StationPill({ label, count, drown, active, onClick }: { label: string; 
       ? { background: '#FBE3E1', borderColor: '#F0A8A4', color: '#C0382F' }
       : { background: SUN.card, borderColor: SUN.cardBorder, color: SUN.muted };
   return (
-    <button onClick={onClick} className="flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium" style={{ border: '1px solid', ...style }}>
+    <button onClick={onClick} className={cn('flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium', PHONE_HIT_Y)} style={{ border: '1px solid', ...style }}>
       {label}
       <span className="rounded-full px-1.5 text-[11px] tabular-nums" style={{ background: drown && !active ? 'rgba(229,72,77,.2)' : 'rgba(0,0,0,.08)' }}>{count}</span>
     </button>
   );
 }
 
-function Column({ lane, count, children }: { lane: (typeof LANES)[number]; count: number; children: React.ReactNode }) {
+/** One lane. `phoneHidden`: not the lane a phone shows (below sm only; from sm up every lane is
+ *  on screen). On a phone the switcher is the lane's heading, so the column's own is left out. */
+function Column({ lane, count, phoneHidden, children }: { lane: (typeof LANES)[number]; count: number; phoneHidden: boolean; children: React.ReactNode }) {
   const t = useTranslations('kitchen');
   return (
-    <div className="flex min-h-0 flex-col rounded-xl" style={{ background: SUN.panel, border: `1px solid ${SUN.line}` }}>
-      <div className="flex items-center gap-2 rounded-t-xl px-3 py-2.5 text-xs font-semibold uppercase tracking-wider" style={{ background: lane.grad, color: lane.tone }}>
+    <div className={cn('min-h-0 flex-col rounded-xl', phoneHidden ? 'hidden sm:flex' : 'flex')} style={{ background: SUN.panel, border: `1px solid ${SUN.line}` }}>
+      <div className="hidden items-center gap-2 rounded-t-xl px-3 py-2.5 text-xs font-semibold uppercase tracking-wider sm:flex" style={{ background: lane.grad, color: lane.tone }}>
         {t(`lanes.${lane.key}`)}
         <span className="ml-auto rounded-full px-2 tabular-nums" style={{ background: 'rgba(0,0,0,.08)', color: lane.tone }}>{count}</span>
       </div>
@@ -1814,14 +1999,17 @@ function OrderCard({
         <span className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium uppercase tracking-wide" style={{ background: chan.bg, color: chan.c }}>
           <ChanIcon className="h-3.5 w-3.5" />{chip}
         </span>
-        <span className="flex items-center gap-[3px]" aria-hidden>
+        {/* The dots give way, not the timer or the ⋮ menu: a big table's ticket (a dozen lines on a
+            phone's one lane, about 300px wide) pushed both past the card's edge. Clipped only when
+            they do not fit; otherwise drawn exactly as before. */}
+        <span className="flex min-w-0 items-center gap-[3px] overflow-hidden" aria-hidden>
           {Array.from({ length: totalLines }).map((_, i) => (
-            <span key={i} className="h-[7px] w-[7px] rounded-full" style={{ background: i < doneLines ? '#23C16B' : 'rgba(0,0,0,.14)' }} />
+            <span key={i} className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: i < doneLines ? '#23C16B' : 'rgba(0,0,0,.14)' }} />
           ))}
         </span>
         <TimerPill fromMs={fromMs} lane={lane} />
         <div className="relative" onClick={(e) => e.stopPropagation()}>
-          <button aria-label={t('card.moreActions')} title={t('card.moreActions')} onClick={() => setMenuOpen((m) => !m)} className="grid h-7 w-7 place-items-center rounded-lg" style={{ color: SUN.faint }}>
+          <button aria-label={t('card.moreActions')} title={t('card.moreActions')} onClick={() => setMenuOpen((m) => !m)} className={cn('grid h-7 w-7 place-items-center rounded-lg', PHONE_HIT)} style={{ color: SUN.faint }}>
             <MoreVertical className="h-4 w-4" />
           </button>
           {menuOpen && (
@@ -1931,7 +2119,9 @@ function OrderCard({
                 aria-label={tickLabel}
                 aria-pressed={done}
                 title={tickLabel}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full"
+                // On a phone the tap area reaches 44px across and 36px down (invisible ::after):
+                // taller would overlap the next line's tick.
+                className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full max-sm:after:absolute max-sm:after:-inset-x-2 max-sm:after:-inset-y-1 max-sm:after:content-['']"
                 style={done
                   ? { background: '#23C16B', color: '#fff', border: '1.5px solid #23C16B' }
                   : { background: 'rgba(255,255,255,.7)', color: 'rgba(0,0,0,.18)', border: '1.5px solid rgba(0,0,0,.18)' }}
@@ -2059,7 +2249,8 @@ function TimerPill({ fromMs, lane }: { fromMs: number; lane: string }) {
 
 function MenuRow({ children, onClick, danger, disabled }: { children: React.ReactNode; onClick: () => void; danger?: boolean; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-black/5 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent" style={{ color: danger ? '#C0382F' : SUN.text }}>
+    // 44px rows on a phone (Refuse sits here, one row from the others); the tablets keep 36px.
+    <button type="button" onClick={onClick} disabled={disabled} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-black/5 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent max-sm:min-h-touch" style={{ color: danger ? '#C0382F' : SUN.text }}>
       {children}
     </button>
   );
@@ -2151,7 +2342,9 @@ function UndoToast({ text, onUndo, onClose }: { text: string; onUndo: (() => voi
   return (
     <motion.div
       initial={{ opacity: 0, y: 20, x: '-50%' }} animate={{ opacity: 1, y: 0, x: '-50%' }} exit={{ opacity: 0, y: 20, x: '-50%' }}
-      className="fixed bottom-5 left-1/2 z-50 flex items-center gap-3.5 rounded-xl px-3.5 py-2.5 text-sm"
+      // Clear of a phone's home indicator (1.25rem wherever there is none), and as wide as the
+      // screen allows: from left-1/2 it was held to half the screen, which wrapped it on a phone.
+      className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex w-max max-w-[calc(100vw-1.5rem)] items-center gap-3.5 rounded-xl px-3.5 py-2.5 text-sm"
       style={{ background: SUN.card, border: `1px solid ${SUN.cardBorder}`, color: SUN.text, boxShadow: '0 8px 24px rgba(0,0,0,.16)' }}
     >
       <span>{text}</span>
@@ -2179,13 +2372,14 @@ function ScheduledDrawer({ orders, leadMs, fmtDue, onClose }: {
     <motion.div className="fixed inset-0 z-40 flex justify-end" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} style={{ background: 'rgba(0,0,0,.35)' }}>
       <motion.div
         initial={{ x: 360 }} animate={{ x: 0 }} exit={{ x: 360 }} transition={{ ease: 'easeOut', duration: 0.3 }}
-        onClick={(e) => e.stopPropagation()} className="flex h-full w-[340px] flex-col" style={{ background: SUN.page }}
+        // Never wider than the screen (a 320px phone); the list keeps clear of the home indicator.
+        onClick={(e) => e.stopPropagation()} className="flex h-full w-full max-w-[340px] flex-col" style={{ background: SUN.page }}
       >
         <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: SUN.header }}>
           <CalendarClock className="h-5 w-5" /><h2 className="text-[15px] font-semibold">{t('scheduled.title', { count: orders.length })}</h2>
-          <button onClick={onClose} aria-label={t('scheduled.close')} className="ml-auto"><X className="h-5 w-5" /></button>
+          <button onClick={onClose} aria-label={t('scheduled.close')} className="ml-auto max-sm:-my-3 max-sm:-mr-3 max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center"><X className="h-5 w-5" /></button>
         </div>
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+        <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-safe pt-3">
           {orders.map((o) => {
             // To the release (booked time − lead), when it reaches the board and chimes. This used
             // to count to the booked time itself: at 11:00 a 11:30 booking with a 5-minute lead

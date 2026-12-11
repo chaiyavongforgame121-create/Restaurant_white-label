@@ -7,6 +7,8 @@
   "deliveryHintScheduled": "Elige día y hora, y te lo llevamos a tu dirección",
   "pickupHint": "Recógelo en el restaurante mientras esté abierto",
   "pickupHintClosed": "Cerrado por ahora — puedes recoger en tienda en horario de atención",
+  "pickupHintCanBook": "Recógelo en el restaurante ahora o a la hora que programes",
+  "pickupHintClosedCanBook": "Cerrado por ahora — puedes programar una hora para recoger",
   "changeLater": "Puedes cambiarlo cuando quieras desde el menú.",
   "deliveryNotOffered": "Esta sucursal no ofrece entrega a domicilio.",
   "deliveryClosedNow": "La entrega a domicilio no está disponible en este momento."

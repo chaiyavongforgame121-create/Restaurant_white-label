@@ -401,6 +401,11 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
   'stripe.settle_failed': 'settleFailed',
   'stripe.stale_checkout_refunded': 'staleRefunded',
   'billing.expired': 'accessExpired',
+  // docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md: a $0 request activating itself, a
+  // free month rolling forward without a renewal, and a monthly discount running out.
+  'billing.request_auto_approved': 'requestAutoApproved',
+  'billing.auto_renewed': 'autoRenewed',
+  'billing.monthly_discount_ended': 'monthlyDiscountEnded',
 };
 
 export function eventLabelKey(type: string): string | null {

@@ -43,7 +43,7 @@
     },
     "payment": {
       "label": "Bật ít nhất một phương thức thanh toán",
-      "why": "Khi mọi phương thức đều tắt, khách không thể đặt đơn tự đến lấy hoặc hẹn giờ giao hàng.",
+      "why": "Khi mọi phương thức đều tắt, khách không thể đặt tự đến lấy hoặc giao hàng, dù đặt ngay hay hẹn giờ.",
       "link": "Phương thức thanh toán"
     },
     "noPin": {
@@ -103,7 +103,7 @@
     "allClear": "Đã kiểm tra tất cả, không có việc tồn đọng",
     "checksFailed": "{count, plural, other {# mục kiểm tra không chạy được}}",
     "waiting": "{count, plural, other {# việc đang chờ bạn}}",
-    "upcomingOnly": "{count, plural, other {Không có việc gấp · # đơn hẹn giờ giao hàng sắp tới}}",
+    "upcomingOnly": "{count, plural, other {Không có việc gấp · # đơn hẹn giờ sắp tới}}",
     "needYou": "{count, plural, other {# đơn cần bạn}}",
     "emptyTitle": "Hiện không có việc nào cần bạn",
     "checkedList": "Đã kiểm tra: {list}.",
@@ -112,7 +112,7 @@
     "checkFailed": "Không chạy được mục kiểm tra này. Hệ thống sẽ thử lại ở lần làm mới tiếp theo.",
     "seeAll": {
       "orders": "Xem tất cả {count} trong Đơn hàng →",
-      "bookings": "Xem tất cả đơn hẹn giờ giao hàng trong Đơn hàng →",
+      "bookings": "Xem tất cả đơn hẹn giờ trong Đơn hàng →",
       "deliveries": "Xem tất cả {count} trong Đơn đang giao →",
       "kitchen": "Xem tất cả {count} trên màn hình bếp →",
       "inventory": "Xem tất cả {count} trong Tồn kho →",
@@ -139,8 +139,8 @@
     "deliveryUnaccepted": "Đơn giao chưa ai nhận",
     "customersWaiting": "Khách đang chờ",
     "kitchenLate": "Bếp đang trễ",
-    "scheduledDeliveries": "Đơn hẹn giờ giao hàng",
-    "scheduled": "Đơn hẹn giờ sắp đến hạn",
+    "scheduledDeliveries": "Đơn hẹn giờ",
+    "scheduled": "Đơn ăn tại quán hẹn giờ sắp đến hạn",
     "stock": "Món hết hàng hoặc sắp hết",
     "riders": "Tài xế đang chờ bạn",
     "withdrawals": "Yêu cầu rút tiền cần chi trả",
@@ -190,6 +190,7 @@
       "accepted": "Đã nhận đơn",
       "inKitchen": "Đang làm trong bếp",
       "ready": "Đã sẵn sàng",
+      "readyForCollection": "Chờ khách đến lấy",
       "onTheWay": "Đang giao"
     },
     "why": {

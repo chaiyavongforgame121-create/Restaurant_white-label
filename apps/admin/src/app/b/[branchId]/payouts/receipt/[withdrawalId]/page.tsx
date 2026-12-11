@@ -59,7 +59,7 @@ export default async function WithdrawalReceiptPage({ params }: Props) {
         #withdrawal-receipt .print-hide { display: none; }
       }`}</style>
 
-      <div className="mb-4 flex items-center justify-between px-2 pl-16 lg:px-0">
+      <div className="mb-4 flex items-center justify-between px-2 lg:px-0">
         <Link
           href={`/b/${branchId}/payouts`}
           className="focus-ring text-sm font-medium text-primary underline-offset-2 hover:underline"

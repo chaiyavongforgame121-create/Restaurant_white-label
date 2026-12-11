@@ -42,9 +42,11 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 export function paymentMethodOn(
   settings: Record<string, unknown>,
   canUseCard: boolean,
-  /** Customers can book deliveries here (delivery sold, scheduled orders on). Only then does the
-   *  booked column count: on the storefront it is the Schedule Delivery column, and a branch that
-   *  cannot take bookings leaves Pickup (the asap column) as the only way to order. */
+  /** Customers can book orders here (scheduled orders on). Only then does the booked column
+   *  count: on the storefront it is the "Booked for later" column, and a branch that cannot take
+   *  bookings leaves the asap column as the only way to order. Since 2026-12-12 a pickup can be
+   *  booked too, so delivery need not be sold for this to be true; the parameter keeps its name
+   *  for the callers. */
   deliveryBookable = true,
 ): boolean {
   const matrix = asRecord(settings.payment_methods);

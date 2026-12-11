@@ -83,6 +83,7 @@
     "branches": "Chi nhánh",
     "franchise": "Nhượng quyền",
     "slugLine": "<mono>{slug}</mono> · {plan} · {price}/tháng",
+    "monthlyDiscount": "{hasCode, select, yes {{code}} other {Giảm giá hằng tháng}} −{amount}/tháng (niêm yết {list}){hasEnd, select, yes { · đến {date}} other {}}",
     "rowLabel": "{name} — {lamps}. {branchCount}, {qualifier}. Mở chi tiết.",
     "reactivated": "Đã kích hoạt lại"
   },
@@ -216,6 +217,7 @@
       "title": "Gói dịch vụ",
       "plan": "Gói",
       "monthly": "Hằng tháng",
+      "monthlyDiscount": "Đã trừ {hasCode, select, yes {mã {code}} other {mức giảm hằng tháng}}: giảm {amount} mỗi tháng trên giá niêm yết {list}, {hasEnd, select, yes {đến {date}} other {áp dụng hằng tháng}}",
       "paidThrough": "Đã thanh toán đến",
       "lapsed": "Đã hết hạn",
       "seats": "Suất chi nhánh",
@@ -248,7 +250,8 @@
       "bodyExtendLive": "Thêm 1 tháng cho gói {plan} nhà hàng đang dùng{hasPrice, select, yes {, giá {price}/tháng,} other {}} cho {seats, plural, other {# chi nhánh}}: hạn thanh toán {from} thành {to}. Cửa hàng vẫn đang hoạt động nên khách không thấy gì khác.",
       "bodyRebill": "Tính phí lại gói {plan} nhà hàng đang dùng{hasPrice, select, yes {, giá {price}/tháng,} other {}} cho {seats, plural, other {# chi nhánh}}, thanh toán đến {to}. Trang đặt món hoạt động lại ngay lượt truy cập tiếp theo của khách.",
       "bodyConvert": "Chuyển {name} từ gói {current} sang gói {plan}{hasPrice, select, yes {, giá {price}/tháng,} other {}} cho {seats, plural, other {# chi nhánh}}, thanh toán đến {to}. Trang đặt món hoạt động lại ngay lượt truy cập tiếp theo của khách.",
-      "warningSuspended": "{suspended}/{total} chi nhánh cũng đang bị nền tảng tạm ngưng và sẽ vẫn trả về 404 sau thao tác này. Hãy khôi phục riêng các chi nhánh đó."
+      "warningSuspended": "{suspended}/{total} chi nhánh cũng đang bị nền tảng tạm ngưng và sẽ vẫn trả về 404 sau thao tác này. Hãy khôi phục riêng các chi nhánh đó.",
+      "monthlyDiscount": "{hasPrice, select, yes {Giá ở trên là giá niêm yết. } other {}}{hasCode, select, yes {Mã {code}} other {Mức giảm hằng tháng}} vẫn được trừ vào hoá đơn hằng tháng{hasEnd, select, yes { đến {date}} other {}}: với gói hiện tại là giảm {amount}, nên nhà hàng trả {net}/tháng thay vì {list}."
     }
   },
   "stripe": {

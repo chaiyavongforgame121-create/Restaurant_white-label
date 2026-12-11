@@ -63,6 +63,19 @@ describe('laneClockStart', () => {
     const scheduled = order('s', 'confirmed', '2026-10-19T08:00:00Z', { scheduled_for: '2026-10-19T12:00:00Z' });
     expect(laneClockStart(scheduled, 15 * 60_000)).toBe(Date.parse('2026-10-19T11:45:00Z'));
   });
+
+  it('starts a booked ticket finished early at its booked time, as the kitchen board does', () => {
+    const early = order('p', 'ready', '2026-10-19T08:00:00Z', {
+      scheduled_for: '2026-10-19T13:00:00Z',
+      status_history: [{ status: 'ready', at: '2026-10-19T12:40:00Z' }],
+    });
+    expect(laneClockStart(early, 0)).toBe(Date.parse('2026-10-19T13:00:00Z'));
+    const late = order('q', 'ready', '2026-10-19T08:00:00Z', {
+      scheduled_for: '2026-10-19T13:00:00Z',
+      status_history: [{ status: 'ready', at: '2026-10-19T13:10:00Z' }],
+    });
+    expect(laneClockStart(late, 0)).toBe(Date.parse('2026-10-19T13:10:00Z'));
+  });
 });
 
 describe('lineProgress, tableLabel, orderNote', () => {

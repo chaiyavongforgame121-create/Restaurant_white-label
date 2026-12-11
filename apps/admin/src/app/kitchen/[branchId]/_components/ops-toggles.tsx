@@ -99,11 +99,15 @@ export function OpsToggles({
 
   const paused = Boolean(settings.orders_paused);
   const busy = Number(settings.busy_extra_prep_min) || 0;
-  const pill = 'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium';
+  // 44px tall on a phone, where they are pressed with a thumb; the tablets keep their size.
+  const pill = 'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium max-sm:min-h-touch';
 
   return (
     <>
-      <div className="relative">
+      {/* Relative only from sm. On a phone the board's header is the anchor (kitchen-view), so the
+          options open full-width under it: anchored to the Busy button they ran off the left of
+          the screen wherever the header's wrapping put it. */}
+      <div className="sm:relative">
         <button
           type="button"
           disabled={saving}
@@ -117,13 +121,13 @@ export function OpsToggles({
         {busyOpen && (
           <>
             <div className="fixed inset-0 z-10" onClick={() => setBusyOpen(false)} />
-            <div className="absolute right-0 top-10 z-20 flex gap-1 rounded-xl p-1.5" style={{ background: '#fff', border: '1px solid rgba(170,100,55,.16)', boxShadow: '0 8px 24px rgba(0,0,0,.14)' }}>
+            <div className="absolute right-0 top-10 z-20 flex gap-1 rounded-xl p-1.5 max-sm:left-3 max-sm:right-3 max-sm:top-full" style={{ background: '#fff', border: '1px solid rgba(170,100,55,.16)', boxShadow: '0 8px 24px rgba(0,0,0,.14)' }}>
               {BUSY_OPTIONS.map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => { void patch({ busy_extra_prep_min: m }); setBusyOpen(false); }}
-                  className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium"
+                  className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium max-sm:min-h-touch max-sm:flex-1 max-sm:px-1"
                   style={m === busy ? { background: '#FF6B2C', color: '#fff' } : { background: '#F3E9E0', color: '#5A4636' }}
                 >
                   {m === 0 ? t('ops.off') : t('ops.plusMinutes', { minutes: m })}

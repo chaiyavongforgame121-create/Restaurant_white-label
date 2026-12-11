@@ -371,6 +371,22 @@ export function readyStartedMs(order: Pick<Order, 'status_history' | 'created_at
   return new Date(order.created_at).getTime();
 }
 
+/** Where a Ready ticket's aging clock starts (the timer, its colour, and the station's
+ *  "drowning"): readyStartedMs, or for a booked order its booked time when that is later. A
+ *  booking is due ready AT its time — the customer collects it then, or the rider does — so food
+ *  finished early is not "late at the pass" while nobody is due to take it yet. Before customers
+ *  could book a pickup (owner request 2026-12-12) a pickup was always ASAP and the ready time was
+ *  the whole story; a 13:00 pickup finished at 12:40 then pulsed red from 12:45. The clock reads
+ *  0:00 until the booked time, beside the ticket's "Due 13:00", and counts from there. */
+export function readyClockStartMs(
+  order: Pick<Order, 'status_history' | 'created_at' | 'scheduled_for'>,
+  localReadyAt?: number,
+): number {
+  const readyAt = readyStartedMs(order, localReadyAt);
+  const due = parseTimestamp(order.scheduled_for);
+  return Number.isFinite(due) && due > readyAt ? due : readyAt;
+}
+
 /** The kitchen lead a ticket's clock is read with: one figure for every ticket, or one per ticket
  *  (the board keeps, for each booked ticket, the lead in force when it first drew it, so a Busy tap
  *  later does not move a clock that is already running). */

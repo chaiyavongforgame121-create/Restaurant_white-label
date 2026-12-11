@@ -2,11 +2,15 @@
 
 // Discount codes, the platform's own.
 //
-// One thing about them decides the whole screen: a code comes off the ONE-TIME
-// charges — the first-time setup, an additional branch's setup — and never off
-// the monthly bill (docs/PACKAGING-2026-10-24.md §1). That keeps the recurring
-// figure one number everyone can check, and it is said on the page rather than
-// left for an operator to discover by watching a total not move.
+// What a code comes off decides the whole screen. Always the ONE-TIME charges it
+// names — the first-time setup, an additional branch's setup
+// (docs/PACKAGING-2026-10-24.md §1). Off the monthly bill only when "Monthly bill
+// too" is ticked on it, every month or for a set number of months, and then it
+// rides on the restaurant's subscription rather than on one request
+// (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md). A request that a code
+// brings to $0 today and $0 a month activates itself, with nobody approving it. All
+// of that is said on the page rather than left for an operator to discover by
+// watching a total move, or not.
 //
 // A code is never deleted. billing_discount_redemptions points at it, and a code
 // that has been given away has to keep its history — so the only way to stop one
@@ -32,6 +36,8 @@ import {
 } from '@favornoms/database/queries';
 import {
   DEFAULT_UI_LOCALE,
+  PLAN_BASE,
+  branchMonthly,
   intlLocaleFor,
   isUiLocale,
   type BillingProduct,
@@ -49,6 +55,9 @@ import {
   draftToPatch,
   normalizeCode,
   isReservedUse,
+  MONTHLY_MONTHS_MAX,
+  monthlyGiven,
+  monthlyTerm,
   oneTimeChargeKey,
   remainingRedemptions,
   reservationWait,
@@ -148,6 +157,13 @@ export function DiscountsManager({
   const taken = (codes ?? []).map((c) => c.code);
   const pendingIds = React.useMemo(() => new Set(pendingRequestIds), [pendingRequestIds]);
   const cardIds = React.useMemo(() => new Set(cardRequestIds), [cardRequestIds]);
+  // What one branch adds to the monthly bill, from the active catalog — the figure a monthly
+  // discount is taken from. Null when nothing active prices it (a failed catalog read), so the
+  // form never shows a made-up price.
+  const perBranchMonthly = React.useMemo(() => {
+    const price = branchMonthly({ planCode: PLAN_BASE, branchSeats: 1 }, catalog.filter((p) => p.is_active));
+    return price > 0 ? price : null;
+  }, [catalog]);
 
   return (
     <div className="container max-w-5xl py-8">
@@ -164,9 +180,13 @@ export function DiscountsManager({
       </header>
       <PlatformNav />
 
-      {/* The one sentence that stops a code being sold as "20% off your bill". */}
+      {/* What a code comes off, and when a request starts by itself: the two things an
+          operator must know before handing a code out. */}
       <p className="mb-4 rounded-xl bg-primary/10 px-4 py-3 text-sm">
-        {t.rich('discounts.oneTimeOnly', { strong: (chunks) => <strong>{chunks}</strong> })}
+        {t.rich('discounts.howCodesWork', {
+          strong: (chunks) => <strong>{chunks}</strong>,
+          zero: money(0),
+        })}
       </p>
 
       {error && (
@@ -185,6 +205,7 @@ export function DiscountsManager({
               taken={taken}
               catalog={catalog}
               oneTimeProducts={oneTimeProducts}
+              perBranchMonthly={perBranchMonthly}
               onCancel={() => setCreating(false)}
               onError={setError}
               onSaved={() => {
@@ -232,6 +253,7 @@ export function DiscountsManager({
               taken={taken}
               catalog={catalog}
               oneTimeProducts={oneTimeProducts}
+              perBranchMonthly={perBranchMonthly}
               nowMs={nowMs}
               onError={setError}
             />
@@ -250,6 +272,7 @@ function CodeCard({
   taken,
   catalog,
   oneTimeProducts,
+  perBranchMonthly,
   nowMs,
   onError,
 }: {
@@ -264,6 +287,7 @@ function CodeCard({
   taken: string[];
   catalog: BillingProduct[];
   oneTimeProducts: BillingProduct[];
+  perBranchMonthly: number | null;
   nowMs: number;
   onError: (m: string | null) => void;
 }) {
@@ -288,16 +312,23 @@ function CodeCard({
       ? null
       : 0;
   const reservedAmount = split?.reserved ?? 0;
+  // The monthly side of what was given, kept apart: a rate per month, not money given once.
+  const monthly = redemptions === null ? null : monthlyGiven(redemptions, pendingIds);
 
   const gives =
     code.kind === 'percent'
       ? t('discounts.givesPercent', { value: code.value })
       : t('discounts.givesFixed', { amount: money(code.value) });
 
-  const appliesTo =
+  const term = monthlyTerm(code);
+  const appliesTo = [
     code.product_codes.length === 0
       ? t('discounts.appliesAll')
-      : code.product_codes.map((c) => chargeName(t, catalog, c)).join(', ');
+      : code.product_codes.map((c) => chargeName(t, catalog, c)).join(', '),
+    ...(term === null
+      ? []
+      : [term === 'every' ? t('discounts.appliesMonthlyEvery') : t('discounts.appliesMonthlyFor', { count: term })]),
+  ].join(' + ');
   // Products the code names that are not sold one-time any more: it can never come off them.
   const unsold = unsoldProducts(code.product_codes, catalog);
 
@@ -358,13 +389,19 @@ function CodeCard({
           label={t('discounts.stats.perRestaurant')}
           value={t('discounts.perRestaurantValue', { count: code.per_restaurant_limit })}
         />
-        {/* Money given away, never mixed with anything monthly: these codes only
-            ever come off a one-time charge. */}
+        {/* One-time money given away, never mixed with anything monthly: a monthly
+            discount is a rate that keeps running, said on its own line below. */}
         <Stat
           label={t('discounts.stats.givenAway')}
           value={givenAway === null ? '—' : money(givenAway)}
         />
       </dl>
+
+      {monthly && monthly.uses > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('discounts.monthlyGivenNote', { amount: money(monthly.perMonth), count: monthly.uses })}
+        </p>
+      )}
 
       {reservedAmount > 0 && (
         <p className="mt-2 text-xs text-warning">
@@ -424,6 +461,7 @@ function CodeCard({
             taken={taken}
             catalog={catalog}
             oneTimeProducts={oneTimeProducts}
+            perBranchMonthly={perBranchMonthly}
             onCancel={() => setEditing(false)}
             onError={onError}
             onSaved={() => {
@@ -437,7 +475,7 @@ function CodeCard({
   );
 }
 
-/** Who used the code, on which request, and for how much. */
+/** Who used the code, on which request, and for how much — once, and each month when it did. */
 function Redemptions({
   rows,
   pendingIds,
@@ -475,6 +513,16 @@ function Redemptions({
                   ? ` · ${t('discounts.onRequest', { id: r.request_id.slice(0, 8) })}`
                   : ''}
               </p>
+              {r.monthly_amount_off > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  {r.monthly_months === null
+                    ? t('discounts.useMonthlyEvery', { amount: formatMoney(r.monthly_amount_off) })
+                    : t('discounts.useMonthlyFor', {
+                        amount: formatMoney(r.monthly_amount_off),
+                        count: r.monthly_months,
+                      })}
+                </p>
+              )}
             </div>
             {isReservedUse(r, pendingIds) ? (
               // Held for a request that is still waiting: given back if it is rejected, or if
@@ -504,6 +552,7 @@ function CodeEditor({
   taken,
   catalog,
   oneTimeProducts,
+  perBranchMonthly,
   onSaved,
   onError,
   onCancel,
@@ -516,6 +565,8 @@ function CodeEditor({
   /** The whole catalog, to name a product the code still lists but that is no longer sold. */
   catalog: BillingProduct[];
   oneTimeProducts: BillingProduct[];
+  /** What one branch adds to the monthly bill, for the "Monthly bill too" chip; null when unknown. */
+  perBranchMonthly: number | null;
   onSaved: () => void;
   onError: (m: string | null) => void;
   onCancel: () => void;
@@ -701,6 +752,45 @@ function CodeEditor({
         {unsold.length > 0 && (
           <p className="mt-2 text-[11px] text-warning">{t('discounts.form.unsoldHint')}</p>
         )}
+
+        {/* The monthly part is opt-in per code: a separate switch, not a product, because it
+            comes off the whole monthly bill whichever one-time charges are picked above. */}
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <button
+            type="button"
+            aria-pressed={d.monthly}
+            // Switching off forgets the month count, as the server does.
+            onClick={() => set(d.monthly ? { monthly: false, monthlyMonths: '' } : { monthly: true })}
+            className={`focus-ring rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              d.monthly
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            {perBranchMonthly === null
+              ? t('discounts.form.monthlyChipPlain')
+              : t('discounts.form.monthlyChip', { amount: money(perBranchMonthly) })}
+          </button>
+          {d.monthly && (
+            <label className="block w-full sm:w-56">
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                {t('discounts.form.monthlyMonths')}
+              </span>
+              <input
+                type="number"
+                min="1"
+                max={MONTHLY_MONTHS_MAX}
+                step="1"
+                value={d.monthlyMonths}
+                onChange={(e) => set({ monthlyMonths: e.target.value })}
+                className={INPUT_CLS}
+              />
+            </label>
+          )}
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {d.monthly ? t('discounts.form.monthlyMonthsHint') : t('discounts.form.monthlyHint')}
+        </p>
       </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

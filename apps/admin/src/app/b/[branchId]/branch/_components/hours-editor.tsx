@@ -7,6 +7,7 @@ import { Clock, Globe, Plus, Save, Trash2 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
 import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale } from '@favornoms/shared';
 import { Button, Card } from '@favornoms/ui';
+import { ROW_REMOVE_CLS, ROW_TIME_CLS } from './window-row-classes';
 
 // Weekly opening hours (branch_hours). No rows = always open (back-compat).
 // A window whose close time is ≤ its open time crosses midnight (e.g. 22:00–02:00).
@@ -216,14 +217,14 @@ export function HoursEditor({ branchId, timezone }: { branchId: string; timezone
                         type="time"
                         value={win.opens_at}
                         onChange={(e) => setWindow(day, idx, { opens_at: e.target.value })}
-                        className={INPUT_CLS}
+                        className={`${INPUT_CLS} ${ROW_TIME_CLS}`}
                       />
                       <span className="text-xs text-muted-foreground">{t('to')}</span>
                       <input
                         type="time"
                         value={win.closes_at}
                         onChange={(e) => setWindow(day, idx, { closes_at: e.target.value })}
-                        className={INPUT_CLS}
+                        className={`${INPUT_CLS} ${ROW_TIME_CLS}`}
                       />
                       {win.closes_at <= win.opens_at && (
                         <span className="text-xs text-muted-foreground">{t('overnight')}</span>
@@ -231,7 +232,7 @@ export function HoursEditor({ branchId, timezone }: { branchId: string; timezone
                       <button
                         type="button"
                         onClick={() => removeWindow(day, idx)}
-                        className="focus-ring ml-auto text-muted-foreground hover:text-danger"
+                        className={ROW_REMOVE_CLS}
                         aria-label={t('removeWindow')}
                       >
                         <Trash2 className="h-4 w-4" />

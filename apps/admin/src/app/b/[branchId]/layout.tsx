@@ -242,7 +242,9 @@ export default async function BranchLayout({ params, children }: Props) {
         brandName={mark.brandName}
         locked={subscription.locked}
       />
-      <main className="min-w-0 flex-1 lg:ml-0">
+      {/* Room for the phone tab bar, which is fixed over the bottom of the page: the offset is
+          its height while it is shown and 0 otherwise, and always 0 from lg (app/globals.css). */}
+      <main className="min-w-0 flex-1 pb-[var(--admin-tabbar-offset,0px)] pl-safe-left pr-safe-right lg:ml-0">
         {(impersonating || platformSuspended) && (
           <PlatformAdminBanner
             branchName={branch.name}
@@ -250,7 +252,7 @@ export default async function BranchLayout({ params, children }: Props) {
             suspended={platformSuspended}
           />
         )}
-        {!subscription.known && <SubscriptionUnknownBanner className="pl-16 lg:pl-5" />}
+        {!subscription.known && <SubscriptionUnknownBanner className="lg:pl-5" />}
         {children}
       </main>
       {watcher}

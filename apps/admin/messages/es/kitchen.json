@@ -12,6 +12,7 @@
     "mute": "Silenciar",
     "unmute": "Activar sonido",
     "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
     "connectionLost": "Se perdió la conexión. Reconectando… Puede que las comandas nuevas no aparezcan hasta que se restablezca.",
     "readFailed": "No se pudieron cargar las comandas. Reintentando… Puede que falten pedidos en esta pantalla hasta que se resuelva.",
     "ordersPaused": "Pedidos en pausa: los clientes no pueden pedir mientras esté activado.",
@@ -19,6 +20,7 @@
     "soundLocked": "Toca para activar los sonidos de pedidos",
     "soundLockedHint": "El navegador mantiene esta pantalla en silencio hasta que alguien la toca.",
     "soundSettings": "Ajustes de sonido",
+    "more": "Sonido y más",
     "testSound": "Probar sonido",
     "voice": "Leer en voz alta los pedidos nuevos",
     "soundHelp": "Suena un aviso con cada pedido nuevo. Se repite cada 30 segundos mientras haya una comanda en Nuevos sin aceptar. Una comanda ya aceptada avisa durante 2 minutos como máximo, o hasta que alguien toque la pantalla. Un tono grave suena una vez cuando una comanda se retrasa.",
@@ -42,7 +44,8 @@
     "new": "Nuevos",
     "cooking": "Cocinando",
     "ready": "Listos",
-    "empty": "Todo al día, chef."
+    "empty": "Todo al día, chef.",
+    "switcher": "Columnas"
   },
   "channel": {
     "dine_in": "En local",

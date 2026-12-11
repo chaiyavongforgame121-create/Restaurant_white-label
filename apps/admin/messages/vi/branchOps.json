@@ -14,11 +14,11 @@
   },
   "payments": {
     "title": "Phương thức thanh toán",
-    "description": "Chọn phương thức thanh toán khách có thể dùng khi đặt ngay (tự đến lấy, hoặc giao hàng càng sớm càng tốt) và khi hẹn ngày giờ giao hàng. Thẻ được thanh toán trực tuyến khi đặt hàng, tiền vào thẳng tài khoản Stripe riêng của chi nhánh này, và khách chỉ thấy lựa chọn này sau khi Stripe được kết nối ở mục Thanh toán thẻ phía trên. Các giao dịch thẻ nhân viên thu tại quầy hoặc POS bằng máy của bạn vẫn được ghi nhận như trước và không bị ảnh hưởng.",
+    "description": "Chọn phương thức thanh toán khách có thể dùng khi đặt ngay (tự đến lấy, hoặc giao hàng càng sớm càng tốt) và khi hẹn ngày giờ giao hàng hoặc tự đến lấy. Thẻ được thanh toán trực tuyến khi đặt hàng, tiền vào thẳng tài khoản Stripe riêng của chi nhánh này, và khách chỉ thấy lựa chọn này sau khi Stripe được kết nối ở mục Thanh toán thẻ phía trên. Các giao dịch thẻ nhân viên thu tại quầy hoặc POS bằng máy của bạn vẫn được ghi nhận như trước và không bị ảnh hưởng.",
     "dineInNote": "Phần này chỉ áp dụng cho giao hàng và tự đến lấy. Khách ăn tại quán bỏ qua bước thanh toán và trả tiền trực tiếp tại nhà hàng.",
     "modes": {
-      "asap": "Đặt ngay (tự đến lấy và giao hàng càng sớm càng tốt)",
-      "scheduled": "Hẹn giờ giao hàng"
+      "asap": "Đặt ngay (tự đến lấy và giao hàng)",
+      "scheduled": "Hẹn giờ (giao hàng và tự đến lấy)"
     },
     "methods": {
       "cash": {
@@ -38,7 +38,7 @@
     "lockedPackage": "Hiện nhà hàng của bạn chưa dùng được",
     "toggleAria": "{mode}: {method}",
     "cardLocked": "Thanh toán thẻ hiện đang tắt cho nhà hàng của bạn. Hãy liên hệ FavorNoms để được bật lại.",
-    "noMethod": "{which, select, asap {Đơn đặt ngay chưa bật phương thức thanh toán nào — khách sẽ không thể đặt tự đến lấy hoặc giao hàng càng sớm càng tốt.} scheduled {Đơn hẹn giờ giao hàng chưa bật phương thức thanh toán nào — khách sẽ không thể hẹn ngày giờ giao hàng.} other {Cả đơn đặt ngay và đơn hẹn giờ giao hàng đều chưa bật phương thức thanh toán nào — khách sẽ hoàn toàn không thể đặt tự đến lấy hoặc giao hàng.}} Đơn ăn tại quán không bị ảnh hưởng.",
+    "noMethod": "{which, select, asap {Đơn đặt ngay chưa bật phương thức thanh toán nào — khách sẽ không thể đặt tự đến lấy hoặc giao hàng ngay.} scheduled {Đơn hẹn giờ chưa bật phương thức thanh toán nào — khách sẽ không thể hẹn ngày giờ giao hàng hoặc tự đến lấy.} other {Cả đơn đặt ngay và đơn hẹn giờ đều chưa bật phương thức thanh toán nào — khách sẽ hoàn toàn không thể đặt tự đến lấy hoặc giao hàng.}} Đơn ăn tại quán không bị ảnh hưởng.",
     "qr": {
       "title": "Mã QR của bạn",
       "description": "Khách thấy mã này khi thanh toán, chuyển khoản tổng tiền rồi tải ảnh biên lai lên. Không có khoản nào bị thu tự động — đơn sẽ chờ trong <b>Đơn hàng</b> cho đến khi bạn duyệt biên lai.",
@@ -48,7 +48,7 @@
       "instructions": "Hướng dẫn (không bắt buộc)",
       "instructionsPlaceholder": "VD: Ghi mã đơn hàng vào nội dung chuyển khoản",
       "onWithoutImage": "Chuyển khoản QR đang bật nhưng chưa lưu ảnh QR. Khách sẽ bị từ chối khi thanh toán cho đến khi bạn tải ảnh lên.",
-      "savedButOff": "Mã QR của bạn đã được lưu nhưng <strong>Chuyển khoản QR vẫn đang tắt</strong>, nên khách không thể chọn. Hãy đánh dấu ở Đặt ngay và/hoặc Hẹn giờ giao hàng phía trên, rồi lưu.",
+      "savedButOff": "Mã QR của bạn đã được lưu nhưng <strong>Chuyển khoản QR vẫn đang tắt</strong>, nên khách không thể chọn. Hãy đánh dấu ở Đặt ngay và/hoặc Hẹn giờ phía trên, rồi lưu.",
       "perBranch": "Mã QR này chỉ thuộc về chi nhánh này. Khách thấy nó khi thanh toán trực tuyến, và thu ngân hiển thị nó tại quầy của chi nhánh này khi khách chuyển khoản. Mỗi chi nhánh tự tải lên mã của mình: mã không bao giờ được sao chép sang chi nhánh khác."
     },
     "save": "Lưu phương thức thanh toán"
@@ -155,17 +155,17 @@
     "limitHint": "Tắt: khách có thể đặt giao hàng vào bất kỳ lúc nào chi nhánh mở cửa, giao càng sớm càng tốt hoặc hẹn giờ. Bật: chỉ trong các khung giờ bên dưới, cho cả hai cách. Các khung giờ này là giờ giao hàng của bạn và có thể bắt đầu trước giờ mở cửa hoặc kết thúc sau giờ đóng cửa: quán mở cửa 09:00–17:30 vẫn có thể giao 08:00–09:00 và 18:00–19:00. Đơn tự đến lấy vẫn theo giờ mở cửa, và ngày nghỉ hoặc tạm dừng nhận đơn vẫn dừng giao hàng. Muốn khách hẹn giờ thì cũng cần bật <strong>Đơn hẹn giờ</strong>.",
     "noDelivery": "Không giao hàng ngày này",
     "outsideOpening": "Ngoài giờ mở cửa: {ranges}. Khách đặt giao hàng được vào giờ này, nhưng không đặt tự đến lấy được.",
-    "notBookable": "Khách không thể đặt <strong>{ranges}</strong>: các giờ giao này nằm ngoài khung giờ đặt trong <strong>Đơn hẹn giờ</strong> (“Giới hạn giờ khách có thể đặt”). Hãy lưu ở đây trước, rồi chỉnh các khung đó cho khớp, bấm “Giống giờ giao hàng” ở đó, hoặc tắt chúng.",
+    "notBookable": "Khách không thể đặt <strong>{ranges}</strong>: các giờ giao này nằm ngoài khung giờ đặt trong <strong>Đơn hẹn giờ</strong> (“Giới hạn giờ khách có thể đặt giao hàng”). Hãy lưu ở đây trước, rồi chỉnh các khung đó cho khớp, bấm “Giống giờ giao hàng” ở đó, hoặc tắt chúng.",
     "armedButEmpty": "Giờ giao hàng đang bật nhưng chưa có khung giờ nào — khách hoàn toàn không thể đặt đơn giao hàng. Hãy thêm khung giờ hoặc tắt tùy chọn này.",
     "save": "Lưu cài đặt giao hàng"
   },
   "scheduling": {
     "title": "Đơn hẹn giờ",
-    "description": "Cách khách hẹn giờ giao hàng. Trên trang đặt hàng của bạn, khách chọn giao càng sớm càng tốt (khi bạn nhận đơn giao càng sớm càng tốt) hoặc hẹn theo ngày và giờ: giờ tài xế đến lấy đồ ăn tại quán, nên món phải xong trước giờ đó. Đơn tự đến lấy luôn là lấy ngay. Giờ có thể đặt dựa trên giờ giao hàng của chi nhánh: <strong>Giờ mở cửa</strong> ở trên, hoặc các khung giờ trong <strong>Giới hạn giờ giao hàng</strong> ở dưới khi bạn bật mục đó. Các khung giờ đặt trước bên dưới thu hẹp thêm khi bạn bật. Chi nhánh không bán giao hàng sẽ không nhận đơn đặt trước của khách.",
+    "description": "Khách có thể hẹn giờ giao hàng hoặc tự đến lấy. Trên trang đặt hàng của bạn, khách đặt ngay (tự đến lấy khi quán mở cửa, hoặc giao càng sớm càng tốt khi bạn nhận đơn giao càng sớm càng tốt) hoặc hẹn ngày giờ cho cả hai: với giao hàng, là giờ tài xế đến lấy đồ ăn tại quán; với tự đến lấy, là giờ khách đến lấy. Dù thế nào món cũng phải xong trước giờ đó. Giờ hẹn giao hàng dựa trên giờ giao hàng của chi nhánh: <strong>Giờ mở cửa</strong> ở trên, hoặc các khung giờ trong <strong>Giới hạn giờ giao hàng</strong> ở dưới khi bạn bật mục đó. Các khung giờ đặt trước bên dưới thu hẹp thêm giờ hẹn giao hàng khi bạn bật. Giờ hẹn tự đến lấy luôn là <strong>Giờ mở cửa</strong>: các khung giờ đặt trước không áp dụng cho tự đến lấy.",
     "asap": "Nhận đơn giao hàng càng sớm càng tốt",
     "asapHint": "Khách có thể chọn “Càng sớm càng tốt” khi đặt giao hàng: đơn vào bếp ngay khi đặt, trong giờ giao hàng của chi nhánh. Tắt: lựa chọn này không hiện trên trang đặt hàng, và mọi đơn giao hàng phải hẹn ngày giờ. Nhân viên tại quầy vẫn có thể tạo đơn giao ngay.",
     "accept": "Nhận đơn hẹn giờ",
-    "acceptHint": "Khách có thể hẹn ngày và giờ giao hàng. Tắt: phần chọn ngày và giờ biến mất khỏi trang đặt hàng, và chỉ còn giao hàng càng sớm càng tốt nếu bạn đã chọn ở trên.",
+    "acceptHint": "Khách có thể hẹn ngày và giờ giao hàng hoặc tự đến lấy. Tắt: phần chọn ngày và giờ biến mất khỏi trang đặt hàng; giao hàng chỉ còn càng sớm càng tốt nếu bạn đã chọn ở trên, và tự đến lấy chỉ còn lấy ngay.",
     "noDelivery": "Chưa chọn giao càng sớm càng tốt lẫn đơn hẹn giờ, nên khách không thể đặt giao hàng trực tuyến từ chi nhánh này. Hãy chọn ít nhất một mục.",
     "minLead": "Đặt sớm nhất (trước bao nhiêu phút)",
     "minLeadHint": "Khách phải đặt trước tối thiểu bao lâu. Khung giờ gần hơn sẽ không được hiển thị.",
@@ -177,17 +177,20 @@
     "kitchenReach": "Đơn hẹn giờ hiện trên màn hình bếp, kèm âm báo, trước giờ hẹn {minutes, plural, other {# phút}}: đó là <strong>Thời gian chuẩn bị</strong> ở thẻ Giao hàng bên dưới, cộng thêm thời gian của chế độ bận khi bếp đang bật chế độ này. Hãy thay đổi ở đó. Đơn đặt ngay vào bếp lập tức.",
     "kitchenReachBusy": "Hiện tại đơn hẹn giờ hiện trên màn hình bếp, kèm âm báo, trước giờ hẹn {minutes, plural, other {# phút}}: <strong>Thời gian chuẩn bị</strong> ở thẻ Giao hàng bên dưới, cộng thêm {busyMinutes, plural, other {# phút}} vì bếp đang bật chế độ bận. Hãy thay đổi ở đó. Đơn đặt ngay vào bếp lập tức.",
     "leadGap": "Khách có thể đặt trước {bookMinutes, plural, other {# phút}}, nhưng đơn hẹn giờ vào bếp trước giờ hẹn {kitchenMinutes, plural, other {# phút}}. Đơn đặt trong khoảng chênh lệch đó sẽ vào bếp ngay, với ít thời gian chuẩn bị hơn mức đó. Nếu điều này quan trọng, hãy tăng <strong>Đặt sớm nhất</strong> cho khớp.",
-    "limit": "Giới hạn giờ khách có thể đặt",
-    "limitHint": "Tắt: khách có thể đặt vào bất kỳ lúc nào chi nhánh giao hàng: giờ mở cửa, hoặc các khung giờ giao hàng khi bạn giới hạn giờ giao hàng. Bật: chỉ trong các khung giờ bên dưới, ở phần trùng với giờ giao hàng đó — mỗi ngày có thể đặt khung riêng, ví dụ nhận đặt từ 17:00 cả tuần và chỉ 10:00–14:00 vào Chủ nhật.",
+    "limit": "Giới hạn giờ khách có thể đặt giao hàng",
+    "limitHint": "Tắt: khách có thể hẹn giờ giao hàng vào bất kỳ lúc nào chi nhánh giao hàng: giờ mở cửa, hoặc các khung giờ giao hàng khi bạn giới hạn giờ giao hàng. Bật: chỉ đặt được trong các khung giờ bên dưới, ở phần trùng với các giờ đó — mỗi ngày có thể đặt khung riêng, ví dụ nhận đặt giao hàng từ 17:00 cả tuần và chỉ 10:00–14:00 vào Chủ nhật. Các khung giờ này không áp dụng cho tự đến lấy: khách hẹn tự đến lấy được vào bất kỳ lúc nào quán mở cửa.",
     "sameAsOpening": "Giống giờ mở cửa",
     "sameAsDelivery": "Giống giờ giao hàng",
-    "noBookings": "Không nhận đặt trước ngày này",
-    "customersSee": "Khách sẽ thấy: {ranges}",
+    "noBookings": "Không nhận hẹn giờ giao hàng ngày này",
+    "customersSee": "Khách sẽ thấy, cho cả giao hàng và tự đến lấy: {ranges}",
+    "customersSeeDelivery": "Với giao hàng, khách sẽ thấy: {ranges}",
+    "customersSeePickup": "Với tự đến lấy, khách sẽ thấy: {ranges}",
     "closedDuringWindows": "không có — chi nhánh đóng cửa trong các giờ này",
+    "closedThisDay": "không có — chi nhánh đóng cửa cả ngày",
     "noDeliveryDuringWindows": "không có — chi nhánh không giao hàng trong các giờ này (xem Giới hạn giờ giao hàng ở dưới)",
-    "outsideOpeningFix": "Các giờ này nằm ngoài giờ mở cửa. Muốn giao hàng vào các giờ này, hãy bật <strong>Giới hạn giờ giao hàng</strong> ở phía dưới trang này rồi thêm các giờ này ở đó. Khi đã bật, chỉ giao hàng trong các khung giờ bạn đặt ở đó, nên hãy thêm cả giờ giao hàng ban ngày nếu bạn vẫn giao vào lúc đó. Đơn tự đến lấy vẫn theo giờ mở cửa.",
+    "outsideOpeningFix": "Các giờ này nằm ngoài giờ mở cửa. Muốn giao hàng vào các giờ này, hãy bật <strong>Giới hạn giờ giao hàng</strong> ở phía dưới trang này rồi thêm các giờ này ở đó. Khi đã bật, chỉ giao hàng trong các khung giờ bạn đặt ở đó, nên hãy thêm cả giờ giao hàng ban ngày nếu bạn vẫn giao vào lúc đó. Hẹn tự đến lấy không bị ảnh hưởng: vẫn theo giờ mở cửa.",
     "deliveryNotBookable": "Không đặt được: <strong>{ranges}</strong> trong giờ giao hàng đã lưu nằm ngoài khung giờ đặt của ngày này. Thêm vào đây, bấm “Giống giờ giao hàng”, hoặc tắt tùy chọn này để chỉ giờ giao hàng quyết định.",
-    "armedButEmpty": "Khung giờ đặt trước đang bật nhưng chưa có khung nào — khách hoàn toàn không thể hẹn giờ đơn. Hãy thêm khung giờ hoặc tắt tùy chọn này.",
+    "armedButEmpty": "Khung giờ đặt trước đang bật nhưng chưa có khung nào — khách hoàn toàn không thể hẹn giờ giao hàng. Tự đến lấy vẫn hẹn được trong giờ mở cửa. Hãy thêm khung giờ hoặc tắt tùy chọn này.",
     "save": "Lưu cài đặt hẹn giờ"
   },
   "cardPayments": {

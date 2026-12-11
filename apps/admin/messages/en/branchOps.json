@@ -14,11 +14,11 @@
   },
   "payments": {
     "title": "Payment methods",
-    "description": "Choose which payment methods customers can pick when they order now (pickup, or delivery as soon as possible) and when they book a delivery for a day and time. Card is paid online at checkout, straight into this branch’s own Stripe account, and customers only see it once Stripe is connected under Card payments above. Card sales your staff take at the counter or POS on your own terminal are recorded as before and are not affected.",
+    "description": "Choose which payment methods customers can pick when they order for now (pickup, or delivery as soon as possible) and when they book a delivery or pickup for a day and time. Card is paid online at checkout, straight into this branch’s own Stripe account, and customers only see it once Stripe is connected under Card payments above. Card sales your staff take at the counter or POS on your own terminal are recorded as before and are not affected.",
     "dineInNote": "This covers delivery and pickup only. Dine-in customers skip the payment step entirely and settle with you at the restaurant.",
     "modes": {
-      "asap": "Order now (pickup and ASAP delivery)",
-      "scheduled": "Scheduled delivery"
+      "asap": "Order now (pickup and delivery)",
+      "scheduled": "Booked for later (delivery and pickup)"
     },
     "methods": {
       "cash": {
@@ -38,7 +38,7 @@
     "lockedPackage": "Not available for your restaurant right now",
     "toggleAria": "{mode}: {method}",
     "cardLocked": "Card payment is switched off for your restaurant right now. Contact FavorNoms to have it turned back on.",
-    "noMethod": "{which, select, asap {Orders for now have no payment method enabled — customers won’t be able to order pickup or ASAP delivery.} scheduled {Scheduled deliveries have no payment method enabled — customers won’t be able to book a delivery for a day and time.} other {Neither orders for now nor scheduled deliveries have a payment method enabled — customers won’t be able to order pickup or delivery at all.}} Dine-in is not affected.",
+    "noMethod": "{which, select, asap {Orders for now have no payment method enabled — customers won’t be able to order pickup or delivery for now.} scheduled {Bookings for later have no payment method enabled — customers won’t be able to book a delivery or pickup for a day and time.} other {Neither orders for now nor bookings for later have a payment method enabled — customers won’t be able to order pickup or delivery at all.}} Dine-in is not affected.",
     "qr": {
       "title": "Your QR code",
       "description": "Customers see this at checkout, transfer the total, then upload a photo of the slip. Nothing is charged automatically — the order waits in <b>Orders</b> until you approve the slip.",
@@ -48,7 +48,7 @@
       "instructions": "Instructions (optional)",
       "instructionsPlaceholder": "e.g. Include your order number in the transfer note",
       "onWithoutImage": "QR transfer is switched on but no QR image is saved. Customers will be refused at checkout until you upload one.",
-      "savedButOff": "Your QR code is saved but <strong>QR transfer is still switched off</strong>, so customers cannot choose it. Tick it under Order now and/or Scheduled delivery above, then save.",
+      "savedButOff": "Your QR code is saved but <strong>QR transfer is still switched off</strong>, so customers cannot choose it. Tick it under Order now and/or Booked for later above, then save.",
       "perBranch": "This QR belongs to this branch only. Diners see it at checkout, and the cashier shows it at this branch’s counter when a customer pays by transfer. Every branch uploads its own: it is never copied to another branch."
     },
     "save": "Save payment methods"
@@ -155,17 +155,17 @@
     "limitHint": "Off: customers can order delivery any time the branch is open, as soon as possible or booked for a time. On: delivery runs only inside the windows below, both ways. These windows are your delivery hours and may start before opening or end after closing: a shop open 9:00 AM–5:30 PM can deliver 8:00–9:00 AM and 6:00–7:00 PM. Pickup still follows Opening hours, and closures and paused orders still stop delivery. Booking a time also needs <strong>Scheduled orders</strong> switched on.",
     "noDelivery": "No delivery this day",
     "outsideOpening": "Outside opening hours: {ranges}. Customers can order delivery then, but not pickup.",
-    "notBookable": "Customers can’t book <strong>{ranges}</strong>: these delivery hours are outside the booking windows under <strong>Scheduled orders</strong> (“Limit the times customers can book”). Save here first, then change those windows to match, press “Same as delivery hours” there, or switch them off.",
+    "notBookable": "Customers can’t book <strong>{ranges}</strong>: these delivery hours are outside the booking windows under <strong>Scheduled orders</strong> (“Limit the times customers can book a delivery”). Save here first, then change those windows to match, press “Same as delivery hours” there, or switch them off.",
     "armedButEmpty": "Delivery hours are switched on but no windows are set — customers cannot place a delivery order at all. Add a window, or switch this off.",
     "save": "Save delivery settings"
   },
   "scheduling": {
     "title": "Scheduled orders",
-    "description": "How customers book delivery ahead. On your storefront a customer orders delivery as soon as possible (when you accept ASAP orders) or books it for a day and time: the time the driver picks the food up here, so it has to be ready by then. Pickup is always ordered for now. Bookable times start from this branch’s delivery hours: its <strong>Opening hours</strong> above, or the windows under <strong>Limit delivery to set hours</strong> further down when that is switched on. The booking windows below narrow them further when you switch those on. A branch that does not sell delivery takes no bookings from customers.",
+    "description": "Customers can book delivery or pickup for later. On your storefront a customer orders for now (a pickup while you are open, a delivery as soon as possible when you accept ASAP orders) or books either for a day and time: for a delivery, the time the driver picks the food up here; for a pickup, the time the customer collects it. Either way it has to be ready by then. Delivery times start from this branch’s delivery hours: its <strong>Opening hours</strong> above, or the windows under <strong>Limit delivery to set hours</strong> further down when that is switched on. The booking windows below narrow delivery times further when you switch them on. Pickup times are the <strong>Opening hours</strong>, always: the booking windows do not apply to pickup.",
     "asap": "Accept ASAP delivery orders",
     "asapHint": "Customers can tick “As soon as possible” for a delivery: it goes to the kitchen the moment it is placed, during this branch’s delivery hours. Off: the option does not appear on your storefront, and every delivery is booked for a day and time. Staff at the counter can still ring up a delivery for now.",
     "accept": "Accept scheduled orders",
-    "acceptHint": "Customers can book a delivery for a day and time. Off: the day and time pickers disappear from your storefront, and delivery is offered only as soon as possible, if that is ticked above.",
+    "acceptHint": "Customers can book a delivery or a pickup for a day and time. Off: the day and time pickers disappear from your storefront; delivery is offered only as soon as possible, if that is ticked above, and pickup only for now.",
     "noDelivery": "Neither ASAP nor scheduled delivery is ticked, so customers cannot order delivery from this branch online. Tick at least one.",
     "minLead": "Earliest booking (minutes ahead)",
     "minLeadHint": "How far in advance a customer must book. Slots sooner than this are not offered.",
@@ -177,17 +177,20 @@
     "kitchenReach": "Booked orders reach the kitchen, with a chime, {minutes, plural, one {# minute} other {# minutes}} before their time: the <strong>Prep time</strong> on the Delivery card further down, plus the Busy mode extra while the kitchen has Busy on. Change it there. Orders for now go to the kitchen straight away.",
     "kitchenReachBusy": "Right now booked orders reach the kitchen, with a chime, {minutes, plural, one {# minute} other {# minutes}} before their time: the <strong>Prep time</strong> on the Delivery card further down, plus {busyMinutes, plural, one {# minute} other {# minutes}} because the kitchen has Busy mode on. Change them there. Orders for now go to the kitchen straight away.",
     "leadGap": "Customers can book {bookMinutes, plural, one {# minute} other {# minutes}} ahead, but bookings reach the kitchen {kitchenMinutes, plural, one {# minute} other {# minutes}} before their time. Anything booked inside that gap goes to the kitchen straight away, with less time than that to make it. Raise <strong>Earliest booking</strong> to match if that matters.",
-    "limit": "Limit the times customers can book",
-    "limitHint": "Off: customers can book any time the branch delivers: its opening hours, or its delivery windows when delivery is limited to set hours. On: only inside the windows below, where they meet those hours — set a different one per day, so you can take bookings from 5pm all week and only 10am–2pm on Sunday.",
+    "limit": "Limit the times customers can book a delivery",
+    "limitHint": "Off: customers can book a delivery any time the branch delivers: its opening hours, or its delivery windows when delivery is limited to set hours. On: only inside the windows below, where they meet those hours. Set a different one per day, so you can take delivery bookings from 5pm all week and only 10am–2pm on Sunday. Pickup is not limited by these windows: customers can book a pickup any time you are open.",
     "sameAsOpening": "Same as opening hours",
     "sameAsDelivery": "Same as delivery hours",
-    "noBookings": "No advance orders this day",
-    "customersSee": "Customers will see: {ranges}",
+    "noBookings": "No delivery bookings this day",
+    "customersSee": "Customers will see, for delivery and pickup: {ranges}",
+    "customersSeeDelivery": "For delivery, customers will see: {ranges}",
+    "customersSeePickup": "For pickup, customers will see: {ranges}",
     "closedDuringWindows": "nothing — the branch is closed during these hours",
+    "closedThisDay": "nothing — the branch is closed this day",
     "noDeliveryDuringWindows": "nothing — the branch does not deliver during these hours (see Limit delivery to set hours below)",
-    "outsideOpeningFix": "These times are outside opening hours. To take deliveries then, switch on <strong>Limit delivery to set hours</strong> further down this page and add these times there. Delivery then runs only in the windows you set there, so add your daytime delivery hours too if you still deliver then. Pickup keeps following opening hours.",
+    "outsideOpeningFix": "These times are outside opening hours. To take deliveries then, switch on <strong>Limit delivery to set hours</strong> further down this page and add these times there. Delivery then runs only in the windows you set there, so add your daytime delivery hours too if you still deliver then. Pickup bookings are not affected: they follow opening hours.",
     "deliveryNotBookable": "Not bookable: <strong>{ranges}</strong> of your saved delivery hours fall outside the booking windows for this day. Add them here, press “Same as delivery hours”, or switch this off so delivery hours alone decide.",
-    "armedButEmpty": "Booking windows are switched on but none are set — customers cannot schedule an order at all. Add a window, or switch this off.",
+    "armedButEmpty": "Booking windows are switched on but none are set — customers cannot book a delivery at all. Pickups can still be booked during opening hours. Add a window, or switch this off.",
     "save": "Save scheduling"
   },
   "cardPayments": {

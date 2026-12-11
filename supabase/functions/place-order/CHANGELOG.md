@@ -5,6 +5,69 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v11.13 — a pickup can be booked for later; a table order cannot name a time
+//   v11.13 (2026-12-12): the owner's request ("ตอนนี้ schedule มีแค่ใน delivery ให้เราเอามาใช้กับ
+//        pickup ด้วย": scheduling is delivery-only, let pickup use it too),
+//        docs/PICKUP-SCHEDULING-2026-12-12.md. Reverses "pickup_is_asap_only stays" in
+//        docs/ASAP-AND-SCHEDULING-2026-10-25.md §1. SQL half:
+//        20261212110000_pickup_bookings_follow_opening_hours (tg_enforce_scheduled_time no longer
+//        asks is_schedule_window_open of a pickup; pinned by
+//        supabase/tests/pickup_bookings_follow_opening_hours.sql). Every other database rule a booked
+//        order meets already judges a pickup as it should: the trigger's open check is
+//        is_branch_open_for(branch, channel, scheduled_for), and the release job and
+//        private.branch_kitchen_lead_min read no channel.
+//        - The 409 { error: 'pickup_is_asap_only', hint: 'invalid_channel' } refusal of a web pickup
+//          with a scheduled_for is gone. A booked pickup now goes the way a booked delivery always
+//          has: the open check at its time (is_branch_open_for 'pickup' = opening hours, so 409
+//          branch_closed_at_scheduled_time outside them), "Accept scheduled orders"
+//          (scheduling_enabled, 400 scheduling_disabled), the lead time (400 scheduled_too_soon),
+//          the horizon (400 scheduled_too_far), the 'scheduled' column of the payment matrix
+//          (orderMode is still derived from scheduled_for) and the hold: held until scheduled_for
+//          minus Prep time and busy mode, released by private.release_scheduled_orders(). The booked
+//          time means "ready for collection at". ASAP pickup is unchanged, and "Accept ASAP
+//          delivery orders" still governs delivery only.
+//        - The booking windows ("Limit the times customers can book a delivery",
+//          settings.schedule_hours_enabled + branch_schedule_hours, is_schedule_window_open, 409
+//          outside_scheduling_window) are DELIVERY's: never asked of a pickup (decided
+//          2026-12-12). They were made when only a delivery could be booked, and the owner's
+//          branches use them as delivery-only times outside opening hours (read live 2026-12-12:
+//          Hamburger, America/Chicago, open 09:00-17:00, booking 07:00-08:30 and 18:00-20:30 with
+//          the switch on; Thai Burrito, open 09:00-17:30, has 07:00-08:00 and 18:00-19:00 saved).
+//          A pickup is collected while the shop is open, so with the windows applied to it there
+//          would be no pickup time to book at all. The rule is bookingWindowsApply({ channel,
+//          source }) in ./order-timing.ts: false for counter and POS (as before) and for a pickup,
+//          true otherwise; the same rule as the trigger after the migration. A booked delivery is
+//          judged by the windows exactly as before.
+//        - New: a dine-in or QR table order with a scheduled_for, from anyone but staff, is refused
+//          with 400 { error: 'scheduling_not_for_channel' } (no hint: the storefront never sends a
+//          time with a table order, and "choose Pickup or Delivery" would be wrong at a table).
+//          Until now it was taken and, being "booked", held off the kitchen board until its kitchen
+//          time while the diner sat at the table. Staff are exempt, as from every timing rule.
+//        - The timing rules (that one, and v11.9's delivery_must_be_scheduled, unchanged: 409 with
+//          hint invalid_channel for a web delivery with no time while "Accept ASAP delivery orders"
+//          is off) are timingRefusal() in a new ./order-timing.ts (pure, no imports), pinned by
+//          ./order-timing.test.ts (`deno test`, no permissions). They are now asked right after the
+//          caller is resolved (staff or diner), before the drop-off, table, session and menu checks,
+//          instead of after pricing: a delivery refused for want of a time was refused before too,
+//          only now it is told this reason even when another refusal would have come first (the
+//          table-order refusal is new, so it has no "before"). The open check still
+//          comes before them, so a table order naming a time outside opening hours still answers
+//          branch_closed_at_scheduled_time.
+//        - A Management API / MCP deploy must pass order-timing.ts along with index.ts,
+//          closed-refusal.ts, item-options.ts, asap-delivery.ts, kitchen-lead.ts, card.ts and
+//          _shared/entitlements.ts; the CLI uploads the tree. The test files and
+//          kitchen-lead.cases.ts are not imported by index.ts and need not be passed.
+//        - DEPLOY ORDER: the migration 20261212110000 FIRST, then this function, then the web app
+//          (the storefront's booked pickup). The migration alone changes nothing anyone can reach:
+//          the function before this one refuses every web pickup with a time (pickup_is_asap_only)
+//          before the insert, and counter and POS were never judged by the windows. This function
+//          before the migration would let a pickup outside the windows through and the trigger
+//          would refuse it at insert (409 outside_scheduling_window); only the new storefront sends
+//          one. The storefront before this change never sends a time with a pickup, so it is
+//          unaffected by the new function. The new storefront against the old function would offer
+//          pickup times and every one would be refused with pickup_is_asap_only ("Pickup orders are
+//          prepared right away and cannot be booked for later", still in the storefront's copy for
+//          exactly that window). The admin's relabelled settings can go out with any of them.
 // place-order v11.12 — a booking reaches the kitchen at its Prep time (plus busy mode)
 //   v11.12 (2026-11-16): the owner's decision: "Prep time" (branches.settings.prep_time_min, the
 //        Delivery card's "Prep time (min)") is also when a booked order

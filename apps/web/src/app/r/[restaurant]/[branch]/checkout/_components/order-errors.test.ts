@@ -6,6 +6,7 @@ import {
   ASAP_ORDER_ERRORS,
   NO_PICKUP_ORDER_ERRORS,
   ORDER_ERRORS,
+  PICKUP_ASAP_BOOKABLE_ORDER_ERRORS,
   orderErrorKey,
   placeOrderBody,
   refusedCartPart,
@@ -169,6 +170,10 @@ describe('orderErrorKey', () => {
       ...Object.entries(ASAP_ORDER_ERRORS).map(([from, to]): [string, string] => [`asap:${from}`, to]),
       ...Object.entries(ASAP_NO_BOOKING_ORDER_ERRORS).map(([from, to]): [string, string] => [`asap-no-booking:${from}`, to]),
       ...Object.entries(NO_PICKUP_ORDER_ERRORS).map(([from, to]): [string, string] => [`no-pickup:${from}`, to]),
+      ...Object.entries(PICKUP_ASAP_BOOKABLE_ORDER_ERRORS).map(([from, to]): [string, string] => [
+        `pickup-asap-bookable:${from}`,
+        to,
+      ]),
     ];
     for (const locale of ['en', 'es', 'th', 'vi']) {
       const dir = path.resolve(__dirname, '../../../../../../../messages', locale);
@@ -182,6 +187,54 @@ describe('orderErrorKey', () => {
         expect(typeof value === 'string' && value.length > 0, `${locale}: ${code} -> ${key}`).toBe(true);
       }
     }
+  });
+
+  // docs/PICKUP-SCHEDULING-2026-12-12.md: a pickup can be booked, so its refusals are worded for it.
+  describe('pickup orders', () => {
+    const closed = refusal(409, { error: 'branch_closed' });
+
+    it('a pickup for now refused as closed points at booking when a booking is possible', () => {
+      expect(orderErrorKey(closed, { channel: 'pickup', asap: true, bookable: true })).toBe(
+        'errors.order.branchClosedPickupCanBook',
+      );
+      // No booking to offer, or the order was itself booked: the plain sentence.
+      expect(orderErrorKey(closed, { channel: 'pickup', asap: true, bookable: false })).toBe('errors.order.branchClosed');
+      expect(orderErrorKey(closed, { channel: 'pickup', asap: false, bookable: true })).toBe('errors.order.branchClosed');
+    });
+
+    it('never takes a delivery remap', () => {
+      const deliveryHours = refusal(409, { error: 'delivery_not_available_at_that_time' });
+      expect(orderErrorKey(deliveryHours, { channel: 'pickup', asap: true, bookable: false, pickup: false })).toBe(
+        'errors.order.deliveryNotAvailableAtThatTime',
+      );
+    });
+
+    it('a booked pickup refused at its time reads the channel-neutral sentence', () => {
+      expect(
+        orderErrorKey(refusal(409, { error: 'branch_closed_at_scheduled_time' }), { channel: 'pickup', asap: false }),
+      ).toBe('errors.order.closedAtScheduledTime');
+      for (const locale of ['en', 'es', 'th', 'vi']) {
+        const dir = path.resolve(__dirname, '../../../../../../../messages', locale);
+        const errors = JSON.parse(fs.readFileSync(path.join(dir, 'errors.json'), 'utf8')).order as Record<string, string>;
+        // The sentence used to say "the delivery time you picked"; a booked pickup reaches it now.
+        const deliveryWord: Record<string, string> = { en: 'deliver', es: 'entrega', th: 'จัดส่ง', vi: 'giao' };
+        for (const key of ['closedAtScheduledTime', 'schedulingDisabled']) {
+          expect(errors[key]!.toLowerCase().includes(deliveryWord[locale]!), `${locale}: ${key}`).toBe(false);
+        }
+      }
+    });
+
+    it('a table order naming a time has its own sentence', () => {
+      expect(orderErrorKey(refusal(400, { error: 'scheduling_not_for_channel' }))).toBe(
+        'errors.order.schedulingNotForChannel',
+      );
+    });
+
+    it('an old place-order refusing a booked pickup keeps its sentence', () => {
+      expect(orderErrorKey(refusal(409, { error: 'pickup_is_asap_only', hint: 'invalid_channel' }), { channel: 'pickup' })).toBe(
+        'errors.order.pickupIsAsapOnly',
+      );
+    });
   });
 
   it('knows nothing it was not told', () => {

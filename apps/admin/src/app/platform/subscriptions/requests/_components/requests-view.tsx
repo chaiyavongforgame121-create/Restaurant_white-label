@@ -20,7 +20,13 @@
 //
 // The two money figures are shown apart and never summed (the owner's rule): what
 // is payable ONCE if this is approved — already net of any code — and what the
-// store will pay every month afterwards.
+// store will pay every month afterwards, net of a monthly discount, with the list
+// price beside it (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-12-12.md).
+//
+// A request that a discount brings to $0 today and $0 a month never waits here: the
+// server activates it the moment it is filed (auto_approved). It still shows under
+// Approved, labelled as activated automatically, so nobody goes looking for who
+// approved it.
 //
 // Card payments (docs/PLATFORM-BILLING-STRIPE-2026-09-26.md) settle themselves: a request
 // the merchant is paying by card (rail 'stripe') is approved by the payment, never by
@@ -64,7 +70,9 @@ import { PlatformNav } from '../../../_components/platform-nav';
 import {
   billingErrorOf,
   decisionErrorKey,
+  cents,
   formatMoney,
+  requestMonthly,
   requestOneTime,
   requestSeats,
   sellableCatalog,
@@ -157,7 +165,9 @@ export function RequestsView({
       </header>
       <PlatformNav />
 
-      <div className="mb-4 flex gap-2">
+      {/* Wraps: four pills in Spanish or Vietnamese are wider than a 375px phone. Each is 44px
+          tall below lg, a thumb's target; from lg they keep their compact height. */}
+      <div className="mb-4 flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <button
             key={f.value}
@@ -165,7 +175,7 @@ export function RequestsView({
             onClick={() =>
               router.push(`/platform/subscriptions/requests${f.value ? `?status=${f.value}` : ''}`)
             }
-            className={`focus-ring rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+            className={`focus-ring rounded-full px-3 py-1.5 text-sm font-medium transition-colors max-lg:inline-flex max-lg:min-h-touch max-lg:items-center ${
               status === f.value
                 ? 'bg-primary/10 text-primary'
                 : 'text-muted-foreground hover:bg-muted'
@@ -243,6 +253,9 @@ function RequestCard({
 
   const seats = requestSeats(request.branch_seats);
   const oneTime = requestOneTime(request);
+  const monthly = requestMonthly(request);
+  // Activated by the server when it was filed: a discount brought it to $0 today and $0 a month.
+  const autoApproved = request.auto_approved && request.status === 'approved';
 
   const perMonth = (amount: string) =>
     t.rich('perMonth', {
@@ -314,6 +327,8 @@ function RequestCard({
           >
             {t(`stripe.requests.${rail.badge}`)}
           </Badge>
+        ) : autoApproved ? (
+          <Badge variant="success">{t('requests.status.autoApproved', { zero: money(0) })}</Badge>
         ) : (
           <Badge
             variant={
@@ -341,15 +356,17 @@ function RequestCard({
         <span>{t('requests.asking', { seats })}</span>
       </div>
 
-      {/* Two totals, never one. Paid once today, then every month. */}
+      {/* Two totals, never one. Paid once today, then every month. min-w-0 and break-words on
+          the code lines: a code is one word of up to 40 characters, and a grid item is otherwise as
+          wide as its longest word — wider than a phone's single column. */}
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl bg-muted/50 px-3 py-2.5">
+        <div className="min-w-0 rounded-xl bg-muted/50 px-3 py-2.5">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">
             {t('requests.payOnce')}
           </p>
           <p className="font-display text-xl font-bold tabular-nums">{money(oneTime.net)}</p>
           {oneTime.code ? (
-            <p className="mt-0.5 text-xs text-success">
+            <p className="mt-0.5 break-words text-xs text-success">
               {t('requests.discountApplied', {
                 code: oneTime.code,
                 amount: money(oneTime.discount),
@@ -359,30 +376,49 @@ function RequestCard({
           ) : request.discount_code ? (
             // A code was typed and took nothing off — worth saying, because the
             // merchant may well believe they got a discount.
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 break-words text-xs text-muted-foreground">
               {t('requests.discountNothingOff', { code: request.discount_code })}
             </p>
           ) : oneTime.net === 0 ? (
             <p className="mt-0.5 text-xs text-muted-foreground">{t('requests.nothingOnce')}</p>
           ) : null}
         </div>
-        <div className="rounded-xl bg-muted/50 px-3 py-2.5">
+        <div className="min-w-0 rounded-xl bg-muted/50 px-3 py-2.5">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">
             {t('requests.thenMonthly')}
           </p>
           <p className="font-display text-xl font-bold tabular-nums">
-            {perMonth(money(request.monthly_total))}
+            {perMonth(money(monthly.net))}
           </p>
+          {monthly.discount > 0 && (
+            // What comes off each month and for how long, with the list price it comes off.
+            <p className="mt-0.5 text-xs text-success">
+              {monthly.months === null
+                ? t('requests.monthlyOffEvery', { amount: money(monthly.discount), list: money(monthly.list) })
+                : t('requests.monthlyOffFor', {
+                    amount: money(monthly.discount),
+                    list: money(monthly.list),
+                    count: monthly.months,
+                  })}
+            </p>
+          )}
         </div>
       </div>
 
       {request.note && (
         <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-sm">{request.note}</p>
       )}
-      {request.decision_note && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {t('requests.decisionNote', { note: request.decision_note })}
+      {autoApproved ? (
+        // Nobody decided it, so there is no decision note to show — only why it started itself.
+        <p className="mt-3 rounded-xl bg-success/10 px-3 py-2 text-sm text-success">
+          {t('requests.autoApprovedNote', { zero: money(0) })}
         </p>
+      ) : (
+        request.decision_note && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {t('requests.decisionNote', { note: request.decision_note })}
+          </p>
+        )
       )}
 
       {rail.note && (
@@ -435,15 +471,20 @@ function RequestCard({
           while its payment window is open. */}
       {pending && (rail.canApprove || rail.canReject) && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
+          {/* A row of its own on a phone (Approve and Reject wrap below it), the old 12rem floor
+              from sm up. 16px text below lg: iOS zooms the page into a smaller field on focus. From
+              lg it is the compact size it always was; a touch screen that wide (an iPad) still gets
+              16px from the pointer: coarse rule in app/globals.css. */}
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t('requests.notePlaceholder')}
-            className="h-10 min-w-[12rem] flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus-visible:border-primary"
+            className="h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-base outline-none focus-visible:border-primary sm:w-auto sm:min-w-[12rem] sm:flex-1 lg:h-10 lg:text-sm"
           />
           {rail.canApprove && (
             <Button
               size="sm"
+              className="h-11 lg:h-9"
               loading={busy === 'approve'}
               disabled={busy !== null}
               onClick={() => decide(true)}
@@ -456,6 +497,7 @@ function RequestCard({
             <Button
               size="sm"
               variant="ghost"
+              className="h-11 lg:h-9"
               loading={busy === 'reject'}
               disabled={busy !== null}
               onClick={() => decide(false)}
@@ -583,6 +625,17 @@ interface PackageDiff {
   daysLost: number;
 }
 
+/**
+ * What the request's selection costs each month at today's catalog prices, after the monthly
+ * discount it was filed with. The discount is the amount the server priced then; when the list
+ * has not moved, this is exactly the request's own net figure.
+ */
+function netMonthly(listToday: number | null, request: BillingRequest): number {
+  const filed = requestMonthly(request);
+  if (listToday === null) return filed.net;
+  return cents(Math.max(0, listToday - filed.discount));
+}
+
 function planName(catalog: BillingProduct[], code: string, noPackage: string): string {
   if (code === 'none') return noPackage;
   return catalog.find((p) => p.code === code)?.name ?? code;
@@ -642,10 +695,13 @@ function packageDiff(
     adds: gainedFeatures.map((k) => featureLabel(k, locale)),
     seatsFrom: ent.branchSeats,
     seatsTo: next.branchSeats,
+    // Net to net: entitlements and the request both carry the monthly total after the running
+    // discount (or the request's own), so the catalog's list price has that discount taken off
+    // before it is compared. With no active product to price from, the request's own figure
+    // stands in rather than $0.
     totalFrom: ent.monthlyTotal,
-    // With no active product to price from, the request's own figure stands in rather than $0.
-    totalTo: sellableMonthlyTotal(next, catalog) ?? Number(request.monthly_total ?? 0),
-    requestedTotal: Number(request.monthly_total ?? 0),
+    totalTo: netMonthly(sellableMonthlyTotal(next, catalog), request),
+    requestedTotal: requestMonthly(request).net,
     oneTimeNet: requestOneTime(request).net,
     discountCode: requestOneTime(request).code,
     paidFrom: live ? ent.entitledThrough : null,

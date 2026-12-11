@@ -150,11 +150,24 @@ export interface DashboardScheduledOrder {
 }
 
 /**
- * A Schedule Delivery booking: channel `delivery` with a booked time. The storefront offers
- * delivery only this way (place-order refuses an ASAP delivery from a customer), so this is
- * every delivery a diner has booked, whatever state it has reached since.
+ * The channels a customer can book for a day and time on the storefront: delivery since
+ * 2026-09, pickup since the owner's request of 2026-12-12 ("customers can book a pickup for
+ * later"). Each booked order on one of them is listed by the Bookings read; the pre-order read
+ * takes every other channel. Both reads are built from this one list, so a booking is never
+ * listed twice and never dropped between them.
+ */
+export const DASHBOARD_BOOKING_CHANNELS = ['delivery', 'pickup'] as const;
+export type DashboardBookingChannel = (typeof DASHBOARD_BOOKING_CHANNELS)[number];
+
+/**
+ * A booking a customer made on the storefront: a delivery or a pickup with a booked time,
+ * whatever state it has reached since. Named for the delivery bookings it first carried (the
+ * dashboard page still reads it as `scheduledDeliveries`); since 2026-12-12 it carries booked
+ * pickups too, told apart by `channel`. For a delivery the booked time is when the rider collects
+ * the food here; for a pickup, when the customer does. Either way the food is due ready then.
  */
 export interface DashboardScheduledDelivery extends DashboardScheduledOrder {
+  channel: DashboardBookingChannel;
   /** A transfer booking whose slip nobody has approved yet: it cannot leave `pending`. */
   awaiting_payment: boolean;
 }
@@ -205,8 +218,8 @@ export interface DashboardScope {
   /** How far ahead a booking counts as "approaching". */
   scheduledWithinMs: number;
   /**
-   * How long after its booked time an unfinished Schedule Delivery booking stays listed. A
-   * delivery due twenty minutes ago that is still in the kitchen is the most urgent row of the
+   * How long after its booked time an unfinished booking (delivery or pickup) stays listed. A
+   * booking due twenty minutes ago that is still in the kitchen is the most urgent row of the
    * lot, so the list cannot simply start at now().
    */
   scheduledDeliveryLateWindowMs: number;
@@ -224,7 +237,9 @@ export interface DashboardSnapshot {
   lowStock: DashboardBucket<DashboardStockItem>;
   riderQueue: DashboardBucket<DashboardRiderQueueRow>;
   withdrawals: DashboardBucket<DashboardWithdrawal>;
+  /** Pre-orders on a channel the storefront does not book (dine-in, QR), due soon. */
   scheduled: DashboardBucket<DashboardScheduledOrder>;
+  /** Every booked delivery and pickup still to go out (DashboardScheduledDelivery). */
   scheduledDeliveries: DashboardBucket<DashboardScheduledDelivery>;
 }
 
@@ -250,7 +265,7 @@ const REFUND_ROW_LIMIT = ACTION_ROW_LIMIT;
  * read: a booking nobody has accepted, sitting eleventh in line, still has to count.
  */
 const SCHEDULED_DELIVERY_ROW_LIMIT = 50;
-/** Every status a booking passes through before it is delivered or called off. */
+/** Every status a booking passes through before it is delivered, collected or called off. */
 const UNFINISHED_ORDER_STATUSES = [
   'pending',
   'confirmed',
@@ -397,15 +412,17 @@ export async function loadBranchDashboard(
           .limit(ACTION_ROW_LIMIT)
       : null,
 
-    // Every other pre-order. Schedule Delivery bookings have their own read below and their own
-    // group on the dashboard, so they are left out here rather than listed twice; what remains is
-    // a booked pickup or dine-in the counter took. Filtered in the query, not in the model, so
-    // the exact count still means what the bucket says.
+    // Every other pre-order. Storefront bookings (delivery, and pickup since 2026-12-12) have
+    // their own read below and their own group on the dashboard, so they are left out here rather
+    // than listed twice; what remains is a dine-in or QR order staff took with a time on it.
+    // Filtered in the query, not in the model, so the exact count still means what the bucket
+    // says. This used to exclude delivery alone, when a booked pickup could only come from the
+    // counter; with pickups booked online they would have shown here AND in Bookings.
     supabase
       .from('orders')
       .select('id, order_number, status, held, scheduled_for, customer_name', { count: 'exact' })
       .eq('branch_id', branchId)
-      .neq('channel', 'delivery')
+      .not('channel', 'in', `(${DASHBOARD_BOOKING_CHANNELS.join(',')})`)
       .not('scheduled_for', 'is', null)
       .gte('scheduled_for', nowIso)
       .lte('scheduled_for', soonIso)
@@ -413,17 +430,21 @@ export async function loadBranchDashboard(
       .order('scheduled_for', { ascending: true })
       .limit(ACTION_ROW_LIMIT),
 
-    // Schedule Delivery bookings still to be delivered, soonest first, from a little before now
-    // (see scheduledDeliveryLateWindowMs) with no upper bound: a booking for next Saturday is
-    // exactly what the owner wants to see coming. Every unfinished status, not just pending and
-    // confirmed, so the list also says which bookings are already cooking or on the road.
+    // Storefront bookings still to go out — booked deliveries and, since 2026-12-12, booked
+    // pickups — soonest first, from a little before now (see scheduledDeliveryLateWindowMs) with
+    // no upper bound: a booking for next Saturday is exactly what the owner wants to see coming.
+    // Every unfinished status, not just pending and confirmed, so the list also says which
+    // bookings are already cooking, waiting at the pass or on the road. A booked pickup used to
+    // reach the dashboard only through the three-hour pre-order read above, and only once it
+    // needed someone; tomorrow's pickups were nowhere.
     supabase
       .from('orders')
-      .select('id, order_number, status, held, awaiting_payment, scheduled_for, customer_name', {
-        count: 'exact',
-      })
+      .select(
+        'id, order_number, status, channel, held, awaiting_payment, scheduled_for, customer_name',
+        { count: 'exact' },
+      )
       .eq('branch_id', branchId)
-      .eq('channel', 'delivery')
+      .in('channel', [...DASHBOARD_BOOKING_CHANNELS])
       .not('scheduled_for', 'is', null)
       .gte('scheduled_for', lateSinceIso)
       .in('status', [...UNFINISHED_ORDER_STATUSES])
@@ -615,6 +636,9 @@ export async function loadBranchDashboard(
       id: String(o.id),
       order_number: String(o.order_number ?? ''),
       status: String(o.status ?? ''),
+      // The read asks for these two channels only; a pickup is said so, anything else is read as
+      // the delivery this bucket always carried, so no row is worded as something it is not.
+      channel: o.channel === 'pickup' ? ('pickup' as const) : ('delivery' as const),
       held: !!o.held,
       awaiting_payment: !!o.awaiting_payment,
       scheduled_for: String(o.scheduled_for),

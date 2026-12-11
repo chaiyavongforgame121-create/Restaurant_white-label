@@ -19,7 +19,7 @@ import { formatPhone,
   type CustomerSortKey,
 } from '@favornoms/shared';
 import { Badge, Card, EmptyState, cn } from '@favornoms/ui';
-import { AlertTriangle, ChevronDown, ChevronUp, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, MapPin, Phone, Search, UserRound } from 'lucide-react';
 import { getBranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { CustomerDrawer } from './_components/customer-drawer';
@@ -113,7 +113,7 @@ export default async function CustomersPage({ params, searchParams }: Props) {
 
   return (
     <div className="container max-w-6xl py-8">
-      <header className="mb-6 px-2 pl-16 lg:px-0">
+      <header className="mb-6 px-2 lg:px-0">
         <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
         <p className="mt-1 text-muted-foreground">
           {q ? t('summaryFiltered', { count: total, query: q }) : t('summary', { count: total })}
@@ -142,19 +142,21 @@ export default async function CustomersPage({ params, searchParams }: Props) {
               defaultValue={q ?? ''}
               maxLength={80}
               placeholder={t('search.placeholder')}
-              className="focus-ring h-10 w-full rounded-full border border-border bg-card pl-9 pr-3 text-sm"
+              // 16px on a touch screen, where iOS zooms the page into any field set smaller; 44px
+              // tall on a phone, like the button beside it.
+              className="focus-ring h-10 w-full rounded-full border border-border bg-card pl-9 pr-3 text-sm max-sm:h-11 [@media(pointer:coarse)]:text-base"
             />
           </label>
           <button
             type="submit"
-            className="focus-ring inline-flex h-10 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+            className="focus-ring inline-flex h-10 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground max-sm:h-11"
           >
             {t('search.submit')}
           </button>
           {q ? (
             <Link
               href={listHref(basePath, { sort, dir })}
-              className="focus-ring text-sm font-semibold text-primary hover:underline"
+              className="focus-ring inline-flex items-center text-sm font-semibold text-primary hover:underline max-sm:min-h-touch"
             >
               {t('search.clear')}
             </Link>
@@ -208,7 +210,9 @@ export default async function CustomersPage({ params, searchParams }: Props) {
         />
       ) : (
         <>
-          <Card className="overflow-hidden">
+          {/* From md the table; below it the cards further down. The table needs 1000px for its
+              eight columns, which on a phone was a sideways scroll to reach spend or last seen. */}
+          <Card className="hidden overflow-hidden md:block">
             <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-sm">
               <thead className="bg-muted/50 text-left text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
@@ -314,6 +318,95 @@ export default async function CustomersPage({ params, searchParams }: Props) {
               </tbody>
             </table></div>
           </Card>
+
+          {/* Phones (below md): one card per customer with what the table's columns say. Spend (only
+              for a viewer the table shows it to) sits top right, as the total does on the Orders
+              cards; the whole card opens the same drawer the name does in the table. The column
+              headings cannot sort here, so the sort controls above do. */}
+          <ul className="space-y-3 px-2 md:hidden" aria-label={t('title')}>
+            {customers.map((c) => (
+              <li key={c.id}>
+                <Link
+                  href={listHref(basePath, listState, c.id)}
+                  scroll={false}
+                  className="focus-ring block rounded-2xl border border-border/60 bg-card p-4 text-sm text-card-foreground shadow-soft transition-colors hover:bg-muted/30 active:bg-muted/40"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">
+                        {c.name ?? <span className="text-muted-foreground">{t('unnamed')}</span>}
+                      </p>
+                      {c.name_source === 'order' ? (
+                        <p className="truncate text-xs text-muted-foreground">{t('nameFromOrder')}</p>
+                      ) : c.email && c.name_source === 'profile' ? (
+                        <p className="truncate text-xs text-muted-foreground">{c.email}</p>
+                      ) : null}
+                    </div>
+                    {showSpend && (
+                      <p className="shrink-0 text-right">
+                        <span className="sr-only">{t('columns.spent')}: </span>
+                        <span className="font-display text-lg font-bold text-primary">{formatCurrency(c.total_spent)}</span>
+                      </p>
+                    )}
+                  </div>
+                  {c.phone ? (
+                    <p className="mt-2 flex min-w-0 flex-wrap items-center gap-x-1.5">
+                      <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="sr-only">{t('columns.phone')}: </span>
+                      <span className="whitespace-nowrap">{formatPhone(c.phone)}</span>
+                      {c.phone_from_order ? (
+                        <span className="text-xs text-muted-foreground">· {t('phoneFromOrder')}</span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {c.address ? (
+                    <div className="mt-1.5 flex min-w-0 items-start gap-1.5">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      <div className="min-w-0">
+                        <span className="sr-only">{t('columns.address')}: </span>
+                        <span className="line-clamp-2 break-words">{c.address}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {c.address_source === 'delivered' && c.address_at
+                            ? t('address.lastDelivered', { date: fmtDate(c.address_at) })
+                            : t('address.saved')}
+                          {c.saved_address_count > 1
+                            ? ` · ${t('address.moreSaved', { count: c.saved_address_count - 1 })}`
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/40 pt-3 text-xs">
+                    <div className="min-w-0">
+                      <dt className="text-muted-foreground">{t('columns.orders')}</dt>
+                      <dd className="mt-0.5 text-sm font-semibold tabular-nums">{c.total_orders}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-muted-foreground">{t('columns.points')}</dt>
+                      <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm">
+                        {c.points_balance != null ? (
+                          <>
+                            <span className="tabular-nums">{t('points', { points: c.points_balance })}</span>
+                            {c.tier ? <Badge variant="neutral">{tierName(c.tier)}</Badge> : null}
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-muted-foreground">{t('columns.lastSeen')}</dt>
+                      <dd className="mt-0.5 text-sm">{c.last_order_at ? fmtDate(c.last_order_at) : t('never')}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-muted-foreground">{t('columns.joined')}</dt>
+                      <dd className="mt-0.5 text-sm text-muted-foreground">{fmtDate(c.created_at)}</dd>
+                    </div>
+                  </dl>
+                </Link>
+              </li>
+            ))}
+          </ul>
           <p className="mt-2 px-2 text-xs text-muted-foreground lg:px-0">
             {showSpend ? t('legend') : t('legendNoSpend')}
           </p>

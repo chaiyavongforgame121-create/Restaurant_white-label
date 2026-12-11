@@ -157,6 +157,8 @@
       "trialEnds": "Fin de la prueba",
       "paidOnce": "Pagado una vez"
     },
+    "monthlyDiscountEvery": "Con el código {code}: {amount} menos al mes sobre el precio de lista de {list}, todos los meses",
+    "monthlyDiscountUntil": "Con el código {code}: {amount} menos al mes sobre el precio de lista de {list}, hasta el {date}",
     "close": "Cerrar",
     "changePackage": "Cambiar paquete",
     "featureSwitches": "Interruptores de funciones",
@@ -227,12 +229,14 @@
       "pending": "pendiente",
       "approved": "aprobada",
       "rejected": "rechazada",
-      "cancelled": "cancelada"
+      "cancelled": "cancelada",
+      "autoApproved": "activada automáticamente ({zero})"
     },
     "empty": "No hay nada aquí.",
     "thisRestaurant": "este restaurante",
     "requested": "Solicitado",
     "decisionNote": "Nota de la decisión: {note}",
+    "autoApprovedNote": "Un descuento la dejó en {zero} hoy y {zero} al mes, así que se activó sola en cuanto se envió: nadie la aprobó.",
     "loadFailed": "No se pudo cargar el paquete actual de {name}, así que esta tarjeta no puede mostrar qué quita la aprobación. Aprobar reemplaza lo que tengan ahora.",
     "notePlaceholder": "Nota (opcional)",
     "approve": "Aprobar y activar",
@@ -267,6 +271,8 @@
     "discountApplied": "El código {code} descontó {amount} de {list}",
     "discountNothingOff": "El código {code} no descontó nada.",
     "nothingOnce": "No hay nada que pagar una vez: ya está todo comprado.",
+    "monthlyOffEvery": "{amount} de descuento cada mes (precio de lista {list}/mes)",
+    "monthlyOffFor": "{amount} de descuento al mes durante {count, plural, one {# mes} other {# meses}} (precio de lista {list}/mes)",
     "marksPaid": "Marca {amount} de cargos únicos como pagados",
     "keepsCode": "El código {code} queda usado: su uso se reservó cuando el comercio envió esta solicitud"
   },
@@ -279,16 +285,18 @@
     "metaTitle": "Códigos de descuento · FavorNoms",
     "title": "Códigos de descuento",
     "subtitle": "Los códigos que repartes. El servidor calcula el importe de cada uno.",
-    "oneTimeOnly": "<strong>Los códigos solo descuentan los cargos únicos</strong>: la configuración inicial y la configuración de cada sucursal adicional. Nunca cambian la cuenta mensual.",
+    "howCodesWork": "<strong>Un código descuenta los cargos únicos que indica</strong>: la configuración inicial y la de cada sucursal adicional. <strong>Si marcas «También la cuenta mensual»</strong>, también descuenta toda la cuenta mensual, cada mes o durante los meses que indiques. Una solicitud que un código deja en {zero} hoy y {zero} al mes se activa al instante, sin aprobación.",
     "newCode": "Nuevo código",
     "emptyTitle": "Aún no hay códigos",
-    "emptyBody": "Crea uno cuando quieras rebajar lo que un restaurante paga para empezar.",
+    "emptyBody": "Crea uno cuando quieras rebajar lo que un restaurante paga para empezar o su cuenta mensual.",
     "loadFailedTitle": "No se pudieron leer los códigos",
     "loadFailedBody": "No significa que no haya códigos: la lista no se cargó. Inténtalo de nuevo en un momento.",
     "retry": "Reintentar",
     "givesPercent": "{value}% de descuento",
     "givesFixed": "{amount} de descuento",
     "appliesAll": "Todos los cargos únicos",
+    "appliesMonthlyEvery": "Cuenta mensual (cada mes)",
+    "appliesMonthlyFor": "Cuenta mensual ({count, plural, one {# mes} other {# meses}})",
     "charge": {
       "firstSetup": "Configuración inicial",
       "extraBranch": "Configuración de sucursal adicional"
@@ -304,12 +312,13 @@
       "appliesTo": "Se aplica a",
       "used": "Usos",
       "perRestaurant": "Por restaurante",
-      "givenAway": "Descontado"
+      "givenAway": "Descontado (pagos únicos)"
     },
     "usedUnlimited": "{count} (sin tope)",
     "usedOfMax": "{count} de {max}",
     "perRestaurantValue": "{count, plural, one {# vez} other {# veces}}",
     "reservedNote": "Otros {amount} están reservados en solicitudes que esperan aprobación o un pago con tarjeta.",
+    "monthlyGivenNote": "Además, {amount} al mes en cuentas mensuales, en {count, plural, one {# uso} other {# usos}}, mientras dure cada uno.",
     "unsoldNote": "Incluye un cargo que ya no se vende ({names}), así que nunca se descuenta de él. Edita el código para quitarlo.",
     "windowBetween": "{from} → {to}",
     "windowFrom": "Desde {from}, sin fecha de fin",
@@ -320,7 +329,7 @@
     "reactivate": "Reactivar",
     "confirmDeactivate": {
       "title": "¿Apagar {code}?",
-      "body": "Después de esto nadie podrá aplicarlo. Las solicitudes que ya se enviaron con él conservan su descuento cuando las apruebes. Se queda en esta página con todo lo que ya ha descontado: un código que se ha usado no se borra nunca.",
+      "body": "Después de esto nadie podrá aplicarlo. Las solicitudes que ya se enviaron con él conservan su descuento cuando las apruebes, y los restaurantes que ya reciben su parte mensual la conservan hasta que termine. Se queda en esta página con todo lo que ya ha descontado: un código que se ha usado no se borra nunca.",
       "confirm": "Apagarlo"
     },
     "usesTitle": "Dónde se usó",
@@ -330,6 +339,8 @@
     "reservedPayment": "Reservado · pendiente del pago con tarjeta",
     "reservedOpen": "Reservado · solicitud aún abierta",
     "onRequest": "solicitud {id}",
+    "useMonthlyEvery": "Cuenta mensual: {amount} de descuento al mes, cada mes",
+    "useMonthlyFor": "Cuenta mensual: {amount} de descuento al mes durante {count, plural, one {# mes} other {# meses}}",
     "form": {
       "newTitle": "Nuevo código",
       "editTitle": "Editar código",
@@ -348,6 +359,11 @@
       "productChip": "{name} ({amount} una vez)",
       "removeUnsold": "Quitar {name}: ya no se vende",
       "unsoldHint": "Los cargos tachados ya no se venden, así que este código nunca se descuenta de ellos. Haz clic en uno para quitarlo.",
+      "monthlyChip": "También la cuenta mensual ({amount}/mes por sucursal)",
+      "monthlyChipPlain": "También la cuenta mensual",
+      "monthlyHint": "Si lo marcas, el mismo descuento también se aplica a toda la cuenta mensual (todas las sucursales), no solo a los cargos únicos de arriba.",
+      "monthlyMonths": "Durante cuántos meses",
+      "monthlyMonthsHint": "En blanco significa cada mes, mientras dure el plan. O de 1 a 120.",
       "maxRedemptions": "Usos totales",
       "maxRedemptionsHint": "Déjalo en blanco para no poner tope.",
       "perRestaurant": "Usos por restaurante",
@@ -368,6 +384,7 @@
       "codeDuplicate": "Ese código ya existe. Elige otro.",
       "valueRequired": "Indica cuánto descuenta el código.",
       "percentRange": "Un porcentaje no puede ser mayor que 100.",
+      "monthlyMonths": "Los meses deben ser un número entero de 1 a 120, o quedar en blanco para cada mes.",
       "maxRedemptions": "Los usos totales deben ser un número entero de 1 o más, o quedar en blanco.",
       "perRestaurantLimit": "Los usos por restaurante deben ser un número entero de 1 o más.",
       "datesBackwards": "La fecha de fin es anterior a la de inicio, así que el código nunca se podría usar.",
@@ -597,7 +614,10 @@
           "requestSettled": "Paquete pagado y activado",
           "settleFailed": "Pagado, pero no se pudo aplicar el paquete",
           "staleRefunded": "Pago obsoleto reembolsado",
-          "accessExpired": "Acceso vencido"
+          "accessExpired": "Acceso vencido",
+          "requestAutoApproved": "Solicitud activada automáticamente (nada que pagar)",
+          "autoRenewed": "Mes gratis renovado automáticamente",
+          "monthlyDiscountEnded": "Terminó el descuento mensual"
         }
       }
     }

@@ -48,6 +48,9 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   ['scheduled_too_soon', 'errors.order.scheduledTooSoon'],
   ['scheduled_too_far', 'errors.order.scheduledTooFar'],
   ['scheduling_disabled', 'errors.order.schedulingDisabled'],
+  // place-order v11.13: a table order (dine-in, QR) naming a time. The storefront never sends one,
+  // so this is a hand-made request or a bug; the sentence says what is true at a table.
+  ['scheduling_not_for_channel', 'errors.order.schedulingNotForChannel'],
   ['invalid_scheduled_for', 'errors.order.invalidScheduledFor'],
   ['delivery_out_of_range', 'errors.order.deliveryOutOfRange'],
   ['payment_method_not_accepted', 'errors.order.paymentMethodNotAccepted'],
@@ -67,11 +70,13 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   // There is no table field to send them back to any more — the order reached the server
   // without a table because the pin was gone by the time they pressed the button.
   ['table_required', 'errors.order.tableRequired'],
-  // place-order refuses a booked pickup from a customer (pickup is always now). Since v11.9 it
-  // refuses an ASAP delivery again (delivery_must_be_scheduled), at a branch that has not ticked
-  // "Accept ASAP delivery orders" (docs/ASAP-AND-SCHEDULING-2026-10-25.md §1): the checkout hides
-  // the box there, so this is a checkout left open while the merchant unticked it. The submit
-  // handler then hides the box and points at the pickers; this is the sentence. Both must come
+  // Since v11.9 place-order refuses an ASAP delivery (delivery_must_be_scheduled) at a branch that
+  // has not ticked "Accept ASAP delivery orders" (docs/ASAP-AND-SCHEDULING-2026-10-25.md §1): the
+  // checkout hides the box there, so this is a checkout left open while the merchant unticked it.
+  // The submit handler then hides the box and points at the pickers; this is the sentence.
+  // pickup_is_asap_only is what place-order before v11.13 answered a booked pickup with
+  // (docs/PICKUP-SCHEDULING-2026-12-12.md). The function is deployed before this storefront, so
+  // only a deploy out of order reaches it; its sentence stays for that window. Both must come
   // before invalid_channel: place-order puts that code in the same body as a `hint`, so the
   // specific sentence wins instead of the generic one.
   ['delivery_must_be_scheduled', 'errors.order.deliveryMustBeScheduled'],
@@ -156,19 +161,35 @@ export const NO_PICKUP_ORDER_ERRORS: Record<string, string> = {
 };
 
 /**
+ * A pickup for now refused because the branch closed between the last check and the button, where
+ * a pickup can still be booked: "try again during opening hours" would hide the pickers the page
+ * has just put in front of the diner (the submit handler turns the ASAP box off and points at
+ * them). Booked pickups are judged by opening hours too, so nothing here is reached by one.
+ */
+export const PICKUP_ASAP_BOOKABLE_ORDER_ERRORS: Record<string, string> = {
+  'errors.order.branchClosed': 'errors.order.branchClosedPickupCanBook',
+};
+
+/**
  * The message key for a place-order failure, or null when it carries no code we know.
- * `asap`: the order was an ASAP delivery (no scheduled_for), which picks the "right now" wording
- * where the two differ (ASAP_ORDER_ERRORS). `bookable`: a delivery time could be chosen instead;
- * false picks the wording that does not offer one (ASAP_NO_BOOKING_ORDER_ERRORS). `pickup`: Pickup
- * can be ordered instead; false picks the wording that does not offer it (NO_PICKUP_ORDER_ERRORS).
- * Each flag changes nothing when it is left out.
+ * `channel`: the order's way to order; the delivery remaps below are for deliveries and the pickup
+ * one for pickups (left out, the delivery ones apply, as before pickup could be booked).
+ * `asap`: the order was for now (no scheduled_for), which picks the "right now" wording where the
+ * two differ (ASAP_ORDER_ERRORS). `bookable`: a time could be chosen instead on the same channel;
+ * false picks the wording that does not offer one (ASAP_NO_BOOKING_ORDER_ERRORS), true on an ASAP
+ * pickup picks PICKUP_ASAP_BOOKABLE_ORDER_ERRORS. `pickup`: Pickup can be ordered instead (now or
+ * booked); false picks the wording that does not offer it (NO_PICKUP_ORDER_ERRORS). Each flag
+ * changes nothing when it is left out.
  */
 export function orderErrorKey(
   msg: string,
-  context: { asap?: boolean; bookable?: boolean; pickup?: boolean } = {},
+  context: { channel?: 'pickup' | 'delivery'; asap?: boolean; bookable?: boolean; pickup?: boolean } = {},
 ): string | null {
   const key = orderErrorKeyFor(msg);
   if (!key) return null;
+  if (context.channel === 'pickup') {
+    return context.asap && context.bookable === true ? (PICKUP_ASAP_BOOKABLE_ORDER_ERRORS[key] ?? key) : key;
+  }
   const timed = context.asap
     ? ((context.bookable === false ? ASAP_NO_BOOKING_ORDER_ERRORS : ASAP_ORDER_ERRORS)[key] ?? key)
     : key;
