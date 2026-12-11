@@ -17,6 +17,7 @@ import {
   appliedMonthly,
   branchRows,
   canQuote,
+  seatsOnSale,
   carriedQuote,
   carriedQuoteKey,
   carriesMonthlyDiscount,
@@ -712,10 +713,10 @@ describe('the catalog is the only price list', () => {
     expect(canQuote(CATALOG, 'base')).toBe(true);
   });
 
-  it('refuses to quote when the plan or the additional branch is missing', () => {
+  it('refuses to quote when the plan is missing, or the additional branch when a seat is needed', () => {
     const without = (code: string) => CATALOG.filter((p) => p.code !== code);
     expect(canQuote(without('base'), 'base')).toBe(false);
-    expect(canQuote(without('extra_branch'), 'base')).toBe(false);
+    expect(canQuote(without('extra_branch'), 'base', 2)).toBe(false);
     // An add-on that happens to share the plan's code is not the plan.
     expect(canQuote([...without('base'), product({ code: 'base' })], 'base')).toBe(false);
   });
@@ -723,6 +724,18 @@ describe('the catalog is the only price list', () => {
   // The page reads active products only, and the delivery product is inactive since
   // 2026-10-24. Requiring it put every merchant on "Prices unavailable" — a suspended one too,
   // for whom this page is the only way back.
+// The platform switched the additional branch off on 2026-11-27 (merchants read active products
+  // only). A one-branch package never prices a seat, so it is still quoted; a bigger one is not.
+  it('quotes a one-branch package when the additional branch is not for sale', () => {
+    const noSeat = CATALOG.filter((p) => p.code !== 'extra_branch');
+    expect(seatsOnSale(noSeat)).toBe(false);
+    expect(seatsOnSale(CATALOG)).toBe(true);
+    expect(canQuote(noSeat, 'base')).toBe(true);
+    expect(canQuote(noSeat, 'base', 1)).toBe(true);
+    expect(canQuote(noSeat, 'base', 3)).toBe(false);
+    expect(canQuote(CATALOG, 'base', 3)).toBe(true);
+  });
+
   it('quotes without the withdrawn delivery product', () => {
     expect(CATALOG.some((p) => p.code === 'delivery')).toBe(false);
     expect(canQuote(CATALOG, 'base')).toBe(true);

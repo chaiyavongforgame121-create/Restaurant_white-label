@@ -146,6 +146,7 @@ import {
   appliedMonthly,
   branchRows,
   canQuote,
+  seatsOnSale,
   carriedQuote,
   carriedQuoteKey,
   carriesMonthlyDiscount,
@@ -426,7 +427,10 @@ export function PlanView({
   const seatPrice = priceOf(catalog, SEAT_CODE);
   // No figure on this page is shown, and nothing is sent, unless the catalog can price the
   // selection — see canQuote().
-  const quotable = canQuote(catalog, sel.planCode);
+  const quotable = canQuote(catalog, sel.planCode, sel.branchSeats);
+  // The additional branch can be switched off in the catalog (not sold): the stepper then cannot
+  // go past the branches already paid for, and no seat price is quoted.
+  const seatsForSale = seatsOnSale(catalog);
 
   const onTrial = isTrialing(entitlements);
   const trialDays = trialDaysLeft(entitlements);
@@ -1307,7 +1311,7 @@ export function PlanView({
           <Card className="p-5">
             <h2 className="font-display text-lg font-bold">{t('branches.title')}</h2>
             <p className="text-sm text-muted-foreground">
-              {quotable
+              {quotable && seatsForSale
                 ? t('branches.subtitle', { price: money(seatPrice.monthly) })
                 : t('branches.subtitleNoPrice')}
             </p>
@@ -1347,13 +1351,16 @@ export function PlanView({
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-lg font-bold">{t('seats.title')}</h2>
-                {quotable && (
+                {quotable && seatsForSale && (
                   <p className="text-sm text-muted-foreground">
                     {t('seats.body', {
                       once: money(seatPrice.once),
                       monthly: money(seatPrice.monthly),
                     })}
                   </p>
+                )}
+                {!seatsForSale && (
+                  <p className="text-sm text-muted-foreground">{t('seats.notForSale')}</p>
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t('seats.usage', {
@@ -1378,7 +1385,10 @@ export function PlanView({
                 <button
                   type="button"
                   aria-label={t('seats.add')}
-                  disabled={sel.branchSeats >= MAX_SEATS}
+                  disabled={
+                    sel.branchSeats >= MAX_SEATS ||
+                    (!seatsForSale && sel.branchSeats >= Math.max(1, entitlements.branchSeats))
+                  }
                   onClick={() => setSeats(sel.branchSeats + 1)}
                   className="focus-ring grid h-11 w-11 place-items-center rounded-full border border-border disabled:opacity-40 lg:h-10 lg:w-10"
                 >

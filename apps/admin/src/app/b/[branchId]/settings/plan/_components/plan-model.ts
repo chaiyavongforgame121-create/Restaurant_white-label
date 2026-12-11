@@ -75,11 +75,24 @@ export function priceOf(catalog: BillingProduct[], code: string): CatalogPrice {
  * The withdrawn delivery product is NOT required. It is inactive since 2026-10-24 and the page
  * reads active products only, so asking for it would put every merchant — a suspended one too,
  * for whom this page is the only way back — on "Prices unavailable".
+ *
+ * Nor is the additional branch, when the selection needs none (branchSeats within the plan's
+ * included seats). The platform switched it off on 2026-11-27, merchants read active products
+ * only, and requiring it put every merchant on "Prices unavailable" — no renewal, no code, no
+ * way back for a suspended one — although a one-branch package never prices a seat. The plan
+ * row alone still tells a failed read (an empty list) from a real one.
  */
-export function canQuote(catalog: BillingProduct[], planCode: string): boolean {
-  const has = (code: string, kind?: string) =>
-    catalog.some((p) => p.code === code && (kind === undefined || p.kind === kind));
-  return has(planCode, 'plan') && has(PRODUCT_EXTRA_BRANCH);
+export function canQuote(catalog: BillingProduct[], planCode: string, branchSeats = 1): boolean {
+  const plan = catalog.find((p) => p.code === planCode && p.kind === 'plan');
+  if (!plan) return false;
+  if (seatsOnSale(catalog)) return true;
+  return Math.max(1, Math.trunc(branchSeats || 1)) <= Math.max(1, plan.included_seats || 1);
+}
+
+/** Whether a branch beyond the plan's own can be bought: the additional-branch product is in the
+ *  catalog the merchant reads (active products only). */
+export function seatsOnSale(catalog: BillingProduct[]): boolean {
+  return catalog.some((p) => p.code === PRODUCT_EXTRA_BRANCH);
 }
 
 /** The catalog's name for a product, falling back to its code rather than to nothing. */
