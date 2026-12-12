@@ -22,6 +22,7 @@ import { PaymentMethodsCard } from './payment-methods-card';
 import { CardPaymentsCard, type CardPaymentsAccountRow } from './card-payments-card';
 import type { CardAccountState } from './card-payments-model';
 import { DeliveryHoursCard } from './delivery-hours-card';
+import { DeliveryModeCard } from './delivery-mode-card';
 import { LocationCard } from './location-card';
 import { ScheduledOrdersCard } from './scheduled-orders-card';
 import { BrandingCard, type BrandingCardData } from './branding-card';
@@ -49,9 +50,7 @@ export function BranchSettings({
   restaurantStorefront,
   branding,
   delivery,
-  deliveryWindows,
   openingHours,
-  scheduleWindows,
   canUseCard,
   canEditSettings,
   cardPayments,
@@ -66,15 +65,11 @@ export function BranchSettings({
    * deliver whatever the switch says (docs/PACKAGING-2026-10-24.md §3).
    */
   delivery: { switchOn: boolean | null; restaurantOff: boolean };
-  /** The Delivery card's saved windows (branch_delivery_hours), null when they could not be read. */
-  deliveryWindows: WeekdayWindow[] | null;
   /** Opening hours as saved (branch_hours; empty is always open), null when they could not be
    *  read. Read by the page so a save in the Opening hours card (router.refresh) reaches the
-   *  Scheduled orders and Delivery cards' previews. */
+   *  Delivery hours card: its "outside opening hours" note, and the week it starts from when
+   *  "Set delivery hours" is picked on an empty grid. */
   openingHours: WeekdayWindow[] | null;
-  /** The Scheduled orders card's saved booking windows (branch_schedule_hours), null when they
-   *  could not be read; the Delivery card says which delivery hours they leave unbookable. */
-  scheduleWindows: WeekdayWindow[] | null;
   canUseCard: boolean;
   /** branch.settings (owner and admin): what patch_branch_settings requires for the cards below. */
   canEditSettings: boolean;
@@ -325,16 +320,13 @@ export function BranchSettings({
             </p>
           )}
 
-          {/* Sits directly after Opening hours on purpose: the picker's available times start
-              from those hours, so the two are read together. With "Limit delivery to set hours"
-              on, delivery times start from the Delivery card's windows instead, hence those
-              windows too; booked pickups always start from opening hours. */}
-          <ScheduledOrdersCard
-            branchId={branch.id}
-            settings={branch.settings}
-            deliveryWindows={deliveryWindows}
-            openingHours={openingHours}
-          />
+          {/* The time settings read together, straight after Opening hours and Closures: Delivery
+              hours (when delivery can be ordered, for now and booked), then Scheduled orders
+              (whether and how far ahead customers can book). Delivery hours is the only place
+              delivery times are set: the Scheduled orders card's own booking windows were retired
+              on 2026-12-12, because two delivery-time settings on two cards confused the owner. */}
+          <DeliveryHoursCard branchId={branch.id} settings={branch.settings} openingHours={openingHours} />
+          <ScheduledOrdersCard branchId={branch.id} settings={branch.settings} />
 
           {/* Delivery is in the plan at every branch, so its settings are always here: a
               merchant can set fees, radius and hours before switching delivery on, and they
@@ -349,13 +341,9 @@ export function BranchSettings({
             canEdit={canEditSettings}
           />
           <DeliverySettingsCard branchId={branch.id} settings={branch.settings} />
-          {/* Grouped with the other delivery settings: hours and who delivers. */}
-          <DeliveryHoursCard
-            branchId={branch.id}
-            settings={branch.settings}
-            openingHours={openingHours}
-            scheduleWindows={scheduleWindows}
-          />
+          {/* Grouped with the other delivery settings; it shared a card with the delivery hours
+              until those moved up beside the other time settings. */}
+          <DeliveryModeCard branchId={branch.id} settings={branch.settings} />
 
           {/* Where the branch's card money is paid, directly above the methods it enables: the
               card method reaches diners only once this account can take charges. */}

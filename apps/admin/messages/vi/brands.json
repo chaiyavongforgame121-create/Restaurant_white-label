@@ -111,7 +111,6 @@
     "openSettings": "Mở cài đặt chi nhánh",
     "combos": "{count, plural, other {# combo}}",
     "stations": "{count, plural, other {# khu bếp}}",
-    "scheduleWindows": "{count, plural, other {# khung giờ nhận đơn đặt trước}}",
     "lookCopied": "Màu sắc, bố cục thực đơn và ảnh bìa",
     "empty": "{name} bắt đầu trống: không có thực đơn, không có giờ mở cửa (mở cả ngày) và dùng cài đặt tiêu chuẩn.",
     "transferOff": "Chuyển khoản đang tắt ở đây: mã QR thanh toán thuộc chi nhánh kia và không được sao chép. Hãy tải lên mã QR của chi nhánh này trong cài đặt, sau đó bật chuyển khoản.",

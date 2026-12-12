@@ -11,9 +11,9 @@ import { ROW_REMOVE_CLS, ROW_TIME_CLS } from './window-row-classes';
 
 // Weekly opening hours (branch_hours). No rows = always open (back-compat).
 // A window whose close time is ≤ its open time crosses midnight (e.g. 22:00–02:00).
-// They decide pickup, dine-in and delivery, except delivery at a branch whose Delivery card
-// limits it to set hours: those windows then decide delivery alone, before opening or after
-// closing included (public.is_branch_open_for, 2026-11-16).
+// They decide pickup, dine-in and delivery, except delivery at a branch whose Delivery hours card
+// has "Set delivery hours" saved: those windows then decide delivery alone, for now and booked,
+// before opening or after closing included (public.is_branch_open_for, 2026-11-16).
 
 interface Window {
   opens_at: string; // 'HH:MM'
@@ -149,8 +149,8 @@ export function HoursEditor({ branchId, timezone }: { branchId: string; timezone
       return;
     }
     setSavedAt(Date.now());
-    // The page reads branch_hours for the Scheduled orders and Delivery cards' previews ("Customers
-    // will see", "outside opening hours"); without this they kept the hours from page load.
+    // The page reads branch_hours for the Delivery hours card (its "outside opening hours" note and
+    // the week "Set delivery hours" starts from); without this it kept the hours from page load.
     router.refresh();
   };
 

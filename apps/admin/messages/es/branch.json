@@ -93,7 +93,7 @@
   },
   "hours": {
     "title": "Horario de atención",
-    "description": "Los pedidos se abren y cierran automáticamente. Sin horario = siempre abierto. Un horario que termina a la misma hora o antes de empezar cruza la medianoche (servicio nocturno).",
+    "description": "Los pedidos se abren y cierran automáticamente. Sin horario = siempre abierto. Un horario que termina a la misma hora o antes de empezar cruza la medianoche (servicio nocturno). Recoger en tienda siempre sigue este horario, y la entrega también, salvo que definas un Horario de entrega.",
     "zoneNotice": "Son horas de <strong>{zone}</strong>, no las de tu dispositivo.",
     "shopClock": "Hora actual en el local: {time}.",
     "loading": "Cargando…",

@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { createTranslator } from 'next-intl';
 import type { WeekdayWindow } from '@favornoms/shared';
 import {
-  bookingPreview,
-  deliveryNotBookable,
+  bookedDeliveryFollows,
+  countWindows,
+  deliveryHoursOn,
   deliveryOutsideOpening,
-  pickupBookingPreview,
-  samePreview,
+  prefillWeek,
   subtractRanges,
+  weekFromWindows,
+  windowsFromWeek,
 } from './delivery-hours-model';
 
 const everyDay = (opens_at: string, closes_at: string): WeekdayWindow[] =>
@@ -19,7 +21,6 @@ const everyDay = (opens_at: string, closes_at: string): WeekdayWindow[] =>
 // and 18:00-19:00.
 const opening = everyDay('09:00', '17:30');
 const deliveryWindows = [...everyDay('08:00', '09:00'), ...everyDay('18:00', '19:00')];
-const bookingWindows = [...everyDay('08:00', '09:00'), ...everyDay('18:00', '19:00')];
 const MONDAY = 1;
 
 describe('subtractRanges', () => {
@@ -59,240 +60,105 @@ describe('deliveryOutsideOpening', () => {
   });
 });
 
-describe('bookingPreview', () => {
-  it('offers the delivery windows when delivery hours are on, opening hours or not', () => {
-    expect(bookingPreview(opening, bookingWindows, MONDAY, true, deliveryWindows)).toEqual({
-      ranges: [
-        [480, 540],
-        [1080, 1140],
-      ],
-      empty: null,
-      notBookable: [],
-    });
-  });
-
-  it('says the fix when delivery hours are off and the windows miss opening hours', () => {
-    expect(bookingPreview(opening, bookingWindows, MONDAY, false, deliveryWindows)).toEqual({
-      ranges: [],
-      empty: 'outsideOpening',
-      notBookable: [],
-    });
-  });
-
-  it('ignores saved delivery windows while delivery hours are off', () => {
-    expect(bookingPreview(opening, everyDay('10:00', '12:00'), MONDAY, false, deliveryWindows)).toEqual({
-      ranges: [[600, 720]],
-      empty: null,
-      notBookable: [],
-    });
-  });
-
-  it('blames the delivery windows when they are on and the booking windows miss them', () => {
-    expect(bookingPreview(opening, everyDay('10:00', '12:00'), MONDAY, true, deliveryWindows)).toEqual({
-      ranges: [],
-      empty: 'outsideDelivery',
-      notBookable: [
-        [480, 540],
-        [1080, 1140],
+describe('weekFromWindows and windowsFromWeek', () => {
+  it('groups saved rows by day, earliest first, and cuts Postgres seconds off', () => {
+    expect(
+      weekFromWindows([
+        { day_of_week: 1, opens_at: '18:00:00', closes_at: '19:00:00' },
+        { day_of_week: 1, opens_at: '08:00:00', closes_at: '09:00:00' },
+        { day_of_week: 0, opens_at: '22:00', closes_at: '02:00' },
+      ]),
+    ).toEqual({
+      0: [{ opens_at: '22:00', closes_at: '02:00' }],
+      1: [
+        { opens_at: '08:00', closes_at: '09:00' },
+        { opens_at: '18:00', closes_at: '19:00' },
       ],
     });
   });
 
-  it('narrows the booking windows by the delivery windows, never widens them', () => {
-    expect(bookingPreview(opening, everyDay('18:30', '22:00'), MONDAY, true, deliveryWindows)).toEqual({
-      ranges: [[1110, 1140]],
-      empty: null,
-      notBookable: [
-        [480, 540],
-        [1080, 1110],
-      ],
-    });
+  it('drops rows with no valid day', () => {
+    expect(
+      weekFromWindows([
+        { day_of_week: 7, opens_at: '08:00', closes_at: '09:00' },
+        { day_of_week: -1, opens_at: '08:00', closes_at: '09:00' },
+        { day_of_week: null, opens_at: '08:00', closes_at: '09:00' },
+      ]),
+    ).toEqual({});
   });
 
-  it('cannot tell while delivery hours are on and their windows were not read', () => {
-    expect(bookingPreview(opening, bookingWindows, MONDAY, true, null)).toBeNull();
+  it('round-trips the rows the RPC takes, leaving out a window with a cleared time', () => {
+    const week = weekFromWindows(deliveryWindows);
+    expect(windowsFromWeek(week)).toHaveLength(14);
+    expect(windowsFromWeek({ 2: [{ opens_at: '', closes_at: '09:00' }, { opens_at: '10:00', closes_at: '11:00' }] })).toEqual([
+      { day_of_week: 2, opens_at: '10:00', closes_at: '11:00' },
+    ]);
   });
 
-  it('cannot tell while delivery hours are off and opening hours were not read', () => {
-    // Not "always open": an unread week is not an empty one.
-    expect(bookingPreview(null, bookingWindows, MONDAY, false, deliveryWindows)).toBeNull();
-  });
-
-  it('still previews from the delivery windows when only opening hours were not read', () => {
-    expect(bookingPreview(null, bookingWindows, MONDAY, true, deliveryWindows)).toEqual({
-      ranges: [
-        [480, 540],
-        [1080, 1140],
-      ],
-      empty: null,
-      notBookable: [],
-    });
-  });
-
-  it('follows the opening hours it is handed, so a saved change moves the preview', () => {
-    // 09:00-17:30 widened to 08:00-19:00: the 08:00 and 18:00 bookings now fall inside them.
-    expect(bookingPreview(everyDay('08:00', '19:00'), bookingWindows, MONDAY, false, null)).toEqual({
-      ranges: [
-        [480, 540],
-        [1080, 1140],
-      ],
-      empty: null,
-      notBookable: [],
-    });
-  });
-
-  it('reads delivery hours switched on with no windows as no delivery', () => {
-    expect(bookingPreview(opening, bookingWindows, MONDAY, true, [])).toEqual({
-      ranges: [],
-      empty: 'outsideDelivery',
-      notBookable: [],
-    });
-  });
-
-  it('marks a day with no booking window of its own', () => {
-    const sundayOnly = everyDay('18:00', '19:00').filter((w) => w.day_of_week === 0);
-    expect(bookingPreview(opening, sundayOnly, MONDAY, true, deliveryWindows)).toEqual({
-      ranges: [],
-      empty: 'noWindows',
-      notBookable: [
-        [480, 540],
-        [1080, 1140],
-      ],
-    });
-  });
-
-  it('counts the tail of the previous evening as a window of this day', () => {
-    const lateSunday: WeekdayWindow[] = [{ day_of_week: 0, opens_at: '22:00', closes_at: '02:00' }];
-    expect(bookingPreview([], lateSunday, MONDAY, false, null)).toEqual({
-      ranges: [[0, 120]],
-      empty: null,
-      notBookable: [],
-    });
-  });
-
-  it('names the delivery hours the booking windows leave out (Thai Burrito, 2026-11-16)', () => {
-    // Delivery moved to 07:00-08:00 and 18:00-19:00; booking windows still 08:00-09:00 and
-    // 18:00-19:00. The checkout offered only the evening.
-    const moved = [...everyDay('07:00', '08:00'), ...everyDay('18:00', '19:00')];
-    expect(bookingPreview(opening, bookingWindows, MONDAY, true, moved)).toEqual({
-      ranges: [[1080, 1140]],
-      empty: null,
-      notBookable: [[420, 480]],
-    });
+  it('counts every window, filled in or not', () => {
+    expect(countWindows({})).toBe(0);
+    expect(countWindows({ 0: [], 3: [{ opens_at: '', closes_at: '' }] })).toBe(1);
+    expect(countWindows(weekFromWindows(deliveryWindows))).toBe(14);
   });
 });
 
-describe('deliveryNotBookable', () => {
-  const moved = [...everyDay('07:00', '08:00'), ...everyDay('18:00', '19:00')];
-
-  it('is the delivery hours outside the booking windows', () => {
-    expect(deliveryNotBookable(moved, bookingWindows, MONDAY)).toEqual([[420, 480]]);
-    expect(deliveryNotBookable(moved, moved, MONDAY)).toEqual([]);
-  });
-
-  it('is the whole delivery day when the day has no booking window', () => {
-    expect(deliveryNotBookable(moved, [], MONDAY)).toEqual([
-      [420, 480],
-      [1080, 1140],
-    ]);
-  });
-
-  it('ignores booking windows on days without delivery', () => {
-    expect(deliveryNotBookable(moved.filter((w) => w.day_of_week !== MONDAY), bookingWindows, MONDAY)).toEqual([]);
-  });
-
-  it('follows an overnight delivery window into the next morning', () => {
-    const late: WeekdayWindow[] = [{ day_of_week: 0, opens_at: '22:00', closes_at: '02:00' }];
-    expect(deliveryNotBookable(late, everyDay('00:00', '01:00'), MONDAY)).toEqual([[60, 120]]);
-  });
-});
-
-describe('pickupBookingPreview', () => {
-  // Decided 2026-12-12: the booking windows ("Limit the times customers can book a delivery") are
-  // delivery's. A pickup books the day's opening hours, as place-order and tg_enforce_scheduled_time
-  // judge it, so the preview takes no windows at all.
-  it('is the day\'s opening hours where the booking windows sit outside them (Thai Burrito)', () => {
-    // Windows matched to deliveries before opening and after closing: delivery books them, and a
-    // pickup still books 09:00-17:30. Before the decision, pickup had nothing here.
-    expect(pickupBookingPreview(opening, MONDAY)).toEqual({ ranges: [[540, 1050]], empty: null, notBookable: [] });
-    expect(bookingPreview(opening, bookingWindows, MONDAY, true, deliveryWindows)?.ranges).toEqual([
-      [480, 540],
-      [1080, 1140],
-    ]);
-  });
-
-  it('is the live Hamburger week: open 09:00-17:00, booking 07:00-08:30 and 18:00-20:30', () => {
-    const hamburgerOpening = everyDay('09:00', '17:00');
-    const hamburgerWindows = [...everyDay('07:00', '08:30'), ...everyDay('18:00', '20:30')];
-    expect(pickupBookingPreview(hamburgerOpening, MONDAY)?.ranges).toEqual([[540, 1020]]);
-    // Delivery, on its own windows, books exactly the booking windows.
-    expect(bookingPreview(hamburgerOpening, hamburgerWindows, MONDAY, true, hamburgerWindows)?.ranges).toEqual([
-      [420, 510],
-      [1080, 1230],
-    ]);
-  });
-
-  it('is not narrowed by booking windows inside opening hours either', () => {
-    const windows = everyDay('16:00', '22:00');
-    expect(pickupBookingPreview(opening, MONDAY)?.ranges).toEqual([[540, 1050]]);
-    // The delivery preview, delivery hours off, is the windows narrowed by opening hours.
-    expect(bookingPreview(opening, windows, MONDAY, false, null)?.ranges).toEqual([[960, 1050]]);
-  });
-
-  it('matches the delivery preview when the windows cover opening hours and delivery follows them', () => {
-    const pickup = pickupBookingPreview(opening, MONDAY);
-    expect(samePreview(pickup, bookingPreview(opening, everyDay('08:00', '20:00'), MONDAY, false, null))).toBe(true);
-    expect(samePreview(pickup, bookingPreview(opening, everyDay('10:00', '12:00'), MONDAY, false, null))).toBe(false);
-    expect(samePreview(pickup, bookingPreview(opening, everyDay('08:00', '20:00'), MONDAY, true, deliveryWindows))).toBe(
-      false,
-    );
-  });
-
-  it('reads no opening hours as always open, like is_branch_open', () => {
-    expect(pickupBookingPreview([], MONDAY)?.ranges).toEqual([[0, 1440]]);
-  });
-
-  it('says the branch is closed all day on a day without opening hours, and follows an overnight opening', () => {
+describe('prefillWeek', () => {
+  // Picking "Set delivery hours" on an empty grid starts from the saved opening hours: an empty
+  // grid saved as is would be a week with no delivery at all.
+  it('fills an empty grid from opening hours, day by day', () => {
     const weekdaysOnly = opening.filter((w) => w.day_of_week !== 0);
-    expect(pickupBookingPreview(weekdaysOnly, 0)).toEqual({ ranges: [], empty: 'closedAllDay', notBookable: [] });
-    const lateSunday: WeekdayWindow[] = [{ day_of_week: 0, opens_at: '22:00', closes_at: '02:00' }];
-    expect(pickupBookingPreview(lateSunday, MONDAY)?.ranges).toEqual([[0, 120]]);
+    const filled = prefillWeek({}, weekdaysOnly);
+    expect(filled[0]).toBeUndefined();
+    expect(filled[MONDAY]).toEqual([{ opens_at: '09:00', closes_at: '17:30' }]);
+    expect(countWindows(filled)).toBe(6);
   });
 
-  it('cannot tell when opening hours were not read', () => {
-    expect(pickupBookingPreview(null, MONDAY)).toBeNull();
-  });
-});
-
-describe('samePreview', () => {
-  const p = (
-    ranges: Array<[number, number]>,
-    empty: 'noWindows' | 'outsideOpening' | 'outsideDelivery' | 'closedAllDay' | null = null,
-  ) => ({
-    ranges,
-    empty,
-    notBookable: [],
+  it('counts a grid of empty days as empty', () => {
+    expect(prefillWeek({ 0: [], 1: [] }, opening)[MONDAY]).toEqual([{ opens_at: '09:00', closes_at: '17:30' }]);
   });
 
-  it('matches equal ranges with the same reason, and nothing else', () => {
-    expect(samePreview(p([[600, 720]]), p([[600, 720]]))).toBe(true);
-    expect(samePreview(p([]), p([]))).toBe(true);
-    expect(samePreview(p([[600, 720]]), p([[600, 750]]))).toBe(false);
-    expect(samePreview(p([[600, 720]]), p([[600, 720], [800, 900]]))).toBe(false);
-    // Both empty, for different reasons: two different sentences.
-    expect(samePreview(p([], 'outsideDelivery'), p([], 'outsideOpening'))).toBe(false);
-    expect(samePreview(null, p([]))).toBe(false);
+  it('keeps a grid that already has windows, so switching back restores them', () => {
+    const saved = weekFromWindows(deliveryWindows);
+    expect(prefillWeek(saved, opening)).toBe(saved);
+  });
+
+  it('leaves the grid empty when opening hours are unread or not set', () => {
+    // Not set is "always open": there are no times to copy, and 00:00-24:00 is not what anyone means.
+    expect(prefillWeek({}, null)).toEqual({});
+    expect(prefillWeek({}, [])).toEqual({});
   });
 });
 
-describe('the booked-pickup copy on the Scheduled orders and Payment methods cards', () => {
-  // Owner request 2026-12-12: every message the two cards use for booked pickups, rendered in every
-  // language with the values the cards pass, so a broken ICU message or a missing key fails here
-  // and not on a merchant's screen.
+describe('bookedDeliveryFollows', () => {
+  it('is the Delivery hours card when "Set delivery hours" is saved, opening hours otherwise', () => {
+    expect(bookedDeliveryFollows({ delivery_hours_enabled: true })).toBe('deliveryHours');
+    expect(bookedDeliveryFollows({ delivery_hours_enabled: false })).toBe('openingHours');
+    expect(bookedDeliveryFollows({})).toBe('openingHours');
+    expect(bookedDeliveryFollows(null)).toBe('openingHours');
+  });
+
+  it('reads the switch as is_branch_open_for does: true or "true"', () => {
+    expect(deliveryHoursOn({ delivery_hours_enabled: 'true' })).toBe(true);
+    expect(bookedDeliveryFollows({ delivery_hours_enabled: 'true' })).toBe('deliveryHours');
+    expect(deliveryHoursOn({ delivery_hours_enabled: 1 })).toBe(false);
+    expect(deliveryHoursOn({ delivery_hours_enabled: 'false' })).toBe(false);
+  });
+
+  it('ignores the retired booking windows switch', () => {
+    // Hamburger had them on (2026-12-12); they no longer decide anything on this screen.
+    expect(bookedDeliveryFollows({ schedule_hours_enabled: true })).toBe('openingHours');
+    expect(bookedDeliveryFollows({ schedule_hours_enabled: true, delivery_hours_enabled: true })).toBe('deliveryHours');
+  });
+});
+
+describe('the delivery-time copy on the Branch settings cards', () => {
+  // Every message the Delivery hours, Who delivers, Scheduled orders and Payment methods cards use
+  // for delivery and pickup times, rendered in every language with the values the cards pass, so a
+  // broken ICU message or a missing key fails here and not on a merchant's screen.
   type Tree = { [key: string]: string | Tree };
-  const catalogue = (locale: string): Tree =>
+  const catalogue = (locale: string, namespace = 'branchOps'): Tree =>
     JSON.parse(
-      fs.readFileSync(path.resolve(__dirname, '../../../../../../messages', locale, 'branchOps.json'), 'utf8'),
+      fs.readFileSync(path.resolve(__dirname, '../../../../../../messages', locale, `${namespace}.json`), 'utf8'),
     ) as Tree;
   const strong = (chunks: string) => `<b>${chunks}</b>`;
   const render = (locale: string, key: string, values: Record<string, unknown> = {}): string => {
@@ -307,19 +173,32 @@ describe('the booked-pickup copy on the Scheduled orders and Payment methods car
     return (t as unknown as { markup: (k: string, v: Record<string, unknown>) => string }).markup(key, values);
   };
   const USED: Array<[string, Record<string, unknown>]> = [
+    ['deliveryHours.title', {}],
+    ['deliveryHours.intro', {}],
+    ['deliveryHours.sameTitle', {}],
+    ['deliveryHours.sameBody', {}],
+    ['deliveryHours.customTitle', {}],
+    ['deliveryHours.customBody', {}],
+    ['deliveryHours.noDelivery', {}],
+    ['deliveryHours.outsideOpening', { ranges: '8:00 AM – 9:00 AM' }],
+    ['deliveryHours.armedButEmpty', {}],
+    ['deliveryHours.loadFailed', {}],
+    ['deliveryHours.closures', {}],
+    ['deliveryHours.save', {}],
+    ['deliveryMode.title', {}],
+    ['deliveryMode.platform.title', {}],
+    ['deliveryMode.platform.body', {}],
+    ['deliveryMode.self.title', {}],
+    ['deliveryMode.self.body', {}],
+    ['deliveryMode.selfNote', {}],
     ['scheduling.description', { strong }],
     ['scheduling.acceptHint', {}],
-    ['scheduling.limit', {}],
-    ['scheduling.limitHint', {}],
-    ['scheduling.noBookings', {}],
-    ['scheduling.customersSee', { ranges: '5:00 PM – 9:00 PM' }],
-    ['scheduling.customersSeeDelivery', { ranges: '8:00 AM – 9:00 AM' }],
-    ['scheduling.customersSeePickup', { ranges: '5:00 PM – 9:00 PM' }],
-    ['scheduling.closedDuringWindows', {}],
-    ['scheduling.closedThisDay', {}],
-    ['scheduling.outsideOpeningFix', { strong }],
-    ['scheduling.armedButEmpty', {}],
-    ['deliveryHours.notBookable', { ranges: '7:00 AM – 8:00 AM', strong }],
+    ['scheduling.kitchenReach', { minutes: 20, strong }],
+    ['scheduling.kitchenReachBusy', { minutes: 30, busyMinutes: 10, strong }],
+    ['scheduling.bookable.title', {}],
+    ['scheduling.bookable.pickup', {}],
+    ['scheduling.bookable.deliveryOpening', {}],
+    ['scheduling.bookable.deliveryHours', {}],
     ['payments.description', {}],
     ['payments.modes.asap', {}],
     ['payments.modes.scheduled', {}],
@@ -330,12 +209,12 @@ describe('the booked-pickup copy on the Scheduled orders and Payment methods car
   ];
 
   for (const locale of ['en', 'es', 'th', 'vi']) {
-    it(`renders every booked-pickup message in ${locale}`, () => {
+    it(`renders every delivery-time message in ${locale}`, () => {
       for (const [key, values] of USED) {
         expect(render(locale, key, values).trim(), `${locale} branchOps.${key}`).not.toBe('');
       }
-      // The day lines carry the times they are given.
-      expect(render(locale, 'scheduling.customersSeePickup', { ranges: '17:00 – 21:00' })).toContain('17:00 – 21:00');
+      // The outside-opening note carries the times it is given.
+      expect(render(locale, 'deliveryHours.outsideOpening', { ranges: '17:00 – 21:00' })).toContain('17:00 – 21:00');
     });
 
     it(`no longer says pickup is always for now, and names pickup on the booked column, in ${locale}`, () => {
@@ -348,18 +227,63 @@ describe('the booked-pickup copy on the Scheduled orders and Payment methods car
       expect(ops.payments.modes.scheduled).not.toBe(ops.payments.modes.asap);
     });
 
-    it(`says the booking windows are delivery's and not pickup's, in ${locale}`, () => {
-      // Decided 2026-12-12: "Limit the times customers can book a delivery".
-      const ops = catalogue(locale) as { scheduling: Tree; deliveryHours: Tree };
-      const deliveryWord = { en: 'delivery', es: 'entrega', th: 'จัดส่ง', vi: 'giao hàng' }[locale]!;
-      const pickupWord = { en: 'pickup', es: 'recoger', th: 'รับเองที่ร้าน', vi: 'tự đến lấy' }[locale]!;
-      expect(String(ops.scheduling.limit).toLowerCase()).toContain(deliveryWord);
-      // The hint names pickup, to say the windows leave it alone.
-      expect(String(ops.scheduling.limitHint).toLowerCase()).toContain(pickupWord);
-      // The pickup warning the windows used to need is gone.
-      expect(ops.scheduling.pickupOutsideOpening).toBeUndefined();
-      // The Delivery card quotes the switch by its new name.
-      expect(String(ops.deliveryHours.notBookable)).toContain(String(ops.scheduling.limit));
+    it(`sets delivery times in one place, Delivery hours, in ${locale}`, () => {
+      // Owner decision 2026-12-12: the Scheduled orders card's booking windows ("Limit the times
+      // customers can book a delivery") are retired; the Delivery hours card alone decides.
+      const ops = catalogue(locale) as {
+        deliveryHours: Tree;
+        deliveryMode: Tree;
+        delivery: Tree;
+        scheduling: Tree & { bookable: Tree };
+      };
+      const branch = catalogue(locale, 'branch') as { hours: Tree };
+      const brands = catalogue(locale, 'brands') as { created: Tree };
+      const deliveryHoursTitle = String(ops.deliveryHours.title);
+      const openingHoursTitle = String(branch.hours.title);
+
+      // Nothing the retired switches said is left to show.
+      for (const key of ['limit', 'limitHint', 'notBookable', 'whoDelivers', 'platform', 'self', 'selfNote']) {
+        expect(ops.deliveryHours[key], `${locale} deliveryHours.${key}`).toBeUndefined();
+      }
+      for (const key of [
+        'limit', 'limitHint', 'sameAsOpening', 'sameAsDelivery', 'noBookings', 'customersSee',
+        'customersSeeDelivery', 'customersSeePickup', 'closedDuringWindows', 'closedThisDay',
+        'noDeliveryDuringWindows', 'outsideOpeningFix', 'deliveryNotBookable', 'armedButEmpty',
+      ]) {
+        expect(ops.scheduling[key], `${locale} scheduling.${key}`).toBeUndefined();
+      }
+      expect(brands.created.scheduleWindows).toBeUndefined();
+
+      // The Scheduled orders card points at the two cards that decide, by their titles.
+      expect(String(ops.scheduling.description)).toContain(openingHoursTitle);
+      expect(String(ops.scheduling.description)).toContain(deliveryHoursTitle);
+      expect(String(ops.scheduling.bookable.deliveryHours)).toContain(
+        locale === 'th' ? 'เวลาจัดส่ง' : deliveryHoursTitle,
+      );
+      expect(ops.scheduling.bookable.deliveryHours).not.toBe(ops.scheduling.bookable.deliveryOpening);
+      // Opening hours says delivery follows it unless Delivery hours are set.
+      expect(String(branch.hours.description)).toContain(deliveryHoursTitle);
+      // The empty-grid warning names the tile that fixes it, not a switch that is gone.
+      expect(String(ops.deliveryHours.armedButEmpty)).toContain(String(ops.deliveryHours.sameTitle));
+      // "The Delivery card" in the kitchen-lead note is the Delivery settings card (Prep time), and
+      // no other card carries that title any more.
+      expect(ops.deliveryHours.title).not.toBe(ops.delivery.title);
+      expect(ops.deliveryMode.title).not.toBe(ops.delivery.title);
+      expect(String(ops.scheduling.kitchenReach)).toContain(String(ops.delivery.title));
+      expect(String(ops.scheduling.kitchenReachBusy)).toContain(String(ops.delivery.title));
     });
   }
+
+  it('uses the owner\'s Thai words for the delivery-hours choice', () => {
+    const ops = catalogue('th') as { deliveryHours: Tree; deliveryMode: Tree; scheduling: Tree & { bookable: Tree } };
+    expect(ops.deliveryHours.title).toBe('เวลาจัดส่ง');
+    expect(ops.deliveryHours.sameTitle).toBe('เหมือนเวลาเปิด-ปิดร้าน');
+    expect(ops.deliveryHours.customTitle).toBe('ตั้งเวลาจัดส่งเอง');
+    expect(ops.deliveryHours.save).toBe('บันทึกเวลาจัดส่ง');
+    expect(ops.deliveryMode.title).toBe('ใครเป็นคนจัดส่ง');
+    expect(ops.scheduling.bookable.title).toBe('เวลาที่ลูกค้าจองได้');
+    expect(String(ops.scheduling.description)).toMatch(
+      /เวลารับเองที่ร้านเป็นไปตาม<strong>เวลาเปิด-ปิดร้าน<\/strong> ส่วนเวลาจัดส่งเป็นไปตาม<strong>เวลาจัดส่ง<\/strong>ด้านบน$/,
+    );
+  });
 });

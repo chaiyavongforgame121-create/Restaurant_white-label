@@ -93,7 +93,7 @@
   },
   "hours": {
     "title": "Giờ mở cửa",
-    "description": "Nhận đơn tự động mở và đóng. Không đặt giờ = luôn mở cửa. Khung giờ kết thúc bằng hoặc sớm hơn giờ bắt đầu sẽ kéo qua nửa đêm (phục vụ khuya).",
+    "description": "Nhận đơn tự động mở và đóng. Không đặt giờ = luôn mở cửa. Khung giờ kết thúc bằng hoặc sớm hơn giờ bắt đầu sẽ kéo qua nửa đêm (phục vụ khuya). Tự đến lấy luôn theo giờ này, và giao hàng cũng vậy nếu bạn không đặt Giờ giao hàng riêng.",
     "zoneNotice": "Đây là giờ <strong>{zone}</strong>, không phải giờ trên thiết bị của bạn.",
     "shopClock": "Bây giờ ở cửa hàng là {time}.",
     "loading": "Đang tải…",

@@ -1,5 +1,11 @@
 # Booked pickup — 2026-12-12 (owner request)
 
+> **Superseded 2026-12-12 (booking windows only):** later the same day the booking windows ("Limit the times customers
+> can book a delivery", `schedule_hours_enabled` + `branch_schedule_hours`) were retired. Delivery hours alone now decide
+> when a delivery can be ordered, for now and booked; the switch is off on every branch and the admin no longer shows
+> it. Where this doc says a booked delivery is also narrowed by the booking windows, read it as history. Booked pickup
+> itself is unchanged. See [DELIVERY-HOURS-ONE-SETTING-2026-12-12.md](DELIVERY-HOURS-ONE-SETTING-2026-12-12.md).
+
 > "ตอนนี้ schedule มีแค่ใน delivery ให้เราเอามาใช้กับ pickup ด้วย" — scheduling only exists for delivery; let pickup
 > use it too.
 

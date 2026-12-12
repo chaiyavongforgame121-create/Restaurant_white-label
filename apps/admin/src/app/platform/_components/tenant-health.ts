@@ -56,9 +56,9 @@ export interface BranchLite {
   timezone: string;
   has_hours: boolean;
   /**
-   * "Limit delivery to set hours" (settings.delivery_hours_enabled): delivery then runs on its
-   * own windows, which may lie before opening or after closing, so a branch outside its business
-   * hours can still be taking deliveries (public.is_branch_open_for).
+   * "Set delivery hours" on the Delivery hours card (settings.delivery_hours_enabled): delivery
+   * then runs on its own windows, which may lie before opening or after closing, so a branch
+   * outside its business hours can still be taking deliveries (public.is_branch_open_for).
    */
   delivery_hours_on: boolean;
   /** Only closures active right now; the page query filters the window server-side. */

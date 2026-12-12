@@ -141,7 +141,7 @@ function readOrdersPaused(settings: unknown): boolean {
   return (settings as Record<string, unknown>).orders_paused === true;
 }
 
-// "Limit delivery to set hours", read as is_branch_open_for reads it
+// "Set delivery hours" (the Delivery hours card), read as is_branch_open_for reads it
 // ((settings->>'delivery_hours_enabled')::boolean): a JSON true or the string "true".
 function readDeliveryHoursOn(settings: unknown): boolean {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;

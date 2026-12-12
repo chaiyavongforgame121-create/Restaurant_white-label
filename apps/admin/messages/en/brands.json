@@ -111,7 +111,6 @@
     "openSettings": "Open its settings",
     "combos": "{count, plural, one {# combo} other {# combos}}",
     "stations": "{count, plural, one {# kitchen station} other {# kitchen stations}}",
-    "scheduleWindows": "{count, plural, one {# booking window for scheduled orders} other {# booking windows for scheduled orders}}",
     "lookCopied": "Colours, menu layout and hero",
     "empty": "{name} starts empty: no menu, no opening hours (open around the clock) and the standard settings.",
     "transferOff": "Bank transfer is off here: the payment QR belongs to the other branch and was not copied. Upload this branch’s own QR in its settings, then switch transfer on.",

@@ -73,9 +73,7 @@ export default async function BranchPage({ params }: Props) {
     t,
     paymentAccount,
     restaurantPaymentAccounts,
-    deliveryHoursRows,
     openingHoursRows,
-    scheduleHoursRows,
   ] = await Promise.all([
     supabase.from('restaurants').select('name, storefront').eq('id', branch.restaurant_id).maybeSingle(),
     getEntitlementsForBranch(supabase, branchId),
@@ -92,47 +90,18 @@ export default async function BranchPage({ params }: Props) {
     // who gets this far holds.
     getBranchPaymentAccount(supabase, branchId),
     listRestaurantPaymentAccounts(supabase, branch.restaurant_id),
-    // The Delivery card's saved windows. With "Limit delivery to set hours" on they, not opening
-    // hours, are when this branch delivers, so the Scheduled orders card previews bookings from
-    // them. Read here, not in that card, so the router.refresh() after the Delivery card saves
-    // hands down the new windows together with the new switch in branch.settings.
-    supabase
-      .from('branch_delivery_hours')
-      .select('day_of_week, opens_at, closes_at')
-      .eq('branch_id', branchId),
-    // Opening hours, for the same two cards' previews: the Scheduled orders card's "Customers will
-    // see" (opening hours decide while delivery hours are off) and the Delivery card's "outside
-    // opening hours" note. Read here for the same reason: the Opening hours card refreshes the page
-    // after it saves, and both previews follow the hours just saved instead of those at page load.
+    // Opening hours, for the Delivery hours card: its "outside opening hours" note, and the week
+    // it starts from when "Set delivery hours" is picked on an empty grid. Read here, not in that
+    // card, because the Opening hours card refreshes the page after it saves, and the card then
+    // works from the hours just saved instead of those at page load. (The card reads its own
+    // saved windows; the booking windows, branch_schedule_hours, are retired and not read.)
     supabase
       .from('branch_hours')
       .select('day_of_week, opens_at, closes_at')
       .eq('branch_id', branchId),
-    // The booking windows, for the Delivery card's "cannot be booked" note: a booking needs both
-    // the delivery hours and these, and they are edited on two cards (the owner's report of
-    // 2026-11-16: delivery moved to 07:00 while the booking windows still started at 08:00, and
-    // the morning vanished from the checkout). The Scheduled orders card refreshes the page after
-    // it saves, so the note follows.
-    supabase
-      .from('branch_schedule_hours')
-      .select('day_of_week, opens_at, closes_at')
-      .eq('branch_id', branchId),
   ]);
-  // A failed read is null, not an empty week: empty means "on with no windows, no delivery", and
-  // the card would preview that as fact.
-  if (deliveryHoursRows.error) {
-    console.error('Branch settings: could not read the delivery hours:', deliveryHoursRows.error);
-  }
-  const deliveryWindows: WeekdayWindow[] | null = deliveryHoursRows.error
-    ? null
-    : (deliveryHoursRows.data ?? []).map((row) => ({
-        day_of_week: row.day_of_week,
-        // Postgres `time` arrives as 'HH:MM:SS'; the hours helpers read 'HH:MM'.
-        opens_at: String(row.opens_at).slice(0, 5),
-        closes_at: String(row.closes_at).slice(0, 5),
-      }));
-  // Null, not empty, when the read fails: no rows means "always open", and the previews would
-  // show that as fact.
+  // Null, not empty, when the read fails: no rows means "always open", and the card would treat
+  // that as fact.
   if (openingHoursRows.error) {
     console.error('Branch settings: could not read the opening hours:', openingHoursRows.error);
   }
@@ -140,17 +109,7 @@ export default async function BranchPage({ params }: Props) {
     ? null
     : (openingHoursRows.data ?? []).map((row) => ({
         day_of_week: row.day_of_week,
-        opens_at: String(row.opens_at).slice(0, 5),
-        closes_at: String(row.closes_at).slice(0, 5),
-      }));
-  // Null when unread: the Delivery card then leaves its note out rather than guess.
-  if (scheduleHoursRows.error) {
-    console.error('Branch settings: could not read the booking windows:', scheduleHoursRows.error);
-  }
-  const scheduleWindows: WeekdayWindow[] | null = scheduleHoursRows.error
-    ? null
-    : (scheduleHoursRows.data ?? []).map((row) => ({
-        day_of_week: row.day_of_week,
+        // Postgres `time` arrives as 'HH:MM:SS'; the hours helpers read 'HH:MM'.
         opens_at: String(row.opens_at).slice(0, 5),
         closes_at: String(row.closes_at).slice(0, 5),
       }));
@@ -189,9 +148,7 @@ export default async function BranchPage({ params }: Props) {
         restaurantOff:
           deliveryReason === 'notAvailable' && (!entitlements.entitled || deliverySwitch === true),
       }}
-      deliveryWindows={deliveryWindows}
       openingHours={openingHours}
-      scheduleWindows={scheduleWindows}
       canUseCard={hasFeature(entitlements, 'card_payment')}
       // Always true past the gate above; kept as a prop so the cards still lock themselves if this
       // page is ever opened wider again.

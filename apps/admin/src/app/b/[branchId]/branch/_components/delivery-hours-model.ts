@@ -1,22 +1,33 @@
-// What the Scheduled orders and Delivery cards read back to the merchant about when delivery
-// runs. Both follow the rule public.is_branch_open_for(branch, 'delivery', at) enforces
-// (owner report, 2026-11-16): with "Limit delivery to set hours" on, the Delivery card's windows
-// ARE the delivery hours and may lie before opening or after closing; off, delivery follows
-// opening hours exactly as pickup does. Since customers can book a pickup too (owner request
-// 2026-12-12) the Scheduled orders card also reads back when a pickup can be booked: opening
-// hours, is_branch_open_for(branch, 'pickup', at), and nothing else. The booking windows ("Limit
-// the times customers can book a delivery") are delivery's and never narrow a pickup (decided the
-// same day). Kept out of the components so the cases can be tested.
+// What the Delivery hours and Scheduled orders cards work out about when delivery runs. Both
+// follow the rule public.is_branch_open_for(branch, 'delivery', at) enforces (owner report,
+// 2026-11-16): with "Set delivery hours" chosen (settings.delivery_hours_enabled) the Delivery
+// hours card's windows ARE the delivery hours, for ordering now and for booking a time, and may lie
+// before opening or after closing; with "Same as opening hours" delivery follows opening hours
+// exactly as pickup does. Pickup, for now or booked, always follows opening hours.
+//
+// There used to be a second, narrower list for booked deliveries only ("Limit the times customers
+// can book a delivery", settings.schedule_hours_enabled and branch_schedule_hours), intersected with
+// the delivery hours. The owner found two delivery-time settings very hard to follow (2026-12-12:
+// he set 06:00 there and customers saw 07:00, because delivery hours started at 07:00), so it was
+// retired: the Scheduled orders card writes schedule_hours_enabled false on every save and no longer
+// shows the windows. Kept out of the components so the cases can be tested.
 
 import {
-  bookableRangesForDay,
   deliveryRangesForDay,
-  effectiveBookableRanges,
   mergeRanges,
   openRangesForDay,
   type MinuteRange,
   type WeekdayWindow,
 } from '@favornoms/shared';
+
+/** One 'HH:MM'–'HH:MM' window of a day in an hours editor. */
+export interface DayWindow {
+  opens_at: string;
+  closes_at: string;
+}
+
+/** An hours editor's week: day_of_week (0 = Sunday) to that day's windows. */
+export type WeekHours = Record<number, DayWindow[]>;
 
 /** The parts of `from` that `minus` does not cover, both against the same calendar day. */
 export function subtractRanges(from: MinuteRange[], minus: MinuteRange[]): MinuteRange[] {
@@ -44,88 +55,67 @@ export function deliveryOutsideOpening(
   return subtractRanges(deliveryRangesForDay(opening, delivery, dow), openRangesForDay(opening, dow));
 }
 
-/**
- * Why a day offers nothing to book, when it does not:
- *  - 'noWindows'        (delivery) the day has no booking window of its own or spilled from the
- *                       day before;
- *  - 'outsideOpening'   (delivery) delivery hours are off, so opening hours decide, and the windows
- *                       miss them. The fix is the Delivery card's "Limit delivery to set hours";
- *  - 'outsideDelivery'  (delivery) delivery hours are on and the windows miss those delivery
- *                       windows;
- *  - 'closedAllDay'     (pickup) the opening hours have no time on this day.
- */
-export type BookingEmptyReason = 'noWindows' | 'outsideOpening' | 'outsideDelivery' | 'closedAllDay';
-
-/**
- * Delivery hours on `dow` that a diner cannot book because the booking windows ("Limit the times
- * customers can book") leave them out. The two lists are edited on two cards, and a booking needs
- * both: Thai Burrito moved its morning delivery to 07:00-08:00 while its booking windows still said
- * 08:00-09:00, and the checkout offered only the evening (the owner's report, 2026-11-16). Only
- * meaningful while delivery hours are on: with them off, narrowing opening hours to a few booking
- * windows is what the booking windows are for.
- */
-export function deliveryNotBookable(
-  delivery: WeekdayWindow[],
-  bookable: WeekdayWindow[],
-  dow: number,
-): MinuteRange[] {
-  return subtractRanges(deliveryRangesForDay([], delivery, dow), bookableRangesForDay(bookable, dow));
+/** Saved rows as an editor's week: grouped by day, each day earliest first. Postgres `time`
+ *  ('HH:MM:SS') is cut to the 'HH:MM' an <input type="time"> wants; rows with no valid day are
+ *  dropped. */
+export function weekFromWindows(rows: ReadonlyArray<{ day_of_week: unknown; opens_at: unknown; closes_at: unknown }>): WeekHours {
+  const week: WeekHours = {};
+  for (const row of rows) {
+    // Number(null) and Number('') are 0, Sunday: a missing day is no day.
+    const day = row.day_of_week == null || row.day_of_week === '' ? NaN : Number(row.day_of_week);
+    if (!Number.isInteger(day) || day < 0 || day > 6) continue;
+    (week[day] ??= []).push({
+      opens_at: String(row.opens_at).slice(0, 5),
+      closes_at: String(row.closes_at).slice(0, 5),
+    });
+  }
+  for (const wins of Object.values(week)) wins.sort((a, b) => a.opens_at.localeCompare(b.opens_at));
+  return week;
 }
 
-export interface BookingPreview {
-  ranges: MinuteRange[];
-  empty: BookingEmptyReason | null;
-  /** Delivery hours this day's booking windows leave out (deliveryNotBookable); empty while
-   *  delivery hours are off. */
-  notBookable: MinuteRange[];
+/** The week as the rows set_branch_delivery_hours takes. A window with either time cleared is
+ *  left out rather than sent half empty. */
+export function windowsFromWeek(week: WeekHours): WeekdayWindow[] {
+  return Object.entries(week).flatMap(([day, wins]) =>
+    (wins ?? [])
+      .filter((w) => w.opens_at && w.closes_at)
+      .map((w) => ({ day_of_week: Number(day), opens_at: w.opens_at, closes_at: w.closes_at })),
+  );
+}
+
+/** How many windows the week holds, filled in or not. */
+export function countWindows(week: WeekHours): number {
+  return Object.values(week).reduce((n, wins) => n + (wins?.length ?? 0), 0);
 }
 
 /**
- * What a diner can book for delivery on `dow`, from the booking windows being edited and the
- * SAVED opening hours and Delivery card switch and windows: the storefront and place-order read
- * the saved ones, so a preview built from anything else would promise times the server refuses.
- * Null when it cannot be told because the hours that decide could not be read (null): the
- * delivery windows while delivery hours are on, opening hours while they are off. Opening hours
- * do not matter while delivery hours are on, so an unread opening week does not hide that one.
+ * The grid to show when the merchant picks "Set delivery hours". An empty grid would be a week
+ * with no delivery at all, so it starts from the saved opening hours instead (the merchant then
+ * trims or widens the day that differs). A grid that already has windows — saved earlier, or
+ * edited before switching to "Same as opening hours" and back — is kept as it is. Opening hours
+ * that could not be read (null) or are not set (empty, which means always open) give nothing to
+ * copy, so the grid stays empty.
  */
-export function bookingPreview(
-  opening: WeekdayWindow[] | null,
-  bookable: WeekdayWindow[],
-  dow: number,
-  deliveryHoursOn: boolean,
-  deliveryWindows: WeekdayWindow[] | null,
-): BookingPreview | null {
-  if (deliveryHoursOn ? !deliveryWindows : !opening) return null;
-  const notBookable = deliveryHoursOn && deliveryWindows ? deliveryNotBookable(deliveryWindows, bookable, dow) : [];
-  if (bookableRangesForDay(bookable, dow).length === 0) return { ranges: [], empty: 'noWindows', notBookable };
-  const ranges = effectiveBookableRanges(opening ?? [], bookable, dow, deliveryHoursOn ? deliveryWindows : null);
-  if (ranges.length > 0) return { ranges, empty: null, notBookable };
-  return { ranges, empty: deliveryHoursOn ? 'outsideDelivery' : 'outsideOpening', notBookable };
+export function prefillWeek(current: WeekHours, openingHours: WeekdayWindow[] | null): WeekHours {
+  if (countWindows(current) > 0 || !openingHours || openingHours.length === 0) return current;
+  return weekFromWindows(openingHours);
+}
+
+/** Whether "Set delivery hours" is saved, read as is_branch_open_for reads it
+ *  ((settings->>'delivery_hours_enabled')::boolean): a JSON true or the string "true". */
+export function deliveryHoursOn(settings: Record<string, unknown> | null | undefined): boolean {
+  const value = settings?.delivery_hours_enabled;
+  return value === true || value === 'true';
 }
 
 /**
- * What a customer can book for PICKUP on `dow`: the SAVED opening hours of that day, and nothing
- * else. The rule is the one place-order (bookingWindowsApply) and tg_enforce_scheduled_time
- * (20261212110000) apply: the branch must be open at the booked time
- * (is_branch_open_for(branch, 'pickup', at) is opening hours), and the booking windows are not
- * asked. The windows are delivery's, "Limit the times customers can book a delivery" (decided
- * 2026-12-12): branches set them as delivery times before opening and after closing (Hamburger opens
- * 09:00-17:00 and books 07:00-08:30 and 18:00-20:30), which left a pickup nothing to book while
- * they narrowed it. The Delivery card's windows never apply either.
- *
- * That is why the two previews can differ, and why the card shows the pickup line even on a day
- * with no booking window. Null when opening hours could not be read: an unread week is not an
- * always-open one. No opening hours at all is always open, as is_branch_open reads it.
+ * Which hours a booked delivery follows, read from the SAVED settings (the storefront and
+ * place-order read the saved ones): the Delivery hours card's own windows when "Set delivery
+ * hours" is saved, opening hours otherwise. The same hours decide a delivery for now, so the
+ * Scheduled orders card says the same thing whether or not ASAP delivery is ticked.
  */
-export function pickupBookingPreview(opening: WeekdayWindow[] | null, dow: number): BookingPreview | null {
-  if (!opening) return null;
-  const ranges = effectiveBookableRanges(opening, null, dow, null);
-  return { ranges, empty: ranges.length > 0 ? null : 'closedAllDay', notBookable: [] };
-}
-
-/** Whether two previews would read the same to the merchant, so the card can say it once for
- *  delivery and pickup together. Both are already merged and sorted by effectiveBookableRanges. */
-export function samePreview(a: BookingPreview | null, b: BookingPreview | null): boolean {
-  if (!a || !b || a.empty !== b.empty || a.ranges.length !== b.ranges.length) return false;
-  return a.ranges.every(([start, end], i) => start === b.ranges[i]?.[0] && end === b.ranges[i]?.[1]);
+export function bookedDeliveryFollows(
+  settings: Record<string, unknown> | null | undefined,
+): 'deliveryHours' | 'openingHours' {
+  return deliveryHoursOn(settings) ? 'deliveryHours' : 'openingHours';
 }

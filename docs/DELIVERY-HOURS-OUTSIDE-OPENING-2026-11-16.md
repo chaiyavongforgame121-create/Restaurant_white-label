@@ -1,5 +1,11 @@
 # Delivery hours outside opening hours — 2026-11-16 (owner report)
 
+> **Superseded 2026-12-12 (booking windows only):** the booking windows ("Limit the times customers can book", the
+> Scheduled orders card: `schedule_hours_enabled` + `branch_schedule_hours`) were retired. Delivery hours, this doc's
+> "Limit delivery to set hours", alone decide when a delivery can be ordered, for now and booked, and now have their own
+> "Delivery hours" card next to opening hours. R4's "also the booking windows" and step 2 of "What the merchant does" are
+> history. See [DELIVERY-HOURS-ONE-SETTING-2026-12-12.md](DELIVERY-HOURS-ONE-SETTING-2026-12-12.md).
+
 ## The report
 
 A merchant at the branch "Thai Burrito" (America/Chicago) is open 09:00–17:30 every day and wants customers to order

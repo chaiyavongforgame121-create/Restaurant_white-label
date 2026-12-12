@@ -1,5 +1,10 @@
 # ASAP delivery, the booked time, "Send to kitchen" and the 18% tip — 2026-10-25 (owner request)
 
+> **Superseded 2026-12-12 (booking windows only):** the booking windows ("Limit the times customers can book a
+> delivery") were retired; delivery hours alone decide when a delivery can be ordered, for now and booked. Where §1
+> mentions the booking windows, read it as history. See
+> [DELIVERY-HOURS-ONE-SETTING-2026-12-12.md](DELIVERY-HOURS-ONE-SETTING-2026-12-12.md).
+
 Map of the code before this change: the read-only reports behind this spec (storefront, kitchen release, tips).
 
 ## 1. ASAP delivery is back on the storefront

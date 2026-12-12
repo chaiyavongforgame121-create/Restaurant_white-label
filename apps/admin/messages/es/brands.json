@@ -111,7 +111,6 @@
     "openSettings": "Abrir su configuración",
     "combos": "{count, plural, one {# combo} other {# combos}}",
     "stations": "{count, plural, one {# estación de cocina} other {# estaciones de cocina}}",
-    "scheduleWindows": "{count, plural, one {# franja para pedidos programados} other {# franjas para pedidos programados}}",
     "lookCopied": "Colores, diseño del menú y portada",
     "empty": "{name} empieza vacía: sin menú, sin horario de atención (abierta todo el día) y con la configuración estándar.",
     "transferOff": "La transferencia está desactivada aquí: el QR de pago es de la otra sucursal y no se copió. Sube el QR propio de esta sucursal en sus ajustes y luego activa la transferencia.",

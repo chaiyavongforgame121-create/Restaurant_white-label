@@ -140,8 +140,21 @@
     "save": "Save delivery settings"
   },
   "deliveryHours": {
-    "title": "Delivery",
-    "whoDelivers": "Who delivers?",
+    "title": "Delivery hours",
+    "intro": "When customers can get delivery, whether they order for now or book a time. Pickup always follows Opening hours.",
+    "sameTitle": "Same as opening hours",
+    "sameBody": "Delivery runs whenever the branch is open.",
+    "customTitle": "Set delivery hours",
+    "customBody": "Pick the times for each day. They can start before opening or end after closing.",
+    "noDelivery": "No delivery this day",
+    "outsideOpening": "Outside opening hours: {ranges}. Customers can order delivery then, but not pickup.",
+    "armedButEmpty": "No delivery times are set, so customers can’t order delivery at all. Add times, or choose “Same as opening hours”.",
+    "loadFailed": "Your saved delivery hours couldn’t be loaded. Reload the page to try again.",
+    "closures": "Closures and paused orders still stop delivery.",
+    "save": "Save delivery hours"
+  },
+  "deliveryMode": {
+    "title": "Who delivers",
     "platform": {
       "title": "FavorGo drivers",
       "body": "Orders are offered to nearby riders automatically. They pick up, navigate and mark the order delivered."
@@ -150,18 +163,11 @@
       "title": "We deliver ourselves",
       "body": "No rider is called. Your own staff take the order out and mark it picked up and delivered from the Live deliveries screen."
     },
-    "selfNote": "Customers still see live status updates, but not a map — nothing is reporting a position while your own staff are driving.",
-    "limit": "Limit delivery to set hours",
-    "limitHint": "Off: customers can order delivery any time the branch is open, as soon as possible or booked for a time. On: delivery runs only inside the windows below, both ways. These windows are your delivery hours and may start before opening or end after closing: a shop open 9:00 AM–5:30 PM can deliver 8:00–9:00 AM and 6:00–7:00 PM. Pickup still follows Opening hours, and closures and paused orders still stop delivery. Booking a time also needs <strong>Scheduled orders</strong> switched on.",
-    "noDelivery": "No delivery this day",
-    "outsideOpening": "Outside opening hours: {ranges}. Customers can order delivery then, but not pickup.",
-    "notBookable": "Customers can’t book <strong>{ranges}</strong>: these delivery hours are outside the booking windows under <strong>Scheduled orders</strong> (“Limit the times customers can book a delivery”). Save here first, then change those windows to match, press “Same as delivery hours” there, or switch them off.",
-    "armedButEmpty": "Delivery hours are switched on but no windows are set — customers cannot place a delivery order at all. Add a window, or switch this off.",
-    "save": "Save delivery settings"
+    "selfNote": "Customers still see live status updates, but not a map — nothing is reporting a position while your own staff are driving."
   },
   "scheduling": {
     "title": "Scheduled orders",
-    "description": "Customers can book delivery or pickup for later. On your storefront a customer orders for now (a pickup while you are open, a delivery as soon as possible when you accept ASAP orders) or books either for a day and time: for a delivery, the time the driver picks the food up here; for a pickup, the time the customer collects it. Either way it has to be ready by then. Delivery times start from this branch’s delivery hours: its <strong>Opening hours</strong> above, or the windows under <strong>Limit delivery to set hours</strong> further down when that is switched on. The booking windows below narrow delivery times further when you switch them on. Pickup times are the <strong>Opening hours</strong>, always: the booking windows do not apply to pickup.",
+    "description": "Customers can book delivery or pickup for a day and time. The food has to be ready by then: for a delivery, that is when the driver picks it up here; for a pickup, when the customer collects it. Pickup times follow <strong>Opening hours</strong>; delivery times follow <strong>Delivery hours</strong> above.",
     "asap": "Accept ASAP delivery orders",
     "asapHint": "Customers can tick “As soon as possible” for a delivery: it goes to the kitchen the moment it is placed, during this branch’s delivery hours. Off: the option does not appear on your storefront, and every delivery is booked for a day and time. Staff at the counter can still ring up a delivery for now.",
     "accept": "Accept scheduled orders",
@@ -177,20 +183,12 @@
     "kitchenReach": "Booked orders reach the kitchen, with a chime, {minutes, plural, one {# minute} other {# minutes}} before their time: the <strong>Prep time</strong> on the Delivery card further down, plus the Busy mode extra while the kitchen has Busy on. Change it there. Orders for now go to the kitchen straight away.",
     "kitchenReachBusy": "Right now booked orders reach the kitchen, with a chime, {minutes, plural, one {# minute} other {# minutes}} before their time: the <strong>Prep time</strong> on the Delivery card further down, plus {busyMinutes, plural, one {# minute} other {# minutes}} because the kitchen has Busy mode on. Change them there. Orders for now go to the kitchen straight away.",
     "leadGap": "Customers can book {bookMinutes, plural, one {# minute} other {# minutes}} ahead, but bookings reach the kitchen {kitchenMinutes, plural, one {# minute} other {# minutes}} before their time. Anything booked inside that gap goes to the kitchen straight away, with less time than that to make it. Raise <strong>Earliest booking</strong> to match if that matters.",
-    "limit": "Limit the times customers can book a delivery",
-    "limitHint": "Off: customers can book a delivery any time the branch delivers: its opening hours, or its delivery windows when delivery is limited to set hours. On: only inside the windows below, where they meet those hours. Set a different one per day, so you can take delivery bookings from 5pm all week and only 10am–2pm on Sunday. Pickup is not limited by these windows: customers can book a pickup any time you are open.",
-    "sameAsOpening": "Same as opening hours",
-    "sameAsDelivery": "Same as delivery hours",
-    "noBookings": "No delivery bookings this day",
-    "customersSee": "Customers will see, for delivery and pickup: {ranges}",
-    "customersSeeDelivery": "For delivery, customers will see: {ranges}",
-    "customersSeePickup": "For pickup, customers will see: {ranges}",
-    "closedDuringWindows": "nothing — the branch is closed during these hours",
-    "closedThisDay": "nothing — the branch is closed this day",
-    "noDeliveryDuringWindows": "nothing — the branch does not deliver during these hours (see Limit delivery to set hours below)",
-    "outsideOpeningFix": "These times are outside opening hours. To take deliveries then, switch on <strong>Limit delivery to set hours</strong> further down this page and add these times there. Delivery then runs only in the windows you set there, so add your daytime delivery hours too if you still deliver then. Pickup bookings are not affected: they follow opening hours.",
-    "deliveryNotBookable": "Not bookable: <strong>{ranges}</strong> of your saved delivery hours fall outside the booking windows for this day. Add them here, press “Same as delivery hours”, or switch this off so delivery hours alone decide.",
-    "armedButEmpty": "Booking windows are switched on but none are set — customers cannot book a delivery at all. Pickups can still be booked during opening hours. Add a window, or switch this off.",
+    "bookable": {
+      "title": "Times customers can book",
+      "pickup": "Pickup: during opening hours",
+      "deliveryOpening": "Delivery: during opening hours",
+      "deliveryHours": "Delivery: during your Delivery hours"
+    },
     "save": "Save scheduling"
   },
   "cardPayments": {

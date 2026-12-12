@@ -582,6 +582,9 @@ interface CopyResult {
   /** Copied dishes whose stock tracking was switched off: the new kitchen has counted nothing. */
   stock_tracking_off: number;
   hours_copied: number;
+  /** The retired booking windows (branch_schedule_hours) copy_branch_setup still copies. Not shown:
+   *  they do nothing since 2026-12-12 (the delivery hours alone decide bookings), so "N booking
+   *  windows copied" would only point at a setting the merchant can no longer find. */
   schedule_windows_copied: number;
   settings_copied: boolean;
   tax_copied: boolean;
@@ -872,9 +875,6 @@ function BranchCreator({
                           ? t('created.settingsCopied')
                           : t('created.settingsNone')}
                       </li>
-                    )}
-                    {copySettings && copied.schedule_windows_copied > 0 && (
-                      <li>{t('created.scheduleWindows', { count: copied.schedule_windows_copied })}</li>
                     )}
                     {copyLook && copied.look_copied && <li>{t('created.lookCopied')}</li>}
                     {copyLoyalty && copied.loyalty_copied && (

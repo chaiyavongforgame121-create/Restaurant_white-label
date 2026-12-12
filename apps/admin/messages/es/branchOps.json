@@ -140,8 +140,21 @@
     "save": "Guardar configuración de entrega"
   },
   "deliveryHours": {
-    "title": "Entrega a domicilio",
-    "whoDelivers": "¿Quién entrega?",
+    "title": "Horario de entrega",
+    "intro": "Cuándo pueden los clientes recibir pedidos a domicilio, tanto si piden para ahora como si programan una hora. Recoger en tienda siempre sigue el Horario de atención.",
+    "sameTitle": "Igual que el horario de atención",
+    "sameBody": "Se entrega siempre que la sucursal esté abierta.",
+    "customTitle": "Definir horario de entrega",
+    "customBody": "Elige las horas de cada día. Pueden empezar antes de abrir o terminar después de cerrar.",
+    "noDelivery": "Sin entregas este día",
+    "outsideOpening": "Fuera del horario de atención: {ranges}. Los clientes pueden pedir entrega a domicilio en ese horario, pero no para recoger.",
+    "armedButEmpty": "No hay horas de entrega definidas, así que los clientes no pueden pedir entrega a domicilio. Agrega horas o elige “Igual que el horario de atención”.",
+    "loadFailed": "No se pudo cargar tu horario de entrega guardado. Recarga la página para intentarlo de nuevo.",
+    "closures": "Los cierres y la pausa de pedidos siguen deteniendo las entregas.",
+    "save": "Guardar horario de entrega"
+  },
+  "deliveryMode": {
+    "title": "Quién entrega",
     "platform": {
       "title": "Repartidores de FavorGo",
       "body": "Los pedidos se ofrecen automáticamente a repartidores cercanos. Ellos recogen, navegan y marcan el pedido como entregado."
@@ -150,18 +163,11 @@
       "title": "Entregamos nosotros",
       "body": "No se llama a ningún repartidor. Tu propio personal lleva el pedido y lo marca como recogido y entregado desde la pantalla Entregas en curso."
     },
-    "selfNote": "Los clientes siguen viendo el estado en vivo, pero no un mapa: nada reporta la ubicación mientras tu personal maneja.",
-    "limit": "Limitar las entregas a un horario",
-    "limitHint": "Desactivado: los clientes pueden pedir entregas a domicilio a cualquier hora en que la sucursal esté abierta, lo antes posible o programadas para una hora. Activado: solo dentro de las franjas de abajo, en ambos casos. Estas franjas son tu horario de entrega y pueden empezar antes de abrir o terminar después de cerrar: un local abierto de 9:00 a. m. a 5:30 p. m. puede entregar de 8:00 a 9:00 a. m. y de 6:00 a 7:00 p. m. Los pedidos para recoger siguen el horario de atención, y los cierres y la pausa de pedidos siguen deteniendo las entregas. Para programar una hora también necesitas <strong>Pedidos programados</strong> activado.",
-    "noDelivery": "Sin entregas este día",
-    "outsideOpening": "Fuera del horario de atención: {ranges}. Los clientes pueden pedir entrega a domicilio en ese horario, pero no para recoger.",
-    "notBookable": "Los clientes no pueden reservar <strong>{ranges}</strong>: estas horas de entrega quedan fuera de las franjas de reserva en <strong>Pedidos programados</strong> (“Limitar las horas en que los clientes pueden reservar una entrega”). Guarda aquí primero y luego ajusta esas franjas, pulsa allí “Igual que el horario de entrega” o desactívalas.",
-    "armedButEmpty": "El horario de entrega está activado, pero no hay franjas: los clientes no pueden hacer ningún pedido a domicilio. Agrega una franja o desactiva esta opción.",
-    "save": "Guardar configuración de entrega"
+    "selfNote": "Los clientes siguen viendo el estado en vivo, pero no un mapa: nada reporta la ubicación mientras tu personal maneja."
   },
   "scheduling": {
     "title": "Pedidos programados",
-    "description": "Los clientes pueden programar una entrega o un pedido para recoger. En tu tienda en línea, un cliente pide para ahora (para recoger mientras estás abierto, o con entrega lo antes posible si aceptas esas entregas) o programa cualquiera de los dos para un día y una hora: en una entrega, la hora en que el repartidor recoge la comida aquí; en un pedido para recoger, la hora en que el cliente pasa por él. En ambos casos debe estar listo para entonces. Las horas de entrega parten del horario de entrega de esta sucursal: su <strong>Horario de atención</strong> (arriba) o, cuando activas <strong>Limitar las entregas a un horario</strong> (más abajo), esas franjas de entrega. Las franjas de reserva de abajo acotan las horas de entrega cuando las activas. Las horas para recoger son siempre el <strong>Horario de atención</strong>: las franjas de reserva no se aplican a los pedidos para recoger.",
+    "description": "Los clientes pueden programar una entrega o un pedido para recoger en un día y una hora. La comida debe estar lista para entonces: en una entrega, es la hora en que el repartidor la recoge aquí; en un pedido para recoger, la hora en que el cliente pasa por él. Las horas para recoger siguen el <strong>Horario de atención</strong>; las de entrega siguen el <strong>Horario de entrega</strong> de arriba.",
     "asap": "Aceptar entregas lo antes posible",
     "asapHint": "Los clientes pueden marcar “Lo antes posible” en una entrega: pasa a la cocina en cuanto se hace el pedido, dentro del horario de entrega de la sucursal. Desactivado: la opción no aparece en tu tienda en línea y toda entrega se programa para un día y una hora. Tu personal en el mostrador puede seguir registrando una entrega para ahora.",
     "accept": "Aceptar pedidos programados",
@@ -177,20 +183,12 @@
     "kitchenReach": "Las reservas llegan a la cocina, con un aviso sonoro, {minutes, plural, one {# minuto} other {# minutos}} antes de su hora: el <strong>Tiempo de preparación</strong> de la tarjeta Entrega a domicilio, más abajo, más los minutos extra del modo ocupado mientras la cocina lo tenga activado. Cámbialo allí. Los pedidos para ahora pasan a cocina de inmediato.",
     "kitchenReachBusy": "Ahora mismo las reservas llegan a la cocina, con un aviso sonoro, {minutes, plural, one {# minuto} other {# minutos}} antes de su hora: el <strong>Tiempo de preparación</strong> de la tarjeta Entrega a domicilio, más abajo, más {busyMinutes, plural, one {# minuto} other {# minutos}} porque la cocina tiene activado el modo ocupado. Cámbialos allí. Los pedidos para ahora pasan a cocina de inmediato.",
     "leadGap": "Los clientes pueden reservar con {bookMinutes, plural, one {# minuto} other {# minutos}} de anticipación, pero las reservas llegan a la cocina {kitchenMinutes, plural, one {# minuto} other {# minutos}} antes de su hora. Lo que se reserve dentro de esa diferencia llega a la cocina de inmediato, con menos tiempo que ese para prepararlo. Si te importa, sube <strong>Reserva más próxima</strong> para igualarlo.",
-    "limit": "Limitar las horas en que los clientes pueden reservar una entrega",
-    "limitHint": "Desactivado: los clientes pueden programar una entrega a cualquier hora en que la sucursal haga entregas: su horario de atención o, si limitas las entregas a un horario, esas franjas de entrega. Activado: solo dentro de las franjas de abajo, donde coincidan con ese horario. Puedes definir una distinta por día, por ejemplo, reservas de entrega desde las 5 p. m. toda la semana y solo de 10 a. m. a 2 p. m. el domingo. Estas franjas no limitan los pedidos para recoger: se pueden programar a cualquier hora en que estés abierto.",
-    "sameAsOpening": "Igual que el horario de atención",
-    "sameAsDelivery": "Igual que el horario de entrega",
-    "noBookings": "Sin entregas programadas este día",
-    "customersSee": "Los clientes verán, para entrega y para recoger: {ranges}",
-    "customersSeeDelivery": "Para entrega, los clientes verán: {ranges}",
-    "customersSeePickup": "Para recoger, los clientes verán: {ranges}",
-    "closedDuringWindows": "nada, la sucursal está cerrada en ese horario",
-    "closedThisDay": "nada, la sucursal está cerrada todo el día",
-    "noDeliveryDuringWindows": "nada, la sucursal no hace entregas en ese horario (revisa Limitar las entregas a un horario, más abajo)",
-    "outsideOpeningFix": "Estas horas están fuera del horario de atención. Para hacer entregas en ese horario, activa <strong>Limitar las entregas a un horario</strong> más abajo en esta página y agrega ahí estas mismas horas. Una vez activado, las entregas solo se hacen en las franjas que configures ahí, así que agrega también tus horas de entrega durante el día si sigues entregando en ese horario. Los pedidos para recoger no se ven afectados: siguen el horario de atención.",
-    "deliveryNotBookable": "No se puede reservar: <strong>{ranges}</strong> de tu horario de entrega guardado queda fuera de las franjas de reserva de este día. Agrégalo aquí, pulsa “Igual que el horario de entrega” o desactiva esta opción para que decida solo el horario de entrega.",
-    "armedButEmpty": "Las franjas de reserva están activadas, pero no hay ninguna: los clientes no pueden programar ninguna entrega. Los pedidos para recoger se pueden seguir programando dentro del horario de atención. Agrega una franja o desactiva esta opción.",
+    "bookable": {
+      "title": "Horas que los clientes pueden reservar",
+      "pickup": "Recoger: durante el horario de atención",
+      "deliveryOpening": "Entrega: durante el horario de atención",
+      "deliveryHours": "Entrega: durante tu Horario de entrega"
+    },
     "save": "Guardar programación"
   },
   "cardPayments": {
