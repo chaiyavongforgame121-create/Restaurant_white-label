@@ -108,6 +108,12 @@
     "deliveryNoPayment": "Không thể giao hàng với các phương thức thanh toán hiện tại của nhà hàng.",
     "pickupPaused": "Hiện không thể Tự đến lấy — nhà hàng đang tạm dừng nhận đơn.",
     "pickupClosedNow": "Hiện không thể Tự đến lấy — nhà hàng đã đóng cửa.",
+    "pickupClosedCanBookPickupHours": "Hiện chưa thể Tự đến lấy — bạn vẫn có thể hẹn giờ đến lấy sau.",
+    "pickupClosedDeliveryOpenPickupHours": "Tự đến lấy chỉ có trong giờ đến lấy — nhà hàng đang nhận giao hàng, bạn có thể đặt giao hàng thay thế.",
+    "pickupClosedCanSchedulePickupHours": "Hiện chưa thể Tự đến lấy — bạn vẫn có thể hẹn giờ giao hàng.",
+    "pickupClosedPickupHours": "Hiện chưa thể Tự đến lấy. Vui lòng đặt hàng trong giờ đến lấy.",
+    "pickupOutsidePickupHours": "Tự đến lấy chỉ có trong giờ đến lấy.",
+    "pickupClosedNowPickupHours": "Hiện chưa thể Tự đến lấy.",
     "deliveryNotOfferedPickupOpen": "Chi nhánh này không giao hàng — bạn vẫn có thể đến lấy.",
     "deliveryNotOffered": "Chi nhánh này không giao hàng."
   },

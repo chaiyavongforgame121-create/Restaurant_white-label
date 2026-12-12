@@ -159,7 +159,9 @@
         "live": "Đang phục vụ khách",
         "unknown": "Không kiểm tra được giờ mở cửa — mọi thứ khác của chi nhánh này đều ổn",
         "outsideHours": "Ngoài giờ mở cửa — thực đơn vẫn hiển thị, gửi đơn trả về 409",
-        "deliveryOnly": "Chỉ giao hàng (ngoài giờ mở cửa) — đơn giao hàng vẫn được nhận, gửi đơn tự đến lấy trả về 409"
+        "deliveryOnly": "Chỉ giao hàng (ngoài giờ mở cửa) — đơn giao hàng vẫn được nhận, gửi đơn tự đến lấy trả về 409",
+        "pickupOnly": "Chỉ tự đến lấy (ngoài giờ mở cửa) — đơn tự đến lấy vẫn được nhận, gửi đơn giao hàng trả về 409",
+        "pickupAndDelivery": "Chỉ tự đến lấy và giao hàng (ngoài giờ mở cửa) — cả hai vẫn được nhận, đơn gọi tại bàn trả về 409"
       },
       "why": {
         "suspended": "Bị nền tảng tạm ngưng — resolveTenantBySlug lọc theo is_active nên URL trả về 404.",
@@ -173,8 +175,11 @@
         "open": "Trong giờ mở cửa và đang nhận đơn.",
         "outsideHours": "Ngoài giờ mở cửa ({timezone}).",
         "deliveryOnly": "Chỉ giao hàng (ngoài giờ mở cửa, {timezone}): đang trong giờ giao hàng, là giờ riêng của giao hàng và có thể nằm ngoài giờ mở cửa.",
-        "outsideAllHours": "Ngoài giờ mở cửa và ngoài giờ giao hàng ({timezone}).",
-        "deliveryUnknown": "Ngoài giờ mở cửa, và không gọi được is_branch_open_for() để kiểm tra giờ giao hàng."
+        "outsideAllHours": "{which, select, pickup {Ngoài giờ mở cửa và ngoài giờ tự đến lấy ({timezone}).} both {Ngoài giờ mở cửa và ngoài cả giờ tự đến lấy lẫn giờ giao hàng ({timezone}).} other {Ngoài giờ mở cửa và ngoài giờ giao hàng ({timezone}).}}",
+        "deliveryUnknown": "Ngoài giờ mở cửa, và không gọi được is_branch_open_for() để kiểm tra giờ giao hàng.",
+        "pickupOnly": "Chỉ tự đến lấy (ngoài giờ mở cửa, {timezone}): đang trong giờ tự đến lấy, là giờ riêng của tự đến lấy và có thể nằm ngoài giờ mở cửa.",
+        "pickupAndDelivery": "Chỉ tự đến lấy và giao hàng (ngoài giờ mở cửa, {timezone}): đang trong cả giờ tự đến lấy và giờ giao hàng, là giờ riêng của từng loại và có thể nằm ngoài giờ mở cửa.",
+        "pickupUnknown": "Ngoài giờ mở cửa, và không gọi được is_branch_open_for() để kiểm tra giờ tự đến lấy."
       }
     }
   },

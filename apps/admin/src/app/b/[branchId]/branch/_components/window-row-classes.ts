@@ -1,4 +1,4 @@
-/* One "opens – closes – remove" row of a weekly hours editor (opening hours, delivery hours). On
+/* One "opens – closes – remove" row of a weekly hours editor (opening, pickup, delivery hours). On
    a phone the row is about 300px wide and two time fields at 16px (the iOS-zoom floor every touch
    screen gets, globals.css) plus "to" and the remove button did not fit: the row ran 6px past the
    screen and clipped the button. Below sm the fields share what is left and the button has a 44px

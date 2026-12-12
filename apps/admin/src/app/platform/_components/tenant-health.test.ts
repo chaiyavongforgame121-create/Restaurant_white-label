@@ -11,6 +11,7 @@ import {
   fmtDate,
   needsDeliveryProbe,
   needsOpenProbe,
+  needsPickupProbe,
   renewalSelection,
   resolvePrimaryAction,
   storefrontUrl,
@@ -124,6 +125,7 @@ function branch(over: Partial<BranchLite> = {}): BranchLite {
     timezone: 'America/Chicago',
     has_hours: true,
     delivery_hours_on: false,
+    pickup_hours_on: false,
     closure: null,
     ...over,
   };
@@ -395,6 +397,61 @@ describe('branchVerdict', () => {
       expect(branchVerdict(branch({ delivery_hours_on: true, closure }), NOW, null, true)?.key).toBe('closed');
     });
   });
+
+  // Pickup on its own hours (2026-12-12): open 09:00-17:30, collections from 07:00. At 07:30 it
+  // is outside business hours and handing over pickups.
+  describe('a branch whose pickup runs on its own hours', () => {
+    const ownHours = branch({ pickup_hours_on: true });
+    const both = branch({ pickup_hours_on: true, delivery_hours_on: true });
+
+    it('is live, pickup only, when outside business hours but inside its pickup hours', () => {
+      const v = branchVerdict(ownHours, NOW, false, false, true);
+      expect(v).toMatchObject({ key: 'live', variant: 'success', icon: 'check' });
+      expect(v?.hint.key).toBe('health.verdict.hint.pickupOnly');
+      expect(v?.why).toEqual({ key: 'health.verdict.why.pickupOnly', values: { timezone: 'America/Chicago' } });
+    });
+
+    it('says pickup and delivery when both of its own hours are open', () => {
+      const v = branchVerdict(both, NOW, false, true, true);
+      expect(v?.key).toBe('live');
+      expect(v?.hint.key).toBe('health.verdict.hint.pickupAndDelivery');
+      expect(v?.why.key).toBe('health.verdict.why.pickupAndDelivery');
+      // Delivery alone open at a branch with both: still the delivery-only verdict.
+      expect(branchVerdict(both, NOW, false, true, false)?.hint.key).toBe('health.verdict.hint.deliveryOnly');
+    });
+
+    it('is closed, naming the hours it asked, when they are shut too', () => {
+      expect(branchVerdict(ownHours, NOW, false, false, false)?.why).toEqual({
+        key: 'health.verdict.why.outsideAllHours',
+        values: { timezone: 'America/Chicago', which: 'pickup' },
+      });
+      expect(branchVerdict(both, NOW, false, false, false)?.why).toEqual({
+        key: 'health.verdict.why.outsideAllHours',
+        values: { timezone: 'America/Chicago', which: 'both' },
+      });
+      expect(branchVerdict(branch({ delivery_hours_on: true }), NOW, false, false)?.why).toEqual({
+        key: 'health.verdict.why.outsideAllHours',
+        values: { timezone: 'America/Chicago', which: 'delivery' },
+      });
+    });
+
+    it('waits for the pickup probe, and reports a failed one as unknown', () => {
+      expect(branchVerdict(ownHours, NOW, false, false, null)).toBeNull();
+      expect(branchVerdict(both, NOW, false, true, null)).toBeNull();
+      const v = branchVerdict(ownHours, NOW, false, false, 'unknown');
+      expect(v?.key).toBe('unknown');
+      expect(v?.why.key).toBe('health.verdict.why.pickupUnknown');
+    });
+
+    it('is plainly live inside business hours, and a pause or a closure still wins', () => {
+      expect(branchVerdict(ownHours, NOW, true, false, false)?.why.key).toBe('health.verdict.why.open');
+      const paused = branch({ pickup_hours_on: true, orders_paused: true });
+      expect(branchVerdict(paused, NOW, null, false, true)?.key).toBe('paused');
+      const closure = { starts_at: inDays(-1), ends_at: inDays(1), reason: null };
+      const closed = branch({ pickup_hours_on: true, closure });
+      expect(branchVerdict(closed, NOW, null, false, true)?.key).toBe('closed');
+    });
+  });
 });
 
 describe('needsDeliveryProbe', () => {
@@ -416,6 +473,23 @@ describe('needsDeliveryProbe', () => {
   });
 });
 
+describe('needsPickupProbe', () => {
+  it('asks only a branch with its own pickup hours that the open probe asks', () => {
+    expect(needsPickupProbe(branch({ pickup_hours_on: true }), NOW)).toBe(true);
+    expect(needsPickupProbe(branch(), NOW)).toBe(false);
+    expect(needsPickupProbe(branch({ delivery_hours_on: true }), NOW)).toBe(false);
+    for (const b of [
+      branch({ pickup_hours_on: true, is_active: false }),
+      branch({ pickup_hours_on: true, orders_paused: true }),
+      branch({ pickup_hours_on: true, entitled_through: inDays(-1) }),
+      branch({ pickup_hours_on: true, has_hours: false }),
+      branch({ pickup_hours_on: true, closure: { starts_at: inDays(-1), ends_at: inDays(1), reason: null } }),
+    ]) {
+      expect(needsPickupProbe(b, NOW)).toBe(false);
+    }
+  });
+});
+
 describe('platform messages', () => {
   // Every message the module can produce, gathered from scenarios that reach each branch.
   const produced: Msg[] = [];
@@ -430,14 +504,20 @@ describe('platform messages', () => {
     for (const b of bs) {
       for (const open of [true, false, 'unknown', null] as const) {
         for (const delivery of [true, false, 'unknown', null] as const) {
-          const v = branchVerdict(b, NOW, open, delivery);
-          if (v) produced.push(v.label, v.hint, v.why);
+          for (const pickup of [true, false, 'unknown', null] as const) {
+            const v = branchVerdict(b, NOW, open, delivery, pickup);
+            if (v) produced.push(v.label, v.hint, v.why);
+          }
         }
       }
     }
   };
   collect(row(), [branch(), branch({ id: 'b2', has_hours: false })]);
   collect(row(), [branch({ delivery_hours_on: true })]);
+  collect(row(), [
+    branch({ pickup_hours_on: true }),
+    branch({ id: 'b2', pickup_hours_on: true, delivery_hours_on: true }),
+  ]);
   collect(row({ ent: ent({ status: 'trialing', planCode: 'trial', entitledThrough: inDays(2) }) }), [branch()]);
   collect(row({ ent: ent({ status: 'trialing', planCode: 'trial', entitledThrough: inDays(0.2) }) }), [branch()]);
   collect(row({ ent: ent({ status: 'past_due', entitledThrough: inDays(4) }) }), [branch({ orders_paused: true })]);

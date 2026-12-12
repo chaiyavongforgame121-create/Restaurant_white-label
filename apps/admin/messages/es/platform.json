@@ -159,7 +159,9 @@
         "live": "Atendiendo a clientes",
         "unknown": "Falló la verificación del horario; todo lo demás de esta sucursal está bien",
         "outsideHours": "Fuera del horario de atención: el menú se ve, pero enviar un pedido devuelve 409",
-        "deliveryOnly": "Solo entregas a domicilio (fuera del horario de atención): los pedidos a domicilio se aceptan, enviar uno para recoger devuelve 409"
+        "deliveryOnly": "Solo entregas a domicilio (fuera del horario de atención): los pedidos a domicilio se aceptan, enviar uno para recoger devuelve 409",
+        "pickupOnly": "Solo para recoger (fuera del horario de atención): los pedidos para recoger se aceptan, enviar uno a domicilio devuelve 409",
+        "pickupAndDelivery": "Solo para recoger y a domicilio (fuera del horario de atención): ambos se aceptan, un pedido de mesa devuelve 409"
       },
       "why": {
         "suspended": "Suspendida por la plataforma: resolveTenantBySlug filtra por is_active, así que la URL da 404.",
@@ -173,8 +175,11 @@
         "open": "Dentro del horario de atención y recibiendo pedidos.",
         "outsideHours": "Fuera del horario de atención ({timezone}).",
         "deliveryOnly": "Solo entregas a domicilio (fuera del horario de atención, {timezone}): dentro de su horario de entregas, que es propio y puede quedar fuera del horario de apertura.",
-        "outsideAllHours": "Fuera del horario de atención y fuera de su horario de entregas ({timezone}).",
-        "deliveryUnknown": "Fuera del horario de atención, y no se pudo consultar is_branch_open_for() para su horario de entregas."
+        "outsideAllHours": "{which, select, pickup {Fuera del horario de atención y fuera de su horario para recoger ({timezone}).} both {Fuera del horario de atención y fuera de sus horarios para recoger y de entregas ({timezone}).} other {Fuera del horario de atención y fuera de su horario de entregas ({timezone}).}}",
+        "deliveryUnknown": "Fuera del horario de atención, y no se pudo consultar is_branch_open_for() para su horario de entregas.",
+        "pickupOnly": "Solo para recoger (fuera del horario de atención, {timezone}): dentro de su horario para recoger, que es propio y puede quedar fuera del horario de apertura.",
+        "pickupAndDelivery": "Solo para recoger y a domicilio (fuera del horario de atención, {timezone}): dentro de su horario para recoger y de su horario de entregas, que son propios y pueden quedar fuera del horario de apertura.",
+        "pickupUnknown": "Fuera del horario de atención, y no se pudo consultar is_branch_open_for() para su horario para recoger."
       }
     }
   },

@@ -21,7 +21,21 @@
     "canBookPickupDeliveryHours": "Tự đến lấy chỉ có trong giờ mở cửa, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ đến lấy ngay bây giờ.",
     "canScheduleBoth": "Tự đến lấy và giao càng sớm càng tốt chỉ có trong giờ mở cửa — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
     "canScheduleBothNoAsap": "Tự đến lấy chỉ có trong giờ mở cửa — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
-    "canScheduleBothDeliveryHours": "Tự đến lấy chỉ có trong giờ mở cửa, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ."
+    "canScheduleBothDeliveryHours": "Tự đến lấy chỉ có trong giờ mở cửa, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
+    "pickupHours": {
+      "canScheduleBoth": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ mở cửa — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
+      "canScheduleBothDeliveryHours": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
+      "canScheduleBothNoAsap": "Tự đến lấy chỉ có trong giờ đến lấy — bạn vẫn có thể hẹn giờ đến lấy hoặc giao hàng ngay bây giờ.",
+      "canSchedule": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ mở cửa — bạn vẫn có thể hẹn giờ giao hàng ngay bây giờ.",
+      "canScheduleDeliveryHours": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ giao hàng ngay bây giờ.",
+      "canScheduleNoAsap": "Tự đến lấy chỉ có trong giờ đến lấy — bạn vẫn có thể hẹn giờ giao hàng ngay bây giờ.",
+      "canBookPickup": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ mở cửa — bạn vẫn có thể hẹn giờ đến lấy ngay bây giờ.",
+      "canBookPickupDeliveryHours": "Tự đến lấy chỉ có trong giờ đến lấy, còn giao càng sớm càng tốt chỉ có trong giờ giao hàng — bạn vẫn có thể hẹn giờ đến lấy ngay bây giờ.",
+      "canBookPickupNoAsap": "Tự đến lấy chỉ có trong giờ đến lấy — bạn vẫn có thể hẹn giờ đến lấy ngay bây giờ.",
+      "notTaking": "Tự đến lấy có trong giờ đến lấy, còn giao hàng có trong giờ mở cửa. Vui lòng quay lại vào những giờ đó.",
+      "notTakingDeliveryHours": "Tự đến lấy có trong giờ đến lấy, còn giao hàng có trong giờ giao hàng. Vui lòng quay lại vào những giờ đó.",
+      "notTakingNoAsap": "Tự đến lấy có trong giờ đến lấy. Vui lòng quay lại vào giờ đó."
+    }
   },
   "reviews": {
     "count": "{count, plural, other {# đánh giá của khách hàng}}"

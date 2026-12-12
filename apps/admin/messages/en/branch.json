@@ -93,7 +93,7 @@
   },
   "hours": {
     "title": "Opening hours",
-    "description": "Ordering opens and closes automatically. No hours set = always open. A window ending at or before its start time crosses midnight (late-night service). Pickup always follows these hours, and delivery does too unless you set Delivery hours.",
+    "description": "Ordering opens and closes automatically. No hours set = always open. A window ending at or before its start time crosses midnight (late-night service). Pickup and delivery follow these hours unless the branch sets its own Pickup hours or Delivery hours.",
     "zoneNotice": "These are <strong>{zone}</strong> times, not your device’s.",
     "shopClock": "It is {time} at the shop right now.",
     "loading": "Loading…",

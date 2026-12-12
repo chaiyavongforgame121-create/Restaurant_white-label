@@ -4,6 +4,11 @@
 > เพื่อให้ตั้งค่าง่ายๆได้ไหม แบบนี้มันยากและสับสนมาก" — there is a booking-windows card and a "Limit delivery to set hours"
 > card; can they be one setting in one place, so it is easy to set? As it is, it is very hard and confusing.
 
+**See also:** docs/PICKUP-HOURS-2026-12-12.md (later the same day). Pickup now has hours of its own too ("Pickup
+hours": "Same as opening hours" or "Set pickup hours", the same model as Delivery hours, in the card right under
+Opening hours). Where this doc says pickup always follows opening hours, read: unless the branch sets its own pickup
+hours. The till's pickups still follow opening hours.
+
 ## The confusion
 
 Branch settings had two settings for when a delivery can be ordered, on two cards far apart:

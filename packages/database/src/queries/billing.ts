@@ -127,6 +127,21 @@ export interface StorefrontStatus {
    *  which means no live tracking map. */
   delivery_mode: 'platform' | 'self';
   delivery_windows: Array<{ day_of_week: number; opens_at: string; closes_at: string }>;
+  /** "Set pickup hours" is on (settings.pickup_hours_enabled, 20261212170000): pickup — for now and
+   *  booked — runs on `pickup_windows` alone, which may lie before opening or after closing, as
+   *  delivery runs on its own hours. False when off, and from a database that predates the key:
+   *  pickup then follows opening hours, as it always has. Dine-in and the counter never read it. */
+  pickup_hours_on: boolean;
+  /** branch_pickup_hours, the same shape and overnight rules as `delivery_windows`. Empty when there
+   *  are none or the database predates the table. Only read while `pickup_hours_on`: then an empty
+   *  list is "switched on with no windows", so no pickup at all. */
+  pickup_windows: Array<{ day_of_week: number; opens_at: string; closes_at: string }>;
+  /** A pickup for now is possible this minute as far as hours go:
+   *  public.is_branch_open_for(branch, 'pickup', now()) — active, not paused, no closure, and inside
+   *  the pickup windows while pickup hours are on, else inside opening hours (is_branch_open()).
+   *  Absent (undefined) from a database that predates the key; readers then fall back to
+   *  is_branch_open(), which is what pickup followed before it had hours of its own. */
+  pickup_open_now?: boolean;
   card_payment: boolean;
   /** The branch's own Stripe account can take charges (private.branch_card_ready: its connected
    *  account has charges_enabled). The storefront offers card only when this AND card_payment
@@ -160,6 +175,9 @@ const STOREFRONT_DENIED: StorefrontStatus = Object.freeze({
   delivery_open_now: false,
   delivery_mode: 'platform',
   delivery_windows: [],
+  pickup_hours_on: false,
+  pickup_windows: [],
+  pickup_open_now: false,
   card_payment: false,
   card_ready: false,
   timezone: 'America/New_York',
@@ -202,6 +220,13 @@ const STOREFRONT_UNKNOWN: StorefrontStatus = Object.freeze({
   delivery_open_now: false,
   delivery_mode: 'platform',
   delivery_windows: [],
+  // Closed like the rest. The storefront does not take this `false` as "closed for pickup now":
+  // pickup never failed closed on an unreadable status (a failed is_branch_open() reads as open),
+  // so on `known: false` it keeps asking is_branch_open() (apps/web resolveScheduleDelivery), and
+  // place-order still refuses a pickup outside its hours.
+  pickup_hours_on: false,
+  pickup_windows: [],
+  pickup_open_now: false,
   card_payment: false,
   card_ready: false,
   timezone: 'America/New_York',
@@ -256,6 +281,17 @@ export async function getStorefrontStatus(
           delivery_windows: Array.isArray(d.delivery_windows)
             ? (d.delivery_windows as StorefrontStatus['delivery_windows'])
             : [],
+          // A storefront_status from before 20261212170000 has none of the pickup keys: pickup hours
+          // off and no windows, which is exactly pickup on opening hours, as that database judges it.
+          pickup_hours_on: d.pickup_hours_on === true,
+          pickup_windows: Array.isArray(d.pickup_windows)
+            ? (d.pickup_windows as StorefrontStatus['pickup_windows'])
+            : [],
+          // Left undefined, not false, when the key is missing, as delivery_open_now is: false would
+          // read as "closed for pickup now" on every branch of an older database.
+          ...(d.pickup_open_now === undefined
+            ? {}
+            : { pickup_open_now: d.pickup_open_now === true }),
           card_payment: d.card_payment === true,
           // A storefront_status from before 20260925100000 has no key: no card online, which is
           // exactly what such a database can take (no connected accounts exist there).

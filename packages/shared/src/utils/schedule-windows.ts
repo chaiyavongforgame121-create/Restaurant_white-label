@@ -113,7 +113,11 @@ export function mergeRanges(ranges: MinuteRange[]): MinuteRange[] {
  *  open 09:00-17:30 that delivers 08:00-09:00 and 18:00-19:00 delivers then, and not at noon
  *  (the owner's report of 2026-11-16: narrowing them by opening hours left nothing to order).
  *  An empty array is armed with no windows: no delivery that day. Switched off (null or
- *  undefined), delivery follows opening hours, with branch_hours' "no rows = always open". */
+ *  undefined), delivery follows opening hours, with branch_hours' "no rows = always open".
+ *
+ *  Pickup reads its own hours the same way since 2026-12-12 ("Set pickup hours",
+ *  branch_pickup_hours, is_branch_open_for(branch, 'pickup', at)): pass the pickup windows as
+ *  `delivery` while they are switched on. The rule is the channel's, not delivery's. */
 export function deliveryRangesForDay(
   opening: WeekdayWindow[],
   delivery: WeekdayWindow[] | null | undefined,

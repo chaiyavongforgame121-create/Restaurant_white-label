@@ -191,6 +191,7 @@
     "dropoffRequired": "Un pedido a domicilio necesita los datos de entrega. Revisa la dirección y vuelve a cobrar.",
     "customerPhoneRequired": "Un pedido a domicilio necesita el teléfono del cliente.",
     "deliveryNotAvailableNow": "Esta sucursal no hace entregas a domicilio a esta hora.",
+    "pickupNotAvailableNow": "Esta sucursal no entrega pedidos para recoger a esta hora. Revisa el horario para recoger en la configuración de la sucursal.",
     "deliveryMustBeScheduled": "En este momento esta sucursal solo acepta entregas programadas.",
     "insufficientPoints": "El cliente no tiene suficientes puntos para eso.",
     "giftCardChanged": "El saldo de la tarjeta de regalo cambió. Vuelve a cobrar.",

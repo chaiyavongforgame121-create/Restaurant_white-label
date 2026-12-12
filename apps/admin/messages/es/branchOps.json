@@ -139,15 +139,29 @@
     },
     "save": "Guardar configuración de entrega"
   },
+  "pickupHours": {
+    "title": "Horario para recoger",
+    "intro": "Cuándo pueden los clientes recoger un pedido, tanto si piden para ahora como si programan una hora.",
+    "sameTitle": "Igual que el horario de atención",
+    "sameBody": "Se puede recoger siempre que la sucursal esté abierta.",
+    "customTitle": "Definir horario para recoger",
+    "customBody": "Elige las horas de cada día. Pueden empezar antes de abrir o terminar después de cerrar.",
+    "emptyDay": "Sin recogidas este día",
+    "outsideOpening": "Fuera del horario de atención: {ranges}. Los clientes pueden recoger pedidos en ese horario.",
+    "armedButEmpty": "No hay horas para recoger definidas, así que los clientes no pueden pedir para recoger. Agrega horas o elige “Igual que el horario de atención”.",
+    "loadFailed": "No se pudo cargar tu horario para recoger guardado. Recarga la página para intentarlo de nuevo.",
+    "closures": "Los cierres y la pausa de pedidos siguen deteniendo los pedidos para recoger.",
+    "save": "Guardar horario para recoger"
+  },
   "deliveryHours": {
     "title": "Horario de entrega",
-    "intro": "Cuándo pueden los clientes recibir pedidos a domicilio, tanto si piden para ahora como si programan una hora. Recoger en tienda siempre sigue el Horario de atención.",
+    "intro": "Cuándo pueden los clientes recibir pedidos a domicilio, tanto si piden para ahora como si programan una hora.",
     "sameTitle": "Igual que el horario de atención",
     "sameBody": "Se entrega siempre que la sucursal esté abierta.",
     "customTitle": "Definir horario de entrega",
     "customBody": "Elige las horas de cada día. Pueden empezar antes de abrir o terminar después de cerrar.",
-    "noDelivery": "Sin entregas este día",
-    "outsideOpening": "Fuera del horario de atención: {ranges}. Los clientes pueden pedir entrega a domicilio en ese horario, pero no para recoger.",
+    "emptyDay": "Sin entregas este día",
+    "outsideOpening": "Fuera del horario de atención: {ranges}. Los clientes pueden pedir entrega a domicilio en ese horario.",
     "armedButEmpty": "No hay horas de entrega definidas, así que los clientes no pueden pedir entrega a domicilio. Agrega horas o elige “Igual que el horario de atención”.",
     "loadFailed": "No se pudo cargar tu horario de entrega guardado. Recarga la página para intentarlo de nuevo.",
     "closures": "Los cierres y la pausa de pedidos siguen deteniendo las entregas.",
@@ -167,7 +181,7 @@
   },
   "scheduling": {
     "title": "Pedidos programados",
-    "description": "Los clientes pueden programar una entrega o un pedido para recoger en un día y una hora. La comida debe estar lista para entonces: en una entrega, es la hora en que el repartidor la recoge aquí; en un pedido para recoger, la hora en que el cliente pasa por él. Las horas para recoger siguen el <strong>Horario de atención</strong>; las de entrega siguen el <strong>Horario de entrega</strong> de arriba.",
+    "description": "Los clientes pueden programar una entrega o un pedido para recoger en un día y una hora. La comida debe estar lista para entonces: en una entrega, es la hora en que el repartidor la recoge aquí; en un pedido para recoger, la hora en que el cliente pasa por él. Las horas para recoger siguen el <strong>Horario para recoger</strong>; las de entrega siguen el <strong>Horario de entrega</strong> de arriba.",
     "asap": "Aceptar entregas lo antes posible",
     "asapHint": "Los clientes pueden marcar “Lo antes posible” en una entrega: pasa a la cocina en cuanto se hace el pedido, dentro del horario de entrega de la sucursal. Desactivado: la opción no aparece en tu tienda en línea y toda entrega se programa para un día y una hora. Tu personal en el mostrador puede seguir registrando una entrega para ahora.",
     "accept": "Aceptar pedidos programados",
@@ -185,7 +199,8 @@
     "leadGap": "Los clientes pueden reservar con {bookMinutes, plural, one {# minuto} other {# minutos}} de anticipación, pero las reservas llegan a la cocina {kitchenMinutes, plural, one {# minuto} other {# minutos}} antes de su hora. Lo que se reserve dentro de esa diferencia llega a la cocina de inmediato, con menos tiempo que ese para prepararlo. Si te importa, sube <strong>Reserva más próxima</strong> para igualarlo.",
     "bookable": {
       "title": "Horas que los clientes pueden reservar",
-      "pickup": "Recoger: durante el horario de atención",
+      "pickupOpening": "Recoger: durante el horario de atención",
+      "pickupHours": "Recoger: durante tu Horario para recoger",
       "deliveryOpening": "Entrega: durante el horario de atención",
       "deliveryHours": "Entrega: durante tu Horario de entrega"
     },

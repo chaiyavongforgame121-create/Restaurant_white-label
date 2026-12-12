@@ -32,9 +32,11 @@ export default async function CartPage({ params }: Props) {
         // Delivery is switched per branch, so "not offered here" and "not available right now"
         // are different sentences on the gate.
         deliveryOffered={scheduleDelivery.offered}
-        // is_branch_open, read once by resolveScheduleDelivery: closed for pickup puts Delivery
-        // first and says when Pickup can be had, or that it can be booked for later.
-        pickupOpenNow={scheduleDelivery.openNow}
+        // Pickup open now on its own hours (pickup_open_now, else is_branch_open), read once by
+        // resolveScheduleDelivery: closed for pickup puts Delivery first and says when Pickup can be
+        // had — during pickup hours when it keeps its own — or that it can be booked for later.
+        pickupOpenNow={scheduleDelivery.pickupOpenNow}
+        pickupHoursOn={scheduleDelivery.pickupHoursOn}
         canSchedulePickup={scheduleDelivery.canSchedulePickup}
       />
       <TablePinNotice />

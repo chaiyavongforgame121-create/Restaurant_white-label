@@ -21,7 +21,21 @@
     "canBookPickupDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a pickup for later.",
     "canScheduleBoth": "Pickup and ASAP delivery are available during business hours — you can still book a pickup or a delivery for later.",
     "canScheduleBothNoAsap": "Pickup is available during business hours — you can still book a pickup or a delivery for later.",
-    "canScheduleBothDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a pickup or a delivery for later."
+    "canScheduleBothDeliveryHours": "Pickup is available during business hours and ASAP delivery during delivery hours — you can still book a pickup or a delivery for later.",
+    "pickupHours": {
+      "canScheduleBoth": "Pickup is available during pickup hours and ASAP delivery during business hours — you can still book a pickup or a delivery for later.",
+      "canScheduleBothDeliveryHours": "Pickup is available during pickup hours and ASAP delivery during delivery hours — you can still book a pickup or a delivery for later.",
+      "canScheduleBothNoAsap": "Pickup is available during pickup hours — you can still book a pickup or a delivery for later.",
+      "canSchedule": "Pickup is available during pickup hours and ASAP delivery during business hours — you can still book a delivery for later.",
+      "canScheduleDeliveryHours": "Pickup is available during pickup hours and ASAP delivery during delivery hours — you can still book a delivery for later.",
+      "canScheduleNoAsap": "Pickup is available during pickup hours — you can still book a delivery for later.",
+      "canBookPickup": "Pickup is available during pickup hours and ASAP delivery during business hours — you can still book a pickup for later.",
+      "canBookPickupDeliveryHours": "Pickup is available during pickup hours and ASAP delivery during delivery hours — you can still book a pickup for later.",
+      "canBookPickupNoAsap": "Pickup is available during pickup hours — you can still book a pickup for later.",
+      "notTaking": "Pickup is available during pickup hours and delivery during business hours. Please check back then.",
+      "notTakingDeliveryHours": "Pickup is available during pickup hours and delivery during delivery hours. Please check back then.",
+      "notTakingNoAsap": "Pickup is available during pickup hours. Please check back then."
+    }
   },
   "reviews": {
     "count": "{count, plural, one {# customer review} other {# customer reviews}}"

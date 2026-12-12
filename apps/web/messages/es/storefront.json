@@ -21,7 +21,21 @@
     "canBookPickupDeliveryHours": "Recoger en tienda solo está disponible en horario de atención y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una hora para recoger.",
     "canScheduleBoth": "Recoger en tienda y la entrega lo antes posible solo están disponibles en horario de atención, pero ya puedes programar una recogida o una entrega para más tarde.",
     "canScheduleBothNoAsap": "Recoger en tienda solo está disponible en horario de atención, pero ya puedes programar una recogida o una entrega para más tarde.",
-    "canScheduleBothDeliveryHours": "Recoger en tienda solo está disponible en horario de atención y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una recogida o una entrega para más tarde."
+    "canScheduleBothDeliveryHours": "Recoger en tienda solo está disponible en horario de atención y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una recogida o una entrega para más tarde.",
+    "pickupHours": {
+      "canScheduleBoth": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en horario de atención, pero ya puedes programar una recogida o una entrega para más tarde.",
+      "canScheduleBothDeliveryHours": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una recogida o una entrega para más tarde.",
+      "canScheduleBothNoAsap": "Recoger en tienda solo está disponible en el horario de recogida, pero ya puedes programar una recogida o una entrega para más tarde.",
+      "canSchedule": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en horario de atención, pero ya puedes programar una entrega para más tarde.",
+      "canScheduleDeliveryHours": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una entrega para más tarde.",
+      "canScheduleNoAsap": "Recoger en tienda solo está disponible en el horario de recogida, pero ya puedes programar una entrega para más tarde.",
+      "canBookPickup": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en horario de atención, pero ya puedes programar una hora para recoger.",
+      "canBookPickupDeliveryHours": "Recoger en tienda solo está disponible en el horario de recogida y la entrega lo antes posible, en el horario de entregas, pero ya puedes programar una hora para recoger.",
+      "canBookPickupNoAsap": "Recoger en tienda solo está disponible en el horario de recogida, pero ya puedes programar una hora para recoger.",
+      "notTaking": "Recoger en tienda está disponible en el horario de recogida y la entrega a domicilio, en horario de atención. Vuelve en esos horarios.",
+      "notTakingDeliveryHours": "Recoger en tienda está disponible en el horario de recogida y la entrega a domicilio, en el horario de entregas. Vuelve en esos horarios.",
+      "notTakingNoAsap": "Recoger en tienda está disponible en el horario de recogida. Vuelve en ese horario."
+    }
   },
   "reviews": {
     "count": "{count, plural, one {# reseña de clientes} other {# reseñas de clientes}}"

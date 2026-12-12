@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { CalendarClock, Save } from 'lucide-react';
 import { asapDeliveryEnabled, kitchenLeadMin } from '@favornoms/shared';
 import { Button, Card } from '@favornoms/ui';
-import { bookedDeliveryFollows } from './delivery-hours-model';
+import { bookedTimesFollow } from './channel-hours-model';
 import { useSettingsPatch } from './patch-settings';
 
 // Scheduling policy for this branch. Merges its own keys into branches.settings and never
@@ -31,14 +31,16 @@ import { useSettingsPatch } from './patch-settings';
 // WHEN a diner may book is not set here. A booked delivery follows the branch's delivery hours,
 // the same hours as a delivery for now: the Delivery hours card's own windows when "Set delivery
 // hours" is saved there (settings.delivery_hours_enabled), its opening hours otherwise
-// (is_branch_open_for(branch, 'delivery', at)). This card only says which (bookedDeliveryFollows).
-// It used to have its own per-day booking windows for delivery ("Limit the times customers can
-// book a delivery": schedule_hours_enabled and branch_schedule_hours), which could only NARROW the
-// delivery hours. Two delivery-time settings on two cards were "very hard and confusing" (the
-// owner, 2026-12-12: he set 06:00 there and customers saw 07:00, because the delivery hours started
-// at 07:00), so the windows were retired: every save here writes schedule_hours_enabled false (see
-// save()), and place-order, tg_enforce_scheduled_time and the storefront, which still honour the
-// switch, then ask the delivery hours alone. branch_schedule_hours keeps its rows for history.
+// (is_branch_open_for(branch, 'delivery', at)). A booked pickup follows the pickup hours the same
+// way (the Pickup hours card, settings.pickup_hours_enabled). This card only says which
+// (bookedTimesFollow). It used to have its own per-day booking windows for delivery ("Limit the
+// times customers can book a delivery": schedule_hours_enabled and branch_schedule_hours), which
+// could only NARROW the delivery hours. Two delivery-time settings on two cards were "very hard and
+// confusing" (the owner, 2026-12-12: he set 06:00 there and customers saw 07:00, because the
+// delivery hours started at 07:00), so the windows were retired: every save here writes
+// schedule_hours_enabled false (see save()), and place-order, tg_enforce_scheduled_time and the
+// storefront, which still honour the switch, then ask the delivery hours alone.
+// branch_schedule_hours keeps its rows for history.
 //
 // The card also owns asap_delivery_enabled ("Accept ASAP delivery orders", owner request
 // 2026-10-26): together with scheduling_enabled it decides the storefront's "When" block for a
@@ -48,14 +50,16 @@ import { useSettingsPatch } from './patch-settings';
 //
 // Pickup can be booked too since the owner's request of 2026-12-12, on the same switch
 // (scheduling_enabled) and the same earliest and furthest booking, slot size and closures. A pickup
-// time is any time inside OPENING hours (is_branch_open_for(branch, 'pickup', at)), never the
-// Delivery hours card's windows. Pickup "as soon as possible" has no switch here: it is offered
-// while the branch is open, as before.
+// time is any time inside the PICKUP hours (is_branch_open_for(branch, 'pickup', at)): the Pickup
+// hours card's own windows when "Set pickup hours" is saved there (a later request the same day),
+// opening hours otherwise; never the Delivery hours card's windows. Pickup "as soon as possible"
+// has no switch here: it is offered during those same pickup hours.
 
 interface Props {
   branchId: string;
   /** As saved, and refreshed by router.refresh() after any card saves: the "Times customers can
-   *  book" lines read delivery_hours_enabled from here, so they follow the Delivery hours card. */
+   *  book" lines read pickup_hours_enabled and delivery_hours_enabled from here, so they follow
+   *  the Pickup hours and Delivery hours cards. */
   settings: Record<string, unknown>;
 }
 
@@ -109,9 +113,11 @@ export function ScheduledOrdersCard({ branchId, settings }: Props) {
   const [slot, setSlot] = React.useState(() =>
     String(intOr(settings?.schedule_slot_minutes, DEFAULTS.schedule_slot_minutes)),
   );
-  // Which hours a booked delivery follows, from the SAVED setting the storefront reads; the
-  // Delivery hours card refreshes the page when it saves, so this follows it.
-  const deliveryFollows = bookedDeliveryFollows(settings);
+  // Which hours a booked pickup and a booked delivery follow, from the SAVED settings the
+  // storefront reads; the Pickup hours and Delivery hours cards refresh the page when they save,
+  // so these follow them.
+  const pickupFollows = bookedTimesFollow(settings, 'pickup');
+  const deliveryFollows = bookedTimesFollow(settings, 'delivery');
   const [saving, setSaving] = React.useState(false);
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -266,16 +272,21 @@ export function ScheduledOrdersCard({ branchId, settings }: Props) {
         </p>
       )}
 
-      {/* Read-only: when a booking can be made is decided by the hours above (Opening hours, and
-          Delivery hours for delivery), not here. Hidden while scheduling is off: times to book
-          for a feature the merchant just switched off say nothing. */}
+      {/* Read-only: when a booking can be made is decided by the hours above (Pickup hours for
+          pickup, Delivery hours for delivery, each either its own times or opening hours), not
+          here. Hidden while scheduling is off: times to book for a feature the merchant just
+          switched off say nothing. */}
       {enabled && (
         <div className="mt-4 rounded-xl border border-border p-3">
           <p className="text-sm font-semibold">{t('scheduling.bookable.title')}</p>
           <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-            <li>{t('scheduling.bookable.pickup')}</li>
             <li>
-              {deliveryFollows === 'deliveryHours'
+              {pickupFollows === 'ownHours'
+                ? t('scheduling.bookable.pickupHours')
+                : t('scheduling.bookable.pickupOpening')}
+            </li>
+            <li>
+              {deliveryFollows === 'ownHours'
                 ? t('scheduling.bookable.deliveryHours')
                 : t('scheduling.bookable.deliveryOpening')}
             </li>

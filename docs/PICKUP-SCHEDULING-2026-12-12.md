@@ -6,6 +6,11 @@
 > it. Where this doc says a booked delivery is also narrowed by the booking windows, read it as history. Booked pickup
 > itself is unchanged. See [DELIVERY-HOURS-ONE-SETTING-2026-12-12.md](DELIVERY-HOURS-ONE-SETTING-2026-12-12.md).
 
+> **See also (2026-12-12, later the same day):** a branch can now give pickup hours of its own ("Set pickup hours").
+> While it does, a diner's pickup, for now and booked, follows those hours instead of opening hours; the till's pickups
+> still follow opening hours. Where this doc says a booked pickup is judged by opening hours, read: unless the branch
+> sets its own pickup hours. See [PICKUP-HOURS-2026-12-12.md](PICKUP-HOURS-2026-12-12.md).
+
 > "ตอนนี้ schedule มีแค่ใน delivery ให้เราเอามาใช้กับ pickup ด้วย" — scheduling only exists for delivery; let pickup
 > use it too.
 

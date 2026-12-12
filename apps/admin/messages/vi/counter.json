@@ -191,6 +191,7 @@
     "dropoffRequired": "Đơn giao hàng cần thông tin giao nhận. Kiểm tra địa chỉ rồi thu lại.",
     "customerPhoneRequired": "Đơn giao hàng cần số điện thoại của khách.",
     "deliveryNotAvailableNow": "Chi nhánh này không giao hàng vào giờ này.",
+    "pickupNotAvailableNow": "Chi nhánh này không nhận đơn tự đến lấy vào giờ này. Kiểm tra giờ tự đến lấy trong cài đặt chi nhánh.",
     "deliveryMustBeScheduled": "Hiện chi nhánh này chỉ nhận giao hàng đặt trước.",
     "insufficientPoints": "Khách không đủ điểm cho việc này.",
     "giftCardChanged": "Số dư thẻ quà tặng đã thay đổi. Hãy thu lại.",

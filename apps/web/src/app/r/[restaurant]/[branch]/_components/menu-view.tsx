@@ -46,6 +46,7 @@ import { dishQuantityInCart, useCart, type OrderChannel } from '@/store/cart';
 import { useRequireAuth } from '@/components/auth/require-auth';
 import { useStorefrontAddress, useStorefrontBase } from '@/components/storefront-base';
 import { cssUrl } from '@/lib/css-url';
+import { closedBannerKeys } from '@/lib/pickup-hours-copy';
 import { ComboArt, ComboSheet, type ComboRow as ComboRowType } from './combo-sheet';
 import { MenuItemSheet } from './menu-item-sheet';
 import { OrderTypeGate } from './order-type-gate';
@@ -258,7 +259,17 @@ interface MenuViewProps {
   branch: Branch;
   categories: MenuCategory[];
   items: MenuItem[];
+  /** The branch is inside its opening hours right now (is_branch_open). While pickup follows
+   *  opening hours this is also whether a pickup can be had now. Defaults true. */
   isOpen?: boolean;
+  /** A pickup for now can be had this minute on pickup's own hours (resolveScheduleDelivery's
+   *  pickupOpenNow): the pickup windows while "Set pickup hours" is on, else opening hours. Decides
+   *  the closed banner and the gate's Pickup tile. Defaults to isOpen, as before pickup had hours of
+   *  its own. */
+  pickupOpenNow?: boolean;
+  /** "Set pickup hours" is on: the closed banner and the gate say pickup hours, not business hours.
+   *  Words only. Defaults false. */
+  pickupHoursOn?: boolean;
   reviews?: BranchReviews | null;
   combos?: ComboRow[];
   happyHours?: HappyHourSection[];
@@ -272,7 +283,7 @@ interface MenuViewProps {
    *  delivery. */
   canDeliverNow?: boolean;
   canScheduleDelivery?: boolean;
-  /** A pickup can be booked for a later slot inside opening hours (resolveScheduleDelivery's
+  /** A pickup can be booked for a later slot on pickup's own hours (resolveScheduleDelivery's
    *  canSchedulePickup). Words only — the closed banner and the order-type gate say a pickup can
    *  still be booked; checkout decides. Defaults false so a missing prop never promises one. */
   canSchedulePickup?: boolean;
@@ -295,9 +306,10 @@ interface MenuViewProps {
   timeZone?: string;
 }
 
-export function MenuView({ branch, categories, items, isOpen = true, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone }: MenuViewProps) {
+export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone }: MenuViewProps) {
   const t = useTranslations();
   const canDeliver = canDeliverNow || canScheduleDelivery;
+  const pickupNow = pickupOpenNow ?? isOpen;
   // The long form's slugs, which storefront_version takes, from the branch layout.
   const address = useStorefrontAddress();
   const [search, setSearch] = React.useState('');
@@ -366,6 +378,20 @@ export function MenuView({ branch, categories, items, isOpen = true, reviews, co
   // table they are sitting at away with a driver.
   const { table: pinnedTable } = useTablePin();
   const tableLabel = useTableLabel();
+  // The closed banner's words (lib/pickup-hours-copy.ts), null while a pickup can be had now — or,
+  // for a diner at a table, while the shop is open: dine-in keeps opening hours, pickup hours or not.
+  const closedBanner = closedBannerKeys({
+    pickupOpenNow: pickupNow,
+    openNow: isOpen,
+    pickupHoursOn,
+    seated: pinnedTable !== null || seatingFromScan,
+    canDeliverNow,
+    canScheduleDelivery,
+    canSchedulePickup,
+    deliveryOffered,
+    asapOffered,
+    deliveryHoursOn,
+  });
 
   // One auth gate for the whole menu: instantiated once here and threaded down to
   // the quick-add buttons and the combo row. Calling the hook per MenuCard would
@@ -435,7 +461,8 @@ export function MenuView({ branch, categories, items, isOpen = true, reviews, co
           deliveryOffered={deliveryOffered}
           // Closed for pickup puts Delivery first and says when Pickup can be had, or that it can
           // be booked for later.
-          pickupOpenNow={isOpen}
+          pickupOpenNow={pickupNow}
+          pickupHoursOn={pickupHoursOn}
           canSchedulePickup={canSchedulePickup}
           seatingFromScan={seatingFromScan}
         />
@@ -455,56 +482,16 @@ export function MenuView({ branch, categories, items, isOpen = true, reviews, co
           lockedTableLabel={pinnedTable ? tableLabel(pinnedTable) : null}
         />
 
-        {!isOpen && (
+        {closedBanner && (
           <div className="container mt-4">
             <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
-              {/* Closed means closed for PICKUP. Delivery keeps its own hours, which may lie outside
-                  business hours, so a branch delivering right now says that first instead of
-                  "Currently closed" over a delivery the diner can order. */}
-              {canDeliverNow ? (
-                <>
-                  <strong>{t('storefront.closed.pickupTitle')}</strong>{' '}
-                  {canScheduleDelivery && canSchedulePickup
-                    ? t('storefront.closed.deliveryOpenCanScheduleBoth')
-                    : canScheduleDelivery
-                      ? t('storefront.closed.deliveryOpenCanSchedule')
-                      : canSchedulePickup
-                        ? t('storefront.closed.deliveryOpenCanBookPickup')
-                        : t('storefront.closed.deliveryOpen')}
-                </>
-              ) : (
-                <>
-                  <strong>{t('storefront.closed.title')}</strong>{' '}
-                  {/* A pickup and an ASAP delivery for now are prepared now, so they wait for their
-                      hours — but a delivery or a pickup booked for a later time is something a
-                      closed restaurant can still take. canScheduleDelivery and canSchedulePickup
-                      are only true with a bookable slot on their own hours and orders not paused,
-                      so this never promises a booking every slot would refuse. A branch that does
-                      not take ASAP deliveries gets a sentence that does not mention them, and one
-                      with delivery hours says ASAP keeps those, not business hours — with nothing
-                      to book too, since "check back during business hours" would send a diner who
-                      wants a delivery back at the wrong time. */}
-                  {canScheduleDelivery && canSchedulePickup
-                    ? asapOffered
-                      ? deliveryHoursOn
-                        ? t('storefront.closed.canScheduleBothDeliveryHours')
-                        : t('storefront.closed.canScheduleBoth')
-                      : t('storefront.closed.canScheduleBothNoAsap')
-                    : canScheduleDelivery
-                      ? asapOffered
-                        ? deliveryHoursOn
-                          ? t('storefront.closed.canScheduleDeliveryHours')
-                          : t('storefront.closed.canSchedule')
-                        : t('storefront.closed.canScheduleNoAsap')
-                      : canSchedulePickup
-                        ? deliveryHoursOn && asapOffered && deliveryOffered
-                          ? t('storefront.closed.canBookPickupDeliveryHours')
-                          : t('storefront.closed.canBookPickup')
-                        : deliveryHoursOn && asapOffered && deliveryOffered
-                          ? t('storefront.closed.notTakingDeliveryHours')
-                          : t('storefront.closed.notTaking')}
-                </>
-              )}
+              {/* Closed means closed for PICKUP, on pickup's own hours while it keeps them. Delivery
+                  keeps its own hours too, which may lie outside business hours, so a branch
+                  delivering right now says that first instead of "Currently closed" over a delivery
+                  the diner can order; a booked delivery or pickup is offered only where a slot is
+                  left; and each "during … hours" names the hours that channel actually keeps
+                  (closedBannerKeys). */}
+              <strong>{t(closedBanner.title)}</strong> {t(closedBanner.body)}
             </div>
           </div>
         )}

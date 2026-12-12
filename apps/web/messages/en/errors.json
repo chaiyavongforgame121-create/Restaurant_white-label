@@ -57,6 +57,9 @@
     "deliveryNotAvailableNowNoBooking": "The restaurant has stopped delivering for now. Please choose Pickup, or try again later.",
     "deliveryNotAvailableAtThatTimeNoPickup": "The restaurant does not deliver at that time. Please pick another delivery time.",
     "deliveryNotAvailableNowNoPickup": "The restaurant is not delivering right now. Please choose a delivery time.",
-    "deliveryNotAvailableNowNoBookingNoPickup": "The restaurant is not delivering right now. Please try again during its delivery hours."
+    "deliveryNotAvailableNowNoBookingNoPickup": "The restaurant is not delivering right now. Please try again during its delivery hours.",
+    "pickupNotAvailableAtThatTime": "Pickup is not available at the time you picked. Please choose another pickup time.",
+    "pickupNotAvailableNow": "Pickup is not available right now. Please choose a time to collect your order.",
+    "pickupNotAvailableNowNoBooking": "Pickup is not available right now. Please try again during pickup hours."
   }
 }

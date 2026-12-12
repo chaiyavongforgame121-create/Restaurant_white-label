@@ -270,7 +270,8 @@ declare
   -- delivery_open_now | is_branch_open now | the old delivery key, of one branch.
   c_now constant text := 'select concat_ws(''|'', public.storefront_status(%L::uuid) ->> ''delivery_open_now'', public.is_branch_open(%L::uuid)::text, public.storefront_status(%L::uuid) ->> ''delivery'')';
   c_closed_at constant text := 'ERR P0001 branch_closed_at_scheduled_time';
-  c_keys constant text := 'card_payment,card_ready,delivery,delivery_available,delivery_entitled,delivery_hours_on,delivery_mode,delivery_open_now,delivery_windows,entitled,opening_hours,schedule_max_days,schedule_min_lead_min,schedule_slot_minutes,scheduling_enabled,timezone';
+  -- The three pickup_* keys are 20261212170000's (pickup hours).
+  c_keys constant text := 'card_payment,card_ready,delivery,delivery_available,delivery_entitled,delivery_hours_on,delivery_mode,delivery_open_now,delivery_windows,entitled,opening_hours,pickup_hours_on,pickup_open_now,pickup_windows,schedule_max_days,schedule_min_lead_min,schedule_slot_minutes,scheduling_enabled,timezone';
   -- The live bodies (pg_get_functiondef, 2026-11-16) of the two functions the migration re-creates.
   c_live_trigger constant text := $live$
 begin
@@ -346,6 +347,16 @@ end $live$;
                         'schedule_min_lead_min', 15, 'schedule_max_days', 14,
                         'schedule_slot_minutes', 15));
 $live$;
+  -- What later migrations added to the two bodies section 0 pins, normalised (pg_temp.norm; the
+  -- same text as pickup_hours.sql section 0). Section 0 takes them out again before it compares, so
+  -- its two body checks hold on a database at this migration or any later one: 20261212110000's
+  -- pickup line and 20261212170000's till-pickup open check in tg_enforce_scheduled_time, and
+  -- 20261212170000's three pickup keys in storefront_status (the answer and the fallback).
+  c_later_tg_pickup constant text := ' if new.channel::text = ''pickup'' then return new; end if;';
+  c_later_tg_open   constant text := 'if not (case when new.channel::text = ''pickup'' and coalesce(new.source, ''web'') in (''counter'', ''pos'') then public.is_branch_open(new.branch_id, new.scheduled_for) else public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for) end) then';
+  c_own_tg_open     constant text := 'if not public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for) then';
+  c_later_ss_answer   constant text := ' ''pickup_hours_on'', coalesce(b.settings->>''pickup_hours_enabled'' = ''true'', false), ''pickup_windows'', coalesce(( select jsonb_agg(jsonb_build_object( ''day_of_week'', h.day_of_week, ''opens_at'', to_char(h.opens_at,''HH24:MI''), ''closes_at'', to_char(h.closes_at,''HH24:MI'')) order by h.day_of_week, h.opens_at) from public.branch_pickup_hours h where h.branch_id = b.id ), ''[]''::jsonb), ''pickup_open_now'', coalesce(public.is_branch_open_for(b.id, ''pickup'', now()), false),';
+  c_later_ss_fallback constant text := ' ''pickup_hours_on'', false, ''pickup_windows'', ''[]''::jsonb, ''pickup_open_now'', false,';
 begin
   v_times := array[t_0830, t_1200, t_1830, t_1930];
 
@@ -382,13 +393,14 @@ begin
          from pg_proc p
         where p.oid = to_regprocedure('public.is_branch_open_for(uuid,text,timestamptz)')));
 
-    -- Pins the body as 20261116100000 left it. 20261212110000 (booked pickups follow opening hours)
-    -- adds one line to it, so on a database past that migration this one check reads the newer
-    -- body and fails; pickup_bookings_follow_opening_hours.sql section 0 pins the current body.
+    -- Pins the body as 20261116100000 left it, with what 20261212110000 (booked pickups follow
+    -- opening hours) and 20261212170000 (pickup hours) changed put back first. Those two pin the
+    -- current body: pickup_bookings_follow_opening_hours.sql and pickup_hours.sql, section 0 each.
     v_want := pg_temp.norm(replace(c_live_trigger, 'public.is_branch_open(new.branch_id, new.scheduled_for)',
                                    'public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for)'));
-    v_have := pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_scheduled_time()')));
-    perform pg_temp.expect('tg_enforce_scheduled_time: the live body with one change, is_branch_open(branch, scheduled_for) -> is_branch_open_for(branch, channel, scheduled_for) (layout and comments aside)',
+    v_have := replace(replace(pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_scheduled_time()'))),
+                              c_later_tg_open, c_own_tg_open), c_later_tg_pickup, '');
+    perform pg_temp.expect('tg_enforce_scheduled_time: the live body with one change, is_branch_open(branch, scheduled_for) -> is_branch_open_for(branch, channel, scheduled_for) (layout, comments and the 20261212110000 and 20261212170000 changes aside)',
       'same', case when v_have = v_want then 'same' else coalesce(v_have, '<missing>') end);
     perform pg_temp.expect('tg_enforce_scheduled_time: still postgres, SECURITY DEFINER, search_path pinned, a trigger; PUBLIC, anon and authenticated may not call it',
       'postgres true v search_path=public, pg_temp trigger|PUBLIC=false anon=false authenticated=false service_role=%',
@@ -400,8 +412,9 @@ begin
       '''delivery_hours_on'', coalesce((b.settings->>''delivery_hours_enabled'')::boolean, false), '
       || '''delivery_open_now'', coalesce(private.branch_has_feature(b.id, ''delivery'') and public.is_branch_open_for(b.id, ''delivery'', now()), false),'),
       '''delivery_hours_on'', false,', '''delivery_hours_on'', false, ''delivery_open_now'', false,');
-    v_have := pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.storefront_status(uuid)')));
-    perform pg_temp.expect('storefront_status: the live body with delivery_open_now added after delivery_hours_on, in the answer and the fallback, and nothing else (layout and comments aside)',
+    v_have := replace(replace(pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.storefront_status(uuid)'))),
+                              c_later_ss_answer, ''), c_later_ss_fallback, '');
+    perform pg_temp.expect('storefront_status: the live body with delivery_open_now added after delivery_hours_on, in the answer and the fallback, and nothing else (layout, comments and 20261212170000''s three pickup keys aside)',
       'same', case when v_have = v_want then 'same' else coalesce(v_have, '<missing>') end);
     perform pg_temp.expect('storefront_status: still postgres, SECURITY DEFINER, STABLE, search_path pinned, jsonb; anon, authenticated and service_role may call it, PUBLIC may not; one signature',
       'postgres true s search_path=public, pg_temp jsonb|PUBLIC=false anon=true authenticated=true service_role=true|p_branch_id uuid',
@@ -572,7 +585,7 @@ begin
     s_on := public.storefront_status(v_on);
     s_off := public.storefront_status(v_off);
     s_x := public.storefront_status(gen_random_uuid());
-    perform pg_temp.expect('storefront_status: 16 keys, every old one and delivery_open_now (on, off, an unknown branch''s fallback)',
+    perform pg_temp.expect('storefront_status: 19 keys, every old one, delivery_open_now and 20261212170000''s three pickup keys (on, off, an unknown branch''s fallback)',
       c_keys || '|' || c_keys || '|' || c_keys,
       (select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(s_on) k) || '|'
         || (select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(s_off) k) || '|'

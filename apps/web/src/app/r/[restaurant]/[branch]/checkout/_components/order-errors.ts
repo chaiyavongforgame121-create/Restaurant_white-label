@@ -56,6 +56,10 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   ['payment_method_not_accepted', 'errors.order.paymentMethodNotAccepted'],
   ['transfer_not_configured', 'errors.order.transferNotConfigured'],
   ['delivery_not_available_at_that_time', 'errors.order.deliveryNotAvailableAtThatTime'],
+  // The pickup twin (place-order, pickup hours 2026-12-12): a pickup refused for pickup's own hours
+  // alone, at a branch with "Set pickup hours" on that is otherwise taking orders. Not "closed":
+  // the shop may be open, it is the pickup window that is not.
+  ['pickup_not_available_at_that_time', 'errors.order.pickupNotAvailableAtThatTime'],
   ['dropoff_other_required', 'errors.order.dropoffOtherRequired'],
   ['dropoff_required', 'errors.order.dropoffRequired'],
   // Dine-in is a sitting now, so the ways it can be refused are about the table's session
@@ -164,10 +168,22 @@ export const NO_PICKUP_ORDER_ERRORS: Record<string, string> = {
  * A pickup for now refused because the branch closed between the last check and the button, where
  * a pickup can still be booked: "try again during opening hours" would hide the pickers the page
  * has just put in front of the diner (the submit handler turns the ASAP box off and points at
- * them). Booked pickups are judged by opening hours too, so nothing here is reached by one.
+ * them). The same for a pickup for now refused outside pickup hours: its sentence about "the time
+ * you picked" is worded for now, and points at the pickers. A booked pickup keeps the sentences as
+ * chosen above.
  */
 export const PICKUP_ASAP_BOOKABLE_ORDER_ERRORS: Record<string, string> = {
   'errors.order.branchClosed': 'errors.order.branchClosedPickupCanBook',
+  'errors.order.pickupNotAvailableAtThatTime': 'errors.order.pickupNotAvailableNow',
+};
+
+/**
+ * A pickup for now refused outside pickup hours where no time can be booked instead (scheduling
+ * off, no pickup slot left, or not known to be bookable): worded for now, and pointing at pickup
+ * hours rather than at a picker that is not there.
+ */
+export const PICKUP_ASAP_NO_BOOKING_ORDER_ERRORS: Record<string, string> = {
+  'errors.order.pickupNotAvailableAtThatTime': 'errors.order.pickupNotAvailableNowNoBooking',
 };
 
 /**
@@ -177,7 +193,8 @@ export const PICKUP_ASAP_BOOKABLE_ORDER_ERRORS: Record<string, string> = {
  * `asap`: the order was for now (no scheduled_for), which picks the "right now" wording where the
  * two differ (ASAP_ORDER_ERRORS). `bookable`: a time could be chosen instead on the same channel;
  * false picks the wording that does not offer one (ASAP_NO_BOOKING_ORDER_ERRORS), true on an ASAP
- * pickup picks PICKUP_ASAP_BOOKABLE_ORDER_ERRORS. `pickup`: Pickup can be ordered instead (now or
+ * pickup picks PICKUP_ASAP_BOOKABLE_ORDER_ERRORS and anything else on one
+ * PICKUP_ASAP_NO_BOOKING_ORDER_ERRORS. `pickup`: Pickup can be ordered instead (now or
  * booked); false picks the wording that does not offer it (NO_PICKUP_ORDER_ERRORS). Each flag
  * changes nothing when it is left out.
  */
@@ -188,7 +205,10 @@ export function orderErrorKey(
   const key = orderErrorKeyFor(msg);
   if (!key) return null;
   if (context.channel === 'pickup') {
-    return context.asap && context.bookable === true ? (PICKUP_ASAP_BOOKABLE_ORDER_ERRORS[key] ?? key) : key;
+    if (!context.asap) return key;
+    return (
+      (context.bookable === true ? PICKUP_ASAP_BOOKABLE_ORDER_ERRORS : PICKUP_ASAP_NO_BOOKING_ORDER_ERRORS)[key] ?? key
+    );
   }
   const timed = context.asap
     ? ((context.bookable === false ? ASAP_NO_BOOKING_ORDER_ERRORS : ASAP_ORDER_ERRORS)[key] ?? key)

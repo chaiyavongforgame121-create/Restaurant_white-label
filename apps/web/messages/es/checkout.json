@@ -108,6 +108,12 @@
     "deliveryNoPayment": "Con los métodos de pago actuales de este restaurante no puedes pedir a domicilio.",
     "pickupPaused": "Recoger en tienda no está disponible por ahora: el restaurante pausó los pedidos.",
     "pickupClosedNow": "Recoger en tienda no está disponible por ahora: el restaurante está cerrado.",
+    "pickupClosedCanBookPickupHours": "Recoger en tienda no está disponible por ahora, pero aún puedes programar una hora para recoger tu pedido.",
+    "pickupClosedDeliveryOpenPickupHours": "Recoger en tienda solo está disponible en el horario de recogida, pero la entrega a domicilio está abierta ahora: puedes pedir a domicilio.",
+    "pickupClosedCanSchedulePickupHours": "Recoger en tienda no está disponible por ahora, pero aún puedes programar una entrega.",
+    "pickupClosedPickupHours": "Recoger en tienda no está disponible por ahora. Haz tu pedido en el horario de recogida.",
+    "pickupOutsidePickupHours": "Recoger en tienda solo está disponible en el horario de recogida.",
+    "pickupClosedNowPickupHours": "Recoger en tienda no está disponible por ahora.",
     "deliveryNotOfferedPickupOpen": "Esta sucursal no hace entregas a domicilio; puedes recoger tu pedido.",
     "deliveryNotOffered": "Esta sucursal no hace entregas a domicilio."
   },

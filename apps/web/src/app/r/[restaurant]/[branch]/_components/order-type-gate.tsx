@@ -6,6 +6,7 @@ import { ShoppingBag } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn, RiderIcon } from '@favornoms/ui';
 import { useCart, useCartHydrated, type OrderChannel } from '@/store/cart';
+import { pickupGateHintKey } from '@/lib/pickup-hours-copy';
 import { useTablePin } from './table-pin';
 
 interface Props {
@@ -36,17 +37,24 @@ interface Props {
    */
   deliveryOffered?: boolean;
   /**
-   * The branch is open for pickup right now (is_branch_open, resolveScheduleDelivery's openNow).
-   * Delivery keeps its own hours, which may lie outside opening hours, so a diner can arrive while
-   * pickup is closed and delivery is not. False puts Delivery first, when it can be ordered, and
-   * the Pickup tile says when it can be had. Pickup stays on offer either way: a cart can be built
-   * for later, and checkout is where a closed pickup is refused. Defaults true, so a missing prop
-   * keeps the usual order and words.
+   * A pickup for now can be had right now (resolveScheduleDelivery's pickupOpenNow: pickup's own
+   * hours while "Set pickup hours" is on, else opening hours — is_branch_open). Delivery keeps its
+   * own hours, which may lie outside opening hours, so a diner can arrive while pickup is closed
+   * and delivery is not. False puts Delivery first, when it can be ordered, and the Pickup tile
+   * says when it can be had. Pickup stays on offer either way: a cart can be built for later, and
+   * checkout is where a closed pickup is refused. Defaults true, so a missing prop keeps the usual
+   * order and words.
    */
   pickupOpenNow?: boolean;
   /**
+   * "Set pickup hours" is on (storefront_status.pickup_hours_on): the Pickup tile says pickup hours
+   * rather than "while it's open" / "closed right now", since the shop may be open while pickup is
+   * not. Words only. Defaults false.
+   */
+  pickupHoursOn?: boolean;
+  /**
    * A pickup can be booked for a later slot (resolveScheduleDelivery's canSchedulePickup: "Accept
-   * scheduled orders" on, not paused, a slot left inside opening hours). Only changes the Pickup
+   * scheduled orders" on, not paused, a slot left on pickup's own hours). Only changes the Pickup
    * tile's words — it says a pickup can be booked, rather than "wait for opening hours" over a
    * shop that will take a pickup for this evening right now. Defaults false, so a missing prop
    * never promises a booking checkout cannot offer.
@@ -87,6 +95,7 @@ export function OrderTypeGate({
   canScheduleDelivery = false,
   deliveryOffered = true,
   pickupOpenNow = true,
+  pickupHoursOn = false,
   canSchedulePickup = false,
   seatingFromScan = false,
 }: Props) {
@@ -179,9 +188,9 @@ export function OrderTypeGate({
 
   // Pickup first, then Delivery — the order checkout offers them in — unless pickup is closed right
   // now: then the way to order that is open comes first (and takes the focus), and Pickup says it
-  // waits for opening hours rather than "while it's open" over a closed shop — or, where a pickup
-  // can be booked, that it can be booked for later. Each hint promises only what checkout will
-  // offer: ASAP, a booked time, or both.
+  // waits for opening hours (pickup hours, while it keeps its own) rather than "while it's open"
+  // over a closed shop — or, where a pickup can be booked, that it can be booked for later. Each
+  // hint promises only what checkout will offer: ASAP, a booked time, or both.
   const deliveryHint =
     canDeliverNow && canScheduleDelivery
       ? t('orderType.deliveryHint')
@@ -192,13 +201,7 @@ export function OrderTypeGate({
   const pickupOption: Option = {
     value: 'pickup',
     label: t('channel.pickup'),
-    hint: pickupOpenNow
-      ? canSchedulePickup
-        ? t('orderType.pickupHintCanBook')
-        : t('orderType.pickupHint')
-      : canSchedulePickup
-        ? t('orderType.pickupHintClosedCanBook')
-        : t('orderType.pickupHintClosed'),
+    hint: t(pickupGateHintKey({ pickupOpenNow, canSchedulePickup, pickupHoursOn })),
     icon: <ShoppingBag className="h-6 w-6" />,
   };
   const deliveryOption: Option | null = canDeliver

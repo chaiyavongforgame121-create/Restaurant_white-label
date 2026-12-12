@@ -7,6 +7,7 @@ import {
   NO_PICKUP_ORDER_ERRORS,
   ORDER_ERRORS,
   PICKUP_ASAP_BOOKABLE_ORDER_ERRORS,
+  PICKUP_ASAP_NO_BOOKING_ORDER_ERRORS,
   orderErrorKey,
   placeOrderBody,
   refusedCartPart,
@@ -174,6 +175,10 @@ describe('orderErrorKey', () => {
         `pickup-asap-bookable:${from}`,
         to,
       ]),
+      ...Object.entries(PICKUP_ASAP_NO_BOOKING_ORDER_ERRORS).map(([from, to]): [string, string] => [
+        `pickup-asap-no-booking:${from}`,
+        to,
+      ]),
     ];
     for (const locale of ['en', 'es', 'th', 'vi']) {
       const dir = path.resolve(__dirname, '../../../../../../../messages', locale);
@@ -228,6 +233,65 @@ describe('orderErrorKey', () => {
       expect(orderErrorKey(refusal(400, { error: 'scheduling_not_for_channel' }))).toBe(
         'errors.order.schedulingNotForChannel',
       );
+    });
+
+    // Pickup hours (2026-12-12): place-order refuses a pickup outside them, at a branch otherwise
+    // taking orders, with its own code — the shop may be open, so it is not "closed".
+    describe('pickup hours', () => {
+      const pickupHours = refusal(409, { error: 'pickup_not_available_at_that_time' });
+
+      it('a booked pickup reads "that time", worded for a pickup', () => {
+        expect(orderErrorKey(pickupHours, { channel: 'pickup', asap: false, bookable: true })).toBe(
+          'errors.order.pickupNotAvailableAtThatTime',
+        );
+        expect(orderErrorKey(pickupHours, { channel: 'pickup', asap: false })).toBe(
+          'errors.order.pickupNotAvailableAtThatTime',
+        );
+      });
+
+      it('a pickup for now reads "right now": choose a time where one can be booked, else pickup hours', () => {
+        expect(orderErrorKey(pickupHours, { channel: 'pickup', asap: true, bookable: true })).toBe(
+          'errors.order.pickupNotAvailableNow',
+        );
+        expect(orderErrorKey(pickupHours, { channel: 'pickup', asap: true, bookable: false })).toBe(
+          'errors.order.pickupNotAvailableNowNoBooking',
+        );
+        // Not known to be bookable: never point at pickers that may not be there.
+        expect(orderErrorKey(pickupHours, { channel: 'pickup', asap: true })).toBe(
+          'errors.order.pickupNotAvailableNowNoBooking',
+        );
+      });
+
+      it('is not read as the delivery-hours refusal, nor as closed', () => {
+        expect(orderErrorKey(pickupHours)).toBe('errors.order.pickupNotAvailableAtThatTime');
+        // A delivery remap never touches it, whatever the flags say.
+        expect(orderErrorKey(pickupHours, { channel: 'delivery', asap: true, bookable: false, pickup: false })).toBe(
+          'errors.order.pickupNotAvailableAtThatTime',
+        );
+        // And the delivery code still reads as delivery's.
+        expect(orderErrorKey(refusal(409, { error: 'delivery_not_available_at_that_time' }))).toBe(
+          'errors.order.deliveryNotAvailableAtThatTime',
+        );
+      });
+
+      it('names neither a closed restaurant nor opening hours, in any language', () => {
+        // The shop may be open while pickup is not: "closed" would send the diner away for nothing.
+        const closedWord: Record<string, string[]> = {
+          en: ['closed', 'opening hours'],
+          es: ['cerrado', 'horario de atención'],
+          th: ['ร้านปิด', 'เวลาทำการ'],
+          vi: ['đóng cửa', 'giờ mở cửa'],
+        };
+        for (const locale of ['en', 'es', 'th', 'vi']) {
+          const dir = path.resolve(__dirname, '../../../../../../../messages', locale);
+          const errors = JSON.parse(fs.readFileSync(path.join(dir, 'errors.json'), 'utf8')).order as Record<string, string>;
+          for (const key of ['pickupNotAvailableAtThatTime', 'pickupNotAvailableNow', 'pickupNotAvailableNowNoBooking']) {
+            for (const word of closedWord[locale]!) {
+              expect(errors[key]!.toLowerCase().includes(word), `${locale}: ${key} says "${word}"`).toBe(false);
+            }
+          }
+        }
+      });
     });
 
     it('an old place-order refusing a booked pickup keeps its sentence', () => {

@@ -12,10 +12,15 @@
 //   Delivery   "Accept ASAP delivery orders" + delivery open    "Accept scheduled orders" + a
 //              now on its own hours + not paused + an "asap"    "scheduled" payment method + a
 //              payment method                                   slot on delivery's own hours
-//   Pickup     open now (opening hours) + not paused + an       "Accept scheduled orders" + a
+//   Pickup     open now on its own hours + not paused + an      "Accept scheduled orders" + a
 //              "asap" payment method — no merchant switch,      "scheduled" payment method + a
-//              as it has always been                            slot inside OPENING hours (the
+//              as it has always been                            slot on pickup's own hours (the
 //                                                               booking windows are delivery's)
+//
+// Pickup's own hours (2026-12-12, owner's request: pickup times set separately, like Delivery
+// hours): with "Set pickup hours" on (storefront_status.pickup_hours_on) the pickup windows decide
+// on their own, before opening or after closing too, exactly as delivery's do; off, opening hours.
+// place-order judges both halves with is_branch_open_for(branch, 'pickup', at).
 //
 // Dine-in is a sitting at a table, always now, with no payment step: no timing at all.
 //
@@ -41,7 +46,8 @@ export interface OrderTimingInput {
   asapDeliveryOn: boolean;
   /** Delivery is open this minute on its own hours (is_branch_open_for 'delivery'). */
   deliveryOpenNow: boolean;
-  /** Open this minute for pickup (is_branch_open). */
+  /** Open this minute for pickup on its own hours (is_branch_open_for 'pickup': the pickup windows
+   *  while pickup hours are on, else opening hours — is_branch_open). */
   pickupOpenNow: boolean;
   ordersPaused: boolean;
   /** "Accept scheduled orders" (storefront_status.scheduling_enabled): one switch for both. */
@@ -170,15 +176,20 @@ export function deriveOrderTiming(input: OrderTimingInput): OrderTiming {
 }
 
 /**
- * The hours a channel's slots are drawn from, as buildScheduleDays' `deliveryWindows`. A booked
- * delivery is judged by delivery's own hours (its windows while "Limit delivery to set hours" is on,
- * passed here as non-null, else opening hours); a booked pickup by opening hours, always — null.
+ * The hours a channel's slots are drawn from, as buildScheduleDays' `deliveryWindows` (the
+ * channel's own windows, replacing opening hours). Each channel is booked on its own hours, as
+ * place-order judges it (is_branch_open_for(branch, channel, at)): a delivery on its windows while
+ * "Set delivery hours" is on, a pickup on its windows while "Set pickup hours" is on — each passed
+ * here as non-null only then — and either on opening hours otherwise (null). An EMPTY list is
+ * switched on with no windows: nothing to book on that channel. The other channel's windows never
+ * reach a channel: a pickup is not collected in a delivery window, nor delivered in a pickup one.
  */
 export function slotWindowsFor(
   channel: TimedChannel,
   deliveryWindows: OpeningWindow[] | null | undefined,
+  pickupWindows?: OpeningWindow[] | null,
 ): OpeningWindow[] | null {
-  return channel === 'delivery' ? (deliveryWindows ?? null) : null;
+  return channel === 'delivery' ? (deliveryWindows ?? null) : (pickupWindows ?? null);
 }
 
 /**
@@ -187,8 +198,9 @@ export function slotWindowsFor(
  * DELIVERY's: "Limit the times customers can book a delivery" (decided 2026-12-12). They were made
  * when only a delivery could be booked, and branches use them as delivery times outside opening
  * hours (Hamburger opens 09:00-17:00 and books 07:00-08:30 and 18:00-20:30), so narrowing a pickup
- * by them left nothing. A booked pickup follows opening hours alone — null — as place-order
- * (bookingWindowsApply) and tg_enforce_scheduled_time judge it.
+ * by them left nothing. A booked pickup is never narrowed by them — null — and follows its own
+ * hours alone (slotWindowsFor), as place-order (bookingWindowsApply) and tg_enforce_scheduled_time
+ * judge it.
  */
 export function bookingWindowsFor(
   channel: TimedChannel,
@@ -223,18 +235,34 @@ export function timingCopy(channel: TimedChannel) {
  * Why Pickup cannot be had for now, worded to point at what can: a booked pickup first (the diner
  * chose Pickup), then a delivery for now, then a booked delivery. Null while ASAP pickup is
  * available. Used for the line under the order type and for the guard at submit.
+ *
+ * `pickupHoursOn`: pickup keeps its own hours ("Set pickup hours"), so outside them the shop may
+ * well be open — "the restaurant is closed" and "during opening hours" would both be untrue. Those
+ * sentences then say pickup is not available right now, and point at pickup hours. Left out, the
+ * opening-hours wording, as before pickup had hours of its own.
  */
 export function pickupNotNowKey(
   timing: OrderTiming,
-  facts: { pickupOpenNow: boolean; ordersPaused: boolean },
+  facts: { pickupOpenNow: boolean; ordersPaused: boolean; pickupHoursOn?: boolean },
 ): string | null {
   if (timing.pickup.asapAvailable) return null;
   if (facts.ordersPaused) return 'checkout.orderType.paused';
   if (!facts.pickupOpenNow) {
-    if (timing.pickup.offerable) return 'checkout.orderType.pickupClosedCanBook';
-    if (timing.delivery.asapAvailable) return 'checkout.orderType.pickupClosedDeliveryOpen';
-    if (timing.delivery.offerable) return 'checkout.orderType.pickupClosedCanSchedule';
-    return 'checkout.orderType.pickupClosed';
+    const own = facts.pickupHoursOn === true;
+    if (timing.pickup.offerable) {
+      return own ? 'checkout.orderType.pickupClosedCanBookPickupHours' : 'checkout.orderType.pickupClosedCanBook';
+    }
+    if (timing.delivery.asapAvailable) {
+      return own
+        ? 'checkout.orderType.pickupClosedDeliveryOpenPickupHours'
+        : 'checkout.orderType.pickupClosedDeliveryOpen';
+    }
+    if (timing.delivery.offerable) {
+      return own
+        ? 'checkout.orderType.pickupClosedCanSchedulePickupHours'
+        : 'checkout.orderType.pickupClosedCanSchedule';
+    }
+    return own ? 'checkout.orderType.pickupClosedPickupHours' : 'checkout.orderType.pickupClosed';
   }
   // Open, but no payment method for orders placed now.
   if (timing.pickup.offerable) return 'checkout.orderType.pickupNoPaymentCanBook';

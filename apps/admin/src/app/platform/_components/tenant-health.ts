@@ -61,6 +61,11 @@ export interface BranchLite {
    * outside its business hours can still be taking deliveries (public.is_branch_open_for).
    */
   delivery_hours_on: boolean;
+  /**
+   * "Set pickup hours" on the Pickup hours card (settings.pickup_hours_enabled, 2026-12-12): the
+   * same for pickup, so a branch outside its business hours can still be handing over pickups.
+   */
+  pickup_hours_on: boolean;
   /** Only closures active right now; the page query filters the window server-side. */
   closure: BranchClosureLite | null;
 }
@@ -648,13 +653,16 @@ export interface BranchVerdict {
  * restaurant that has delivery. Everywhere else delivery follows opening hours (or is
  * not offered), so it is `false`, the default. It matters only outside business hours:
  * a branch that delivers 18:00-19:00 after closing at 17:30 is live for delivery then,
- * not closed.
+ * not closed. `pickupNow` is the same for pickup (is_branch_open_for(branch, 'pickup'),
+ * asked where needsPickupProbe() says so): a branch that hands over pickups from 07:00
+ * before opening at 09:00 is live for pickup then.
  */
 export function branchVerdict(
   b: BranchLite,
   nowMs: number,
   openNow: OpenNow,
   deliveryNow: OpenNow = false,
+  pickupNow: OpenNow = false,
 ): BranchVerdict | null {
   if (!b.is_active) {
     return {
@@ -738,40 +746,51 @@ export function branchVerdict(
       why: msg('health.verdict.why.open'),
     };
   }
-  // Outside business hours. A branch whose delivery runs on its own hours may still be
-  // delivering: "Outside business hours — order submit returns 409" would be false for
-  // every delivery order it is taking.
-  if (deliveryNow === null) return null;
-  if (deliveryNow === 'unknown') {
+  // Outside business hours. A branch whose pickup or delivery runs on its own hours may still
+  // be taking those orders: "Outside business hours — order submit returns 409" would be false
+  // for every one of them.
+  if (deliveryNow === null || pickupNow === null) return null;
+  if (deliveryNow === 'unknown' || pickupNow === 'unknown') {
     return {
       key: 'unknown',
       label: msg('health.verdict.label.unknown'),
       variant: 'muted',
       icon: 'clock',
       hint: msg('health.verdict.hint.unknown'),
-      why: msg('health.verdict.why.deliveryUnknown'),
+      why: msg(
+        deliveryNow === 'unknown' ? 'health.verdict.why.deliveryUnknown' : 'health.verdict.why.pickupUnknown',
+      ),
     };
   }
-  if (deliveryNow) {
+  if (deliveryNow || pickupNow) {
+    const which =
+      deliveryNow && pickupNow ? 'pickupAndDelivery' : deliveryNow ? 'deliveryOnly' : 'pickupOnly';
     return {
       key: 'live',
       label: msg('health.verdict.label.live'),
       variant: 'success',
       icon: 'check',
-      hint: msg('health.verdict.hint.deliveryOnly'),
-      why: msg('health.verdict.why.deliveryOnly', { timezone: b.timezone }),
+      hint: msg(`health.verdict.hint.${which}`),
+      why: msg(`health.verdict.why.${which}`, { timezone: b.timezone }),
     };
   }
+  // Asked, and its own pickup or delivery hours are shut too: say so, so nobody goes looking
+  // for a window that would have let orders in.
+  const ownHours = b.pickup_hours_on
+    ? b.delivery_hours_on
+      ? 'both'
+      : 'pickup'
+    : b.delivery_hours_on
+      ? 'delivery'
+      : null;
   return {
     key: 'closed',
     label: msg('health.verdict.label.closed'),
     variant: 'warning',
     icon: 'clock',
     hint: msg('health.verdict.hint.outsideHours'),
-    // Asked, and its delivery hours are shut too: say both, so nobody goes looking for a
-    // delivery window that would have let orders in.
-    why: b.delivery_hours_on
-      ? msg('health.verdict.why.outsideAllHours', { timezone: b.timezone })
+    why: ownHours
+      ? msg('health.verdict.why.outsideAllHours', { timezone: b.timezone, which: ownHours })
       : msg('health.verdict.why.outsideHours', { timezone: b.timezone }),
   };
 }
@@ -792,3 +811,11 @@ export const needsOpenProbe = (b: BranchLite, nowMs: number) =>
  */
 export const needsDeliveryProbe = (b: BranchLite, nowMs: number, hasDelivery: boolean) =>
   hasDelivery && b.delivery_hours_on && needsOpenProbe(b, nowMs);
+
+/**
+ * Also ask is_branch_open_for(branch, 'pickup'): only where pickup has its own hours ("Set
+ * pickup hours"). Every branch offers pickup, so there is no feature to check. Anywhere else
+ * pickup is open exactly when the branch is, and is_branch_open() already answers for it.
+ */
+export const needsPickupProbe = (b: BranchLite, nowMs: number) =>
+  b.pickup_hours_on && needsOpenProbe(b, nowMs);

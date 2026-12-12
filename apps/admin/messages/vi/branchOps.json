@@ -139,15 +139,29 @@
     },
     "save": "Lưu cài đặt giao hàng"
   },
+  "pickupHours": {
+    "title": "Giờ tự đến lấy",
+    "intro": "Thời gian khách có thể đến lấy đơn, dù đặt ngay hay hẹn giờ.",
+    "sameTitle": "Giống giờ mở cửa",
+    "sameBody": "Khách tự đến lấy được bất cứ lúc nào chi nhánh mở cửa.",
+    "customTitle": "Đặt giờ tự đến lấy riêng",
+    "customBody": "Chọn giờ cho từng ngày. Có thể bắt đầu trước giờ mở cửa hoặc kết thúc sau giờ đóng cửa.",
+    "emptyDay": "Không có giờ tự đến lấy ngày này",
+    "outsideOpening": "Ngoài giờ mở cửa: {ranges}. Khách vẫn đến lấy đơn được vào giờ này.",
+    "armedButEmpty": "Chưa đặt giờ tự đến lấy nào, nên khách hoàn toàn không thể đặt tự đến lấy. Hãy thêm giờ, hoặc chọn “Giống giờ mở cửa”.",
+    "loadFailed": "Không tải được giờ tự đến lấy đã lưu. Hãy tải lại trang để thử lại.",
+    "closures": "Ngày nghỉ và tạm dừng nhận đơn vẫn dừng tự đến lấy.",
+    "save": "Lưu giờ tự đến lấy"
+  },
   "deliveryHours": {
     "title": "Giờ giao hàng",
-    "intro": "Thời gian khách có thể đặt giao hàng, dù đặt ngay hay hẹn giờ. Tự đến lấy luôn theo Giờ mở cửa.",
+    "intro": "Thời gian khách có thể đặt giao hàng, dù đặt ngay hay hẹn giờ.",
     "sameTitle": "Giống giờ mở cửa",
     "sameBody": "Giao hàng bất cứ lúc nào chi nhánh mở cửa.",
     "customTitle": "Tự đặt giờ giao hàng",
     "customBody": "Chọn giờ cho từng ngày. Có thể bắt đầu trước giờ mở cửa hoặc kết thúc sau giờ đóng cửa.",
-    "noDelivery": "Không giao hàng ngày này",
-    "outsideOpening": "Ngoài giờ mở cửa: {ranges}. Khách đặt giao hàng được vào giờ này, nhưng không đặt tự đến lấy được.",
+    "emptyDay": "Không giao hàng ngày này",
+    "outsideOpening": "Ngoài giờ mở cửa: {ranges}. Khách đặt giao hàng được vào giờ này.",
     "armedButEmpty": "Chưa đặt giờ giao hàng nào, nên khách hoàn toàn không thể đặt giao hàng. Hãy thêm giờ, hoặc chọn “Giống giờ mở cửa”.",
     "loadFailed": "Không tải được giờ giao hàng đã lưu. Hãy tải lại trang để thử lại.",
     "closures": "Ngày nghỉ và tạm dừng nhận đơn vẫn dừng giao hàng.",
@@ -167,7 +181,7 @@
   },
   "scheduling": {
     "title": "Đơn hẹn giờ",
-    "description": "Khách có thể hẹn ngày giờ giao hàng hoặc tự đến lấy. Món phải xong trước giờ đó: với giao hàng, là giờ tài xế đến lấy tại quán; với tự đến lấy, là giờ khách đến lấy. Giờ hẹn tự đến lấy theo <strong>Giờ mở cửa</strong>; giờ hẹn giao hàng theo <strong>Giờ giao hàng</strong> ở trên.",
+    "description": "Khách có thể hẹn ngày giờ giao hàng hoặc tự đến lấy. Món phải xong trước giờ đó: với giao hàng, là giờ tài xế đến lấy tại quán; với tự đến lấy, là giờ khách đến lấy. Giờ hẹn tự đến lấy theo <strong>Giờ tự đến lấy</strong>; giờ hẹn giao hàng theo <strong>Giờ giao hàng</strong> ở trên.",
     "asap": "Nhận đơn giao hàng càng sớm càng tốt",
     "asapHint": "Khách có thể chọn “Càng sớm càng tốt” khi đặt giao hàng: đơn vào bếp ngay khi đặt, trong giờ giao hàng của chi nhánh. Tắt: lựa chọn này không hiện trên trang đặt hàng, và mọi đơn giao hàng phải hẹn ngày giờ. Nhân viên tại quầy vẫn có thể tạo đơn giao ngay.",
     "accept": "Nhận đơn hẹn giờ",
@@ -185,7 +199,8 @@
     "leadGap": "Khách có thể đặt trước {bookMinutes, plural, other {# phút}}, nhưng đơn hẹn giờ vào bếp trước giờ hẹn {kitchenMinutes, plural, other {# phút}}. Đơn đặt trong khoảng chênh lệch đó sẽ vào bếp ngay, với ít thời gian chuẩn bị hơn mức đó. Nếu điều này quan trọng, hãy tăng <strong>Đặt sớm nhất</strong> cho khớp.",
     "bookable": {
       "title": "Giờ khách có thể hẹn",
-      "pickup": "Tự đến lấy: trong giờ mở cửa",
+      "pickupOpening": "Tự đến lấy: trong giờ mở cửa",
+      "pickupHours": "Tự đến lấy: theo Giờ tự đến lấy bạn đã đặt",
       "deliveryOpening": "Giao hàng: trong giờ mở cửa",
       "deliveryHours": "Giao hàng: theo Giờ giao hàng bạn đã đặt"
     },

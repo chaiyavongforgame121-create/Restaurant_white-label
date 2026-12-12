@@ -55,7 +55,7 @@ export default async function PlatformPage() {
   const subs = new Map((subsRes.data ?? []).map((s) => [s.restaurant_id, s]));
 
   // Narrow the jsonb and the hours array server-side: shipping every branch's
-  // full settings blob and weekly schedule to the browser for three booleans would
+  // full settings blob and weekly schedule to the browser for a few booleans would
   // be a large, pointless payload.
   const branches: BranchLite[] = (branchesRes.data ?? []).map((b) => ({
     id: b.id,
@@ -69,7 +69,8 @@ export default async function PlatformPage() {
     entitled_through: b.entitled_through,
     timezone: b.timezone,
     has_hours: (b.branch_hours ?? []).length > 0,
-    delivery_hours_on: readDeliveryHoursOn(b.settings),
+    delivery_hours_on: readHoursOn(b.settings, 'delivery_hours_enabled'),
+    pickup_hours_on: readHoursOn(b.settings, 'pickup_hours_enabled'),
     closure: firstClosure(b.branch_closures),
   }));
 
@@ -141,11 +142,14 @@ function readOrdersPaused(settings: unknown): boolean {
   return (settings as Record<string, unknown>).orders_paused === true;
 }
 
-// "Set delivery hours" (the Delivery hours card), read as is_branch_open_for reads it
-// ((settings->>'delivery_hours_enabled')::boolean): a JSON true or the string "true".
-function readDeliveryHoursOn(settings: unknown): boolean {
+// "Set delivery hours" / "Set pickup hours" (the Delivery hours and Pickup hours cards), read as
+// is_branch_open_for reads them ((settings->>'<key>')::boolean): a JSON true or the string "true".
+function readHoursOn(
+  settings: unknown,
+  key: 'delivery_hours_enabled' | 'pickup_hours_enabled',
+): boolean {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;
-  const value = (settings as Record<string, unknown>).delivery_hours_enabled;
+  const value = (settings as Record<string, unknown>)[key];
   return value === true || value === 'true';
 }
 

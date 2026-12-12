@@ -21,7 +21,7 @@ import { HoursEditor } from './hours-editor';
 import { PaymentMethodsCard } from './payment-methods-card';
 import { CardPaymentsCard, type CardPaymentsAccountRow } from './card-payments-card';
 import type { CardAccountState } from './card-payments-model';
-import { DeliveryHoursCard } from './delivery-hours-card';
+import { ChannelHoursCard } from './channel-hours-card';
 import { DeliveryModeCard } from './delivery-mode-card';
 import { LocationCard } from './location-card';
 import { ScheduledOrdersCard } from './scheduled-orders-card';
@@ -67,8 +67,8 @@ export function BranchSettings({
   delivery: { switchOn: boolean | null; restaurantOff: boolean };
   /** Opening hours as saved (branch_hours; empty is always open), null when they could not be
    *  read. Read by the page so a save in the Opening hours card (router.refresh) reaches the
-   *  Delivery hours card: its "outside opening hours" note, and the week it starts from when
-   *  "Set delivery hours" is picked on an empty grid. */
+   *  Pickup hours and Delivery hours cards: their "outside opening hours" notes, and the week each
+   *  starts from when "Set … hours" is picked on an empty grid. */
   openingHours: WeekdayWindow[] | null;
   canUseCard: boolean;
   /** branch.settings (owner and admin): what patch_branch_settings requires for the cards below. */
@@ -305,13 +305,19 @@ export function BranchSettings({
             storefront is /r/<restaurant>/<branch> on the platform's own host; the columns stay
             until a later migration drops them. */}
 
+        {/* The time settings read together, top to bottom: Opening hours, then the two channels
+            that may run on hours of their own, Pickup hours and Delivery hours (owner request
+            2026-12-12: pickup times set separately, like Delivery hours, under Opening hours),
+            then Closures, which stop orders whatever those hours say, then Scheduled orders
+            (whether and how far ahead customers can book). Each channel's card is the only place
+            its times are set: the Scheduled orders card's own booking windows were retired on
+            2026-12-12, because two delivery-time settings on two cards confused the owner. */}
         <HoursEditor branchId={branch.id} timezone={branch.timezone} />
 
-        <ClosuresManager branchId={branch.id} timezone={branch.timezone} />
-
-        {/* Every card from here to the storefront layout saves through patch_branch_settings,
-            which needs branch.settings. Without it (a manager) they are shown but locked: a
-            disabled fieldset disables every control inside, the QR uploader's included. */}
+        {/* The two channel-hours cards save through patch_branch_settings (and RPCs with the same
+            branch.settings check), so a viewer without it sees them locked. Closures sit outside
+            any fieldset: a manager edits them. The read-only note is said once, here, at the
+            first locked card. */}
         <fieldset disabled={!canEditSettings} className="m-0 min-w-0 space-y-5 border-0 p-0">
           {!canEditSettings && (
             <p className="flex items-start gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
@@ -319,13 +325,26 @@ export function BranchSettings({
               <span>{t('settings.readOnly')}</span>
             </p>
           )}
+          <ChannelHoursCard
+            channel="pickup"
+            branchId={branch.id}
+            settings={branch.settings}
+            openingHours={openingHours}
+          />
+          <ChannelHoursCard
+            channel="delivery"
+            branchId={branch.id}
+            settings={branch.settings}
+            openingHours={openingHours}
+          />
+        </fieldset>
 
-          {/* The time settings read together, straight after Opening hours and Closures: Delivery
-              hours (when delivery can be ordered, for now and booked), then Scheduled orders
-              (whether and how far ahead customers can book). Delivery hours is the only place
-              delivery times are set: the Scheduled orders card's own booking windows were retired
-              on 2026-12-12, because two delivery-time settings on two cards confused the owner. */}
-          <DeliveryHoursCard branchId={branch.id} settings={branch.settings} openingHours={openingHours} />
+        <ClosuresManager branchId={branch.id} timezone={branch.timezone} />
+
+        {/* Every card from here to the storefront layout saves through patch_branch_settings too,
+            locked the same way; a disabled fieldset disables every control inside, the QR
+            uploader's included. */}
+        <fieldset disabled={!canEditSettings} className="m-0 min-w-0 space-y-5 border-0 p-0">
           <ScheduledOrdersCard branchId={branch.id} settings={branch.settings} />
 
           {/* Delivery is in the plan at every branch, so its settings are always here: a

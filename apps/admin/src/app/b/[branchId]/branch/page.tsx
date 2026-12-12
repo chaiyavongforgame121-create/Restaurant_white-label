@@ -90,11 +90,12 @@ export default async function BranchPage({ params }: Props) {
     // who gets this far holds.
     getBranchPaymentAccount(supabase, branchId),
     listRestaurantPaymentAccounts(supabase, branch.restaurant_id),
-    // Opening hours, for the Delivery hours card: its "outside opening hours" note, and the week
-    // it starts from when "Set delivery hours" is picked on an empty grid. Read here, not in that
-    // card, because the Opening hours card refreshes the page after it saves, and the card then
-    // works from the hours just saved instead of those at page load. (The card reads its own
-    // saved windows; the booking windows, branch_schedule_hours, are retired and not read.)
+    // Opening hours, for the Pickup hours and Delivery hours cards: their "outside opening hours"
+    // notes, and the week each starts from when "Set … hours" is picked on an empty grid. Read
+    // here, not in those cards, because the Opening hours card refreshes the page after it saves,
+    // and the cards then work from the hours just saved instead of those at page load. (Each card
+    // reads its own saved windows; the booking windows, branch_schedule_hours, are retired and not
+    // read.)
     supabase
       .from('branch_hours')
       .select('day_of_week, opens_at, closes_at')

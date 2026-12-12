@@ -5,6 +5,58 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v11.14 — pickup can have hours of its own; the till's pickups keep opening hours
+//   v11.14 (2026-12-12): the owner's request ("ในเรื่องของการ set เวลาของ pick up มันควรอยู่ในหัวข้อของ
+//        opening hour แบบเซ็ทค่าแยกได้เหมือน Delivery hours": pickup times should be settable
+//        separately, like Delivery hours, under Opening hours), docs/PICKUP-HOURS-2026-12-12.md.
+//        SQL half: 20261212170000_pickup_hours (public.branch_pickup_hours,
+//        set_branch_pickup_hours, is_pickup_available; is_branch_open_for judges 'pickup' by the
+//        pickup windows while settings.pickup_hours_enabled is true; tg_enforce_scheduled_time
+//        asks is_branch_open of a till pickup; storefront_status gains pickup_hours_on,
+//        pickup_windows and pickup_open_now; copy_branch_setup copies the switch and windows),
+//        pinned by supabase/tests/pickup_hours.sql.
+//        - The rule mirrors delivery's (v11.11): while a branch has "Set pickup hours" on, a
+//          DINER's pickup, for now or booked, is allowed when the branch is active, not paused, no
+//          closure covers the time and the time is inside a branch_pickup_hours window; opening
+//          hours do not apply to it, so a window may lie before opening or after closing. With
+//          the switch off (every branch at deploy: no key) pickup follows opening hours, as before.
+//          The open check is still is_branch_open_for(branch, 'pickup', p_at); nothing new is
+//          asked of a diner's pickup here.
+//        - A pickup rung up at the till (source 'counter' or 'pos') is asked
+//          public.is_branch_open(p_branch_id, p_at) instead: opening hours alone, whatever the
+//          pickup hours say. The customer is at the counter while the shop is open, and pickup
+//          hours are the diner's ordering times; judged by them, the counter's takeaway (sent as
+//          channel 'pickup') would be refused at noon in a shop open at noon. The till's
+//          delivery, dine-in and QR are asked is_branch_open_for as before (a till delivery still
+//          meets delivery hours, as since v11.11). The source is the one sent: a caller who is not
+//          staff at the branch is refused 403 not_staff_at_branch right after the open check, so
+//          claiming the till gains a diner nothing. tg_enforce_scheduled_time judges a till
+//          booking the same way, so a booking that passes here is not refused at insert.
+//        - A refusal of a diner's pickup at a branch whose pickup hours are on and which is
+//          otherwise taking orders answers 409 { error: 'pickup_not_available_at_that_time' }
+//          (new; ASAP or booked). The storefront maps it to its own sentence; a storefront that
+//          does not know the code shows its generic error, so ship the web app soon after. Every
+//          other refusal keeps branch_closed / branch_closed_at_scheduled_time; a paused or closed
+//          branch is closed for every channel, and a till pickup's refusal is "closed" (it was
+//          asked opening hours).
+//        - The rule is openCheckRpc(), tillPickup(), pickupHoursEnabled() and closedRefusalCode()
+//          (which now takes the order's `source`, missing = 'web') in ./closed-refusal.ts, pinned by
+//          ./closed-refusal.test.ts. No new file: a Management API / MCP deploy passes the same
+//          files as v11.13 (index.ts, closed-refusal.ts, order-timing.ts, item-options.ts,
+//          asap-delivery.ts, kitchen-lead.ts, card.ts and _shared/entitlements.ts); the CLI uploads
+//          the tree.
+//        - No pickup trigger at insert: an ASAP pickup is judged only here (place-order is the
+//          only writer of orders since 20260908110000), a booked one also by
+//          tg_enforce_scheduled_time at its time. See the migration's header.
+//        - DEPLOY ORDER: the migration 20261212170000 FIRST, then this function, then the web app,
+//          then the admin LAST. The migration alone changes nothing anyone can reach: no branch has
+//          pickup_hours_enabled, and for every other branch is_branch_open_for 'pickup' and
+//          is_branch_open answer alike, so the till's new question changes nothing either. This
+//          function before the migration also changes nothing (it asks is_branch_open, which
+//          exists, and no branch has the switch). The admin goes last because its card writes
+//          branch_pickup_hours through set_branch_pickup_hours (missing before the migration) and
+//          lets an owner switch pickup hours on, which only means something once the function and
+//          the storefront know it.
 // place-order v11.13 — a pickup can be booked for later; a table order cannot name a time
 //   v11.13 (2026-12-12): the owner's request ("ตอนนี้ schedule มีแค่ใน delivery ให้เราเอามาใช้กับ
 //        pickup ด้วย": scheduling is delivery-only, let pickup use it too),

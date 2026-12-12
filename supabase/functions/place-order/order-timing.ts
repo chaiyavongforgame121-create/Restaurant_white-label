@@ -10,7 +10,9 @@
 //   with no time is a stale tab or a hand-made request, refused with delivery_must_be_scheduled.
 // - Pickup is ASAP or booked as well since v11.13 (owner's request of 2026-12-12,
 //   docs/PICKUP-SCHEDULING-2026-12-12.md). A booked pickup is "ready for collection at": judged by
-//   opening hours at its time (is_branch_open_for 'pickup'), "Accept scheduled orders", the lead
+//   opening hours at its time (is_branch_open_for 'pickup'), or by the branch's own pickup hours
+//   while "Set pickup hours" is on (v11.14, docs/PICKUP-HOURS-2026-12-12.md; a till pickup by
+//   opening hours whatever they say: ./closed-refusal.ts), "Accept scheduled orders", the lead
 //   time and the horizon, as a booked delivery is, and paid under the 'scheduled' column. NOT by
 //   the booking windows ("Limit the times customers can book a delivery"): those are delivery's
 //   (bookingWindowsApply below). It was refused with pickup_is_asap_only from 2026-09-16 until
@@ -84,7 +86,8 @@ export const STAFF_SOURCES: readonly string[] = ['counter', 'pos'];
  * - a pickup: never (decided 2026-12-12). The windows were made when only a delivery could be
  *   booked, and branches use them as delivery-only times outside opening hours (Hamburger opens
  *   09:00-17:00 and books 07:00-08:30 and 18:00-20:30): applied to a pickup, which must be collected
- *   while the shop is open, they left nothing to book. A booked pickup follows opening hours.
+ *   while the shop is open, they left nothing to book. A booked pickup follows opening hours, or
+ *   its own pickup hours while "Set pickup hours" is on (v11.14), in the open check.
  * - anything else a diner books (a delivery): always, as before.
  * Asked only for an order with a time; an ASAP order is never judged by the windows.
  */

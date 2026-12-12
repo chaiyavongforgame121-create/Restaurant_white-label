@@ -39,6 +39,7 @@ export type CounterErrorKey =
   | 'customerPhoneRequired'
   | 'deliveryOutOfRange'
   | 'deliveryNotAvailableNow'
+  | 'pickupNotAvailableNow'
   | 'deliveryMustBeScheduled'
   | 'emptyOrder'
   | 'invalidChannel'
@@ -87,6 +88,9 @@ const CODES: Record<string, CounterErrorKey> = {
   customer_phone_required: 'customerPhoneRequired',
   delivery_out_of_range: 'deliveryOutOfRange',
   delivery_not_available_at_that_time: 'deliveryNotAvailableNow',
+  // A pickup outside the branch's own Pickup hours (2026-12-12). Counter sales are meant to keep
+  // following opening hours, so the till should not meet it; if it does, say which setting to check.
+  pickup_not_available_at_that_time: 'pickupNotAvailableNow',
   delivery_must_be_scheduled: 'deliveryMustBeScheduled',
   pickup_is_asap_only: 'invalidChannel',
   empty_order: 'emptyOrder',

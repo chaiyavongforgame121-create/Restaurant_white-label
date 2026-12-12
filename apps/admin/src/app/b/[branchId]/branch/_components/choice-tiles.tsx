@@ -3,9 +3,9 @@
 import * as React from 'react';
 
 /**
- * Two or more side-by-side choices, one of which is picked: "Who delivers" and the Delivery hours
- * card's "Same as opening hours" / "Set delivery hours". Real radio inputs, so the keyboard (Tab
- * into the group, arrow keys between choices) and screen readers get a radio group for free, and
+ * Two or more side-by-side choices, one of which is picked: "Who delivers" and the Pickup hours and
+ * Delivery hours cards' "Same as opening hours" / "Set … hours". Real radio inputs, so the keyboard
+ * (Tab into the group, arrow keys between choices) and screen readers get a radio group for free, and
  * an outer disabled <fieldset> (a viewer without branch.settings) disables them with the rest of
  * the page. The picked tile has the primary border and tint. Tiles stack on a phone and sit side by
  * side from sm up.

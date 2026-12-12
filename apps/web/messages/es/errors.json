@@ -57,6 +57,9 @@
     "deliveryNotAvailableNowNoBooking": "El restaurante ha dejado de hacer entregas por ahora. Elige Recoger o inténtalo más tarde.",
     "deliveryNotAvailableAtThatTimeNoPickup": "El restaurante no hace entregas a esa hora. Elige otra hora de entrega.",
     "deliveryNotAvailableNowNoPickup": "El restaurante no está haciendo entregas en este momento. Elige una hora de entrega.",
-    "deliveryNotAvailableNowNoBookingNoPickup": "El restaurante no está haciendo entregas en este momento. Vuelve a intentarlo durante su horario de entregas."
+    "deliveryNotAvailableNowNoBookingNoPickup": "El restaurante no está haciendo entregas en este momento. Vuelve a intentarlo durante su horario de entregas.",
+    "pickupNotAvailableAtThatTime": "No se puede recoger en tienda a la hora que elegiste. Elige otra hora para recoger.",
+    "pickupNotAvailableNow": "Recoger en tienda no está disponible en este momento. Elige una hora para recoger tu pedido.",
+    "pickupNotAvailableNowNoBooking": "Recoger en tienda no está disponible en este momento. Vuelve a intentarlo durante el horario de recogida."
   }
 }

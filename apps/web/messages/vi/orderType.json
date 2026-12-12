@@ -9,6 +9,9 @@
   "pickupHintClosed": "Hiện đang đóng cửa — có thể tự đến lấy trong giờ mở cửa",
   "pickupHintCanBook": "Đến nhà hàng lấy ngay, hoặc vào giờ bạn hẹn",
   "pickupHintClosedCanBook": "Hiện đang đóng cửa — bạn có thể hẹn giờ đến lấy sau",
+  "pickupHintPickupHours": "Đến nhà hàng lấy trong giờ đến lấy",
+  "pickupHintClosedPickupHours": "Hiện chưa thể đến lấy — có thể tự đến lấy trong giờ đến lấy",
+  "pickupHintClosedCanBookPickupHours": "Hiện chưa thể đến lấy — bạn có thể hẹn giờ đến lấy sau",
   "changeLater": "Bạn có thể đổi lại bất cứ lúc nào từ thực đơn.",
   "deliveryNotOffered": "Chi nhánh này không giao hàng.",
   "deliveryClosedNow": "Hiện chưa thể giao hàng."

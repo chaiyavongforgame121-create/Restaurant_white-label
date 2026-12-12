@@ -54,6 +54,7 @@ describe('counter errors', () => {
     for (const code of [
       'dropoff_required',
       'delivery_not_available_at_that_time',
+      'pickup_not_available_at_that_time',
       'delivery_must_be_scheduled',
       'transfer_not_configured',
       'payment_method_not_accepted',

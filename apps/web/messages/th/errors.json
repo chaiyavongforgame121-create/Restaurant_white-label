@@ -57,6 +57,9 @@
     "deliveryNotAvailableNowNoBooking": "ตอนนี้ร้านหยุดรับจัดส่งชั่วคราว กรุณาเลือกรับที่ร้าน หรือลองใหม่ภายหลัง",
     "deliveryNotAvailableAtThatTimeNoPickup": "ร้านไม่จัดส่งในเวลานั้น โปรดเลือกเวลาจัดส่งอื่น",
     "deliveryNotAvailableNowNoPickup": "ขณะนี้ร้านยังไม่เปิดให้จัดส่ง โปรดเลือกเวลาจัดส่ง",
-    "deliveryNotAvailableNowNoBookingNoPickup": "ขณะนี้ร้านไม่ได้จัดส่ง โปรดลองใหม่ในเวลาจัดส่งของร้าน"
+    "deliveryNotAvailableNowNoBookingNoPickup": "ขณะนี้ร้านไม่ได้จัดส่ง โปรดลองใหม่ในเวลาจัดส่งของร้าน",
+    "pickupNotAvailableAtThatTime": "เวลาที่คุณเลือกไม่ใช่เวลารับที่ร้าน โปรดเลือกเวลามารับใหม่",
+    "pickupNotAvailableNow": "ตอนนี้ยังรับเองที่ร้านไม่ได้ โปรดเลือกเวลามารับแทน",
+    "pickupNotAvailableNowNoBooking": "ตอนนี้ยังรับเองที่ร้านไม่ได้ โปรดลองใหม่ในเวลารับที่ร้าน"
   }
 }

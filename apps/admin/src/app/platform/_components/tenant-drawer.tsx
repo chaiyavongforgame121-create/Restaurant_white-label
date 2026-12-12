@@ -44,6 +44,7 @@ import {
   money,
   needsDeliveryProbe,
   needsOpenProbe,
+  needsPickupProbe,
   storefrontUrl,
   type BranchLite,
   type BranchVerdict,
@@ -95,7 +96,12 @@ export function TenantDrawer({
   const { t, text } = p;
   // Delivery reaches diners only when the restaurant has it (storefront_status's delivery_open_now).
   const hasDelivery = hasFeature(row.ent, 'delivery');
-  const { openNow, deliveryNow } = useOpenProbe(open ? row.id : null, branches, nowMs, hasDelivery);
+  const { openNow, deliveryNow, pickupNow } = useOpenProbe(
+    open ? row.id : null,
+    branches,
+    nowMs,
+    hasDelivery,
+  );
   const actionRef = React.useRef<HTMLButtonElement>(null);
   const firstLinkRef = React.useRef<HTMLAnchorElement>(null);
   const anyActive = branches.some((b) => b.is_active);
@@ -152,6 +158,7 @@ export function TenantDrawer({
                   nowMs,
                   openNow[b.id] ?? null,
                   needsDeliveryProbe(b, nowMs, hasDelivery) ? (deliveryNow[b.id] ?? null) : false,
+                  needsPickupProbe(b, nowMs) ? (pickupNow[b.id] ?? null) : false,
                 )}
                 storefront={storefrontUrl(siteBase, row.slug, b)}
                 linkRef={i === 0 ? firstLinkRef : undefined}
@@ -560,7 +567,8 @@ function billingState(row: TenantRow, health: TenantHealth, p: PlatformText): st
  *
  * A branch whose delivery runs on its own hours is also asked
  * is_branch_open_for(…, 'delivery') (needsDeliveryProbe), the judge place-order
- * uses: outside business hours it may still be taking deliveries.
+ * uses: outside business hours it may still be taking deliveries. Pickup on its own
+ * hours likewise (needsPickupProbe, is_branch_open_for(…, 'pickup')).
  */
 function useOpenProbe(
   tenantId: string | null,
@@ -570,18 +578,25 @@ function useOpenProbe(
 ) {
   const [openNow, setOpenNow] = React.useState<Record<string, OpenNow>>({});
   const [deliveryNow, setDeliveryNow] = React.useState<Record<string, OpenNow>>({});
+  const [pickupNow, setPickupNow] = React.useState<Record<string, OpenNow>>({});
 
   // Keyed on the qualifying set, not just the tenant: Restore/Extend inside the
   // drawer flips is_active / entitled_through and makes previously-skipped
   // branches probe-worthy without remounting, so a tenant-only dep left the
   // operator staring at "Checking business hours…" on the branches they had
   // just repaired — the one panel that tells them it worked. A branch that now
-  // needs its delivery asked too (delivery switched on) changes the key as well.
+  // needs its delivery or pickup asked too (delivery switched on, or own hours saved)
+  // changes the key as well.
   const probeKey = React.useMemo(
     () =>
       branches
         .filter((b) => needsOpenProbe(b, nowMs))
-        .map((b) => (needsDeliveryProbe(b, nowMs, hasDelivery) ? `${b.id}:delivery` : b.id))
+        .map(
+          (b) =>
+            `${b.id}${needsDeliveryProbe(b, nowMs, hasDelivery) ? ':delivery' : ''}${
+              needsPickupProbe(b, nowMs) ? ':pickup' : ''
+            }`,
+        )
         .sort()
         .join('|'),
     [branches, nowMs, hasDelivery],
@@ -608,20 +623,28 @@ function useOpenProbe(
     // restaurant. Failures now resolve to 'unknown' and say so.
     void Promise.allSettled(
       targets.map(async (b) => {
-        const [open, delivery] = await Promise.all([
+        const [open, delivery, pickup] = await Promise.all([
           answer(client.rpc('is_branch_open', { p_branch_id: b.id })),
           needsDeliveryProbe(b, nowMs, hasDelivery)
             ? answer(client.rpc('is_branch_open_for', { p_branch_id: b.id, p_channel: 'delivery' }))
             : Promise.resolve(null),
+          needsPickupProbe(b, nowMs)
+            ? answer(client.rpc('is_branch_open_for', { p_branch_id: b.id, p_channel: 'pickup' }))
+            : Promise.resolve(null),
         ]);
-        return { id: b.id, open, delivery };
+        return { id: b.id, open, delivery, pickup };
       }),
     ).then((results) => {
       if (cancelled) return;
       const answers = results.map((r, i) =>
         r.status === 'fulfilled'
           ? r.value
-          : { id: targets[i]!.id, open: 'unknown' as const, delivery: 'unknown' as const },
+          : {
+              id: targets[i]!.id,
+              open: 'unknown' as const,
+              delivery: 'unknown' as const,
+              pickup: 'unknown' as const,
+            },
       );
       // Merge, not replace: a later probe covers only the branches that newly
       // qualified, so overwriting would blank the answers already on screen.
@@ -636,6 +659,13 @@ function useOpenProbe(
           ...Object.fromEntries(delivered.map((a) => [a.id, a.delivery])),
         }));
       }
+      const pickedUp = answers.filter((a) => a.pickup !== null);
+      if (pickedUp.length > 0) {
+        setPickupNow((prev) => ({
+          ...prev,
+          ...Object.fromEntries(pickedUp.map((a) => [a.id, a.pickup])),
+        }));
+      }
     });
     return () => {
       cancelled = true;
@@ -643,5 +673,5 @@ function useOpenProbe(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId, probeKey]);
 
-  return { openNow, deliveryNow };
+  return { openNow, deliveryNow, pickupNow };
 }

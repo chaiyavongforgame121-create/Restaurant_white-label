@@ -57,6 +57,9 @@
     "deliveryNotAvailableNowNoBooking": "Nhà hàng tạm ngừng giao hàng. Vui lòng chọn Tự đến lấy hoặc thử lại sau.",
     "deliveryNotAvailableAtThatTimeNoPickup": "Nhà hàng không giao hàng vào giờ đó. Vui lòng chọn giờ giao khác.",
     "deliveryNotAvailableNowNoPickup": "Nhà hàng hiện chưa giao hàng. Vui lòng chọn giờ giao hàng.",
-    "deliveryNotAvailableNowNoBookingNoPickup": "Nhà hàng hiện không giao hàng. Vui lòng thử lại trong giờ giao hàng của nhà hàng."
+    "deliveryNotAvailableNowNoBookingNoPickup": "Nhà hàng hiện không giao hàng. Vui lòng thử lại trong giờ giao hàng của nhà hàng.",
+    "pickupNotAvailableAtThatTime": "Không thể Tự đến lấy vào giờ bạn đã chọn. Vui lòng chọn giờ đến lấy khác.",
+    "pickupNotAvailableNow": "Hiện chưa thể Tự đến lấy. Vui lòng chọn giờ đến lấy.",
+    "pickupNotAvailableNowNoBooking": "Hiện chưa thể Tự đến lấy. Vui lòng thử lại trong giờ đến lấy."
   }
 }

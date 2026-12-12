@@ -9,6 +9,7 @@ import {
   timingCopy,
   type OrderTimingInput,
 } from './order-timing';
+import { buildScheduleDays } from './schedule-slots';
 
 const SLOT = '2026-12-13T18:00:00.000Z';
 
@@ -168,14 +169,86 @@ describe('deriveOrderTiming: dine-in and no channel', () => {
 
 describe('slotWindowsFor', () => {
   const windows = [{ day_of_week: 0, opens_at: '18:00', closes_at: '19:00' }];
+  const pickupWindows = [{ day_of_week: 0, opens_at: '07:00', closes_at: '08:30' }];
   it('a pickup is booked on opening hours, never on delivery windows', () => {
     expect(slotWindowsFor('pickup', windows)).toBeNull();
     expect(slotWindowsFor('pickup', null)).toBeNull();
+    // Pickup hours off: nothing of its own either.
+    expect(slotWindowsFor('pickup', windows, null)).toBeNull();
+    expect(slotWindowsFor('pickup', windows, undefined)).toBeNull();
   });
   it('a delivery keeps its own windows while they are on', () => {
     expect(slotWindowsFor('delivery', windows)).toBe(windows);
     expect(slotWindowsFor('delivery', null)).toBeNull();
     expect(slotWindowsFor('delivery', undefined)).toBeNull();
+  });
+  // Pickup hours (2026-12-12): each channel on its own windows, never on the other's.
+  it('a pickup keeps its own windows while pickup hours are on', () => {
+    expect(slotWindowsFor('pickup', windows, pickupWindows)).toBe(pickupWindows);
+    expect(slotWindowsFor('pickup', null, pickupWindows)).toBe(pickupWindows);
+    // Switched on with no windows: nothing to book, not "opening hours".
+    expect(slotWindowsFor('pickup', windows, [])).toEqual([]);
+  });
+  it('a delivery never takes the pickup windows', () => {
+    expect(slotWindowsFor('delivery', windows, pickupWindows)).toBe(windows);
+    expect(slotWindowsFor('delivery', null, pickupWindows)).toBeNull();
+  });
+
+  // The windows feed buildScheduleDays as the channel's own hours, replacing opening hours.
+  describe('slots on pickup hours', () => {
+    // America/Chicago. Opening hours 09:00-17:00 every day.
+    const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+    const opening = EVERY_DAY.map((d) => ({ day_of_week: d, opens_at: '09:00', closes_at: '17:00' }));
+    const days = (now: Date, pickup: typeof pickupWindows | null, closures: { starts_at: string; ends_at: string }[] = []) =>
+      buildScheduleDays({
+        timezone: 'America/Chicago',
+        openingHours: opening,
+        scheduleWindows: bookingWindowsFor('pickup', [{ day_of_week: 1, opens_at: '10:00', closes_at: '11:00' }]),
+        closures,
+        deliveryWindows: slotWindowsFor('pickup', null, pickup),
+        minLeadMinutes: 0,
+        maxDays: 0,
+        slotMinutes: 30,
+        now,
+      });
+    // Monday 2026-11-16, 06:00 in Chicago.
+    const MONDAY_6AM = new Date('2026-11-16T12:00:00Z');
+
+    it('books before opening on the pickup windows, and not inside opening hours', () => {
+      const windows = [{ day_of_week: 1, opens_at: '07:00', closes_at: '08:00' }];
+      const slots = days(MONDAY_6AM, windows).flatMap((d) => d.slots.map((s) => s.label));
+      expect(slots).toEqual(['7:00 AM', '7:30 AM']);
+    });
+
+    it('books after closing on the pickup windows', () => {
+      const windows = [{ day_of_week: 1, opens_at: '18:00', closes_at: '19:00' }];
+      const slots = days(MONDAY_6AM, windows).flatMap((d) => d.slots.map((s) => s.label));
+      expect(slots).toEqual(['6:00 PM', '6:30 PM']);
+    });
+
+    it('off: opening hours, as before', () => {
+      const slots = days(MONDAY_6AM, null).flatMap((d) => d.slots.map((s) => s.label));
+      expect(slots[0]).toBe('9:00 AM');
+      expect(slots[slots.length - 1]).toBe('4:30 PM');
+    });
+
+    it('on with no windows: nothing to book', () => {
+      expect(days(MONDAY_6AM, [])).toEqual([]);
+    });
+
+    it('an overnight window books its tail on the next morning', () => {
+      // Sunday 22:00 to Monday 01:00; Monday 00:15 in Chicago is inside its tail.
+      const windows = [{ day_of_week: 0, opens_at: '22:00', closes_at: '01:00' }];
+      const slots = days(new Date('2026-11-16T06:15:00Z'), windows).flatMap((d) => d.slots.map((s) => s.label));
+      expect(slots).toEqual(['12:30 AM']);
+    });
+
+    it('skips a closure over the pickup window', () => {
+      const windows = [{ day_of_week: 1, opens_at: '18:00', closes_at: '19:00' }];
+      const closure = { starts_at: '2026-11-17T00:00:00Z', ends_at: '2026-11-17T00:45:00Z' };
+      const slots = days(MONDAY_6AM, windows, [closure]).flatMap((d) => d.slots.map((s) => s.label));
+      expect(slots).toEqual([]);
+    });
   });
 });
 
@@ -201,7 +274,7 @@ describe('bookingWindowsFor', () => {
 });
 
 describe('pickupNotNowKey', () => {
-  const facts = { pickupOpenNow: false, ordersPaused: false };
+  const facts: Parameters<typeof pickupNotNowKey>[1] = { pickupOpenNow: false, ordersPaused: false };
   const key = (over: Partial<OrderTimingInput>, f = facts) => pickupNotNowKey(deriveOrderTiming(base(over)), f);
 
   it('says nothing while ASAP pickup is available', () => {
@@ -230,6 +303,35 @@ describe('pickupNotNowKey', () => {
 
   it('paused wins', () => {
     expect(key({ ordersPaused: true }, { pickupOpenNow: false, ordersPaused: true })).toBe('checkout.orderType.paused');
+    expect(key({ ordersPaused: true }, { pickupOpenNow: false, ordersPaused: true, pickupHoursOn: true })).toBe(
+      'checkout.orderType.paused',
+    );
+  });
+
+  // With pickup hours on the shop may be open while pickup is not: no "closed", no "opening hours".
+  it('outside pickup hours: the same order, worded for pickup hours', () => {
+    const own = { pickupOpenNow: false, ordersPaused: false, pickupHoursOn: true };
+    expect(key({ pickupOpenNow: false }, own)).toBe('checkout.orderType.pickupClosedCanBookPickupHours');
+    expect(key({ pickupOpenNow: false, canSchedulePickup: false }, own)).toBe(
+      'checkout.orderType.pickupClosedDeliveryOpenPickupHours',
+    );
+    expect(key({ pickupOpenNow: false, canSchedulePickup: false, deliveryOpenNow: false }, own)).toBe(
+      'checkout.orderType.pickupClosedCanSchedulePickupHours',
+    );
+    expect(
+      key({ pickupOpenNow: false, canSchedulePickup: false, deliveryOpenNow: false, canDeliver: false }, own),
+    ).toBe('checkout.orderType.pickupClosedPickupHours');
+  });
+
+  it('pickup hours off or left out: the opening-hours wording', () => {
+    const off = { pickupOpenNow: false, ordersPaused: false, pickupHoursOn: false };
+    expect(key({ pickupOpenNow: false }, off)).toBe('checkout.orderType.pickupClosedCanBook');
+    expect(key({ pickupOpenNow: false }, facts)).toBe('checkout.orderType.pickupClosedCanBook');
+  });
+
+  it('inside pickup hours with no "asap" payment method: the payment sentences, which name no hours', () => {
+    const open = { pickupOpenNow: true, ordersPaused: false, pickupHoursOn: true };
+    expect(key({ asapPayable: false }, open)).toBe('checkout.orderType.pickupNoPaymentCanBook');
   });
 });
 
@@ -246,6 +348,13 @@ describe('timing copy exists in en, es, th and vi', () => {
     'checkout.orderType.pickupNoPaymentCanBook',
     'checkout.orderType.pickupNoPaymentCanSchedule',
     'checkout.orderType.pickupNoPayment',
+    'checkout.orderType.pickupClosedCanBookPickupHours',
+    'checkout.orderType.pickupClosedDeliveryOpenPickupHours',
+    'checkout.orderType.pickupClosedCanSchedulePickupHours',
+    'checkout.orderType.pickupClosedPickupHours',
+    // The checkout's own line under a greyed-out Pickup, with pickup hours on.
+    'checkout.orderType.pickupOutsidePickupHours',
+    'checkout.orderType.pickupClosedNowPickupHours',
   ];
   for (const locale of ['en', 'es', 'th', 'vi']) {
     it(locale, () => {

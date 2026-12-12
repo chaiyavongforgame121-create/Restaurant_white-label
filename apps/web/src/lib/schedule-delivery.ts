@@ -9,7 +9,7 @@ import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from './sch
  * docs/PICKUP-SCHEDULING-2026-12-12.md). This decides, on the server and before the order-type
  * gate or the menu picker shows anything, which of those can be offered. Delivery is offered when
  * EITHER of its two is possible, and disappears only when neither is. Pickup is always offered;
- * whether it can be had now (openNow) or booked (canSchedulePickup) only changes the words.
+ * whether it can be had now (pickupOpenNow) or booked (canSchedulePickup) only changes the words.
  *
  * The two deliveries are judged separately because they fail separately. Gating all of delivery on
  * `status.delivery` (open THIS minute) once hid it outside delivery hours from exactly the diners
@@ -19,8 +19,15 @@ import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from './sch
  * Delivery keeps its own hours (owner's report, 2026-11-16). With "Limit delivery to set hours"
  * on, the delivery windows decide on their own and may lie before opening or after closing: a
  * shop open 09:00-17:30 that delivers 08:00-09:00 and 18:00-19:00 takes deliveries then, and
- * not at noon. Off, delivery follows opening hours exactly as pickup does. The server judges both
- * with public.is_branch_open_for(branch, 'delivery', at); pickup stays on is_branch_open().
+ * not at noon. Off, delivery follows opening hours. The server judges both with
+ * public.is_branch_open_for(branch, 'delivery', at).
+ *
+ * Pickup keeps its own hours the same way (owner's request, 2026-12-12: pickup times set separately,
+ * like Delivery hours, under Opening hours). With "Set pickup hours" on (pickup_hours_on) the pickup
+ * windows decide on their own, before opening or after closing too, for a pickup now
+ * (status.pickup_open_now, is_branch_open_for(branch, 'pickup', now())) and booked (slots on the
+ * pickup windows alone); off, pickup follows opening hours (is_branch_open()), as it always has. A
+ * database that predates the keys reads as off. Dine-in and the counter stay on opening hours.
  *
  * ASAP (canDeliverNow) needs, as place-order and the orders triggers judge "now":
  * - the branch to take ASAP deliveries at all ("Accept ASAP delivery orders",
@@ -29,7 +36,7 @@ import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from './sch
  *   it must not have diners sent to a box place-order now refuses;
  * - delivery open this minute (status.delivery_open_now: the branch delivers, is active, not
  *   paused, no closure, and inside delivery's own hours as above). Not is_branch_open(): a branch
- *   closed for pickup may be delivering. A database that predates the key falls back to the old
+ *   outside its opening hours may be delivering. A database that predates the key falls back to the old
  *   reading, status.delivery (delivers, inside its delivery windows) AND is_branch_open().
  * Whether a payment method is switched on for "now" orders is the checkout's to add — it is in
  * the branch's settings, which only the checkout reads.
@@ -43,12 +50,13 @@ import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from './sch
  * - at least one bookable slot, from the same builder and the same inputs the checkout picker
  *   uses: closures, lead time and horizon over the channel's own hours, and for a delivery the
  *   booking windows too. Those hours are what place-order judges the time by
- *   (is_branch_open_for(branch, channel, at)): delivery's own hours as above for a delivery,
- *   opening hours for a pickup. The booking windows ("Limit the times customers can book a
- *   delivery") are delivery's alone (decided 2026-12-12: branches set them as delivery times
- *   outside opening hours, which left a pickup nothing to book). So delivery hours switched on with
- *   no windows leave no delivery to book, and booking windows that miss the delivery hours leave no
- *   delivery to book, while a pickup is booked across opening hours either way.
+ *   (is_branch_open_for(branch, channel, at)): each channel's own hours as above. The booking
+ *   windows ("Limit the times customers can book a delivery") are delivery's alone (decided
+ *   2026-12-12: branches set them as delivery times outside opening hours, which left a pickup
+ *   nothing to book). So delivery hours switched on with no windows leave no delivery to book, and
+ *   booking windows that miss the delivery hours leave no delivery to book; pickup hours switched
+ *   on with no windows leave no pickup to book, and a pickup is never narrowed by delivery's hours
+ *   or its booking windows.
  */
 export interface ScheduleDeliveryState {
   /** Delivery can be offered at all: ASAP or booked (canDeliverNow || canScheduleDelivery). */
@@ -59,20 +67,37 @@ export interface ScheduleDeliveryState {
   canScheduleDelivery: boolean;
   /**
    * A pickup can be booked for a later slot: advance orders taken, orders not paused, and a slot
-   * left inside OPENING hours (past the lead time, before the horizon, outside closures; never
-   * narrowed by the booking windows, which are delivery's). Independent of delivery: a branch that
-   * does not deliver, or whose delivery is switched off, still books pickups, and delivery's own
-   * hours and booking windows never narrow or widen pickup's.
+   * left on pickup's own hours — the pickup windows while pickup hours are on, else OPENING hours —
+   * past the lead time, before the horizon, outside closures, and never narrowed by the booking
+   * windows, which are delivery's. Independent of delivery: a branch that does not deliver, or
+   * whose delivery is switched off, still books pickups, and delivery's own hours and booking
+   * windows never narrow or widen pickup's.
    * Whether a payment method is on for booked orders is the checkout's to add, as for delivery.
    */
   canSchedulePickup: boolean;
   /**
-   * is_branch_open() right now: open for pickup. A failed read counts as open, like every other
-   * caller of it on the storefront: it must not block ordering, and place-order still refuses at a
-   * closed branch. It is NOT whether delivery is open (deliveryOpenNow): with delivery hours on, a
-   * branch closed here may be delivering, and one open here may not be.
+   * is_branch_open() right now: the branch is inside its OPENING hours (active, not paused, no
+   * closure). A failed read counts as open, like every other caller of it on the storefront: it
+   * must not block ordering, and place-order still refuses at a closed branch. What dine-in and the
+   * counter follow, and what a pickup follows while pickup hours are off. It is NOT whether pickup
+   * is open (pickupOpenNow) nor whether delivery is (deliveryOpenNow): either may keep hours of its
+   * own, so a branch closed here may be taking pickups or deliveries, and one open here may not be.
    */
   openNow: boolean;
+  /**
+   * A pickup for now can be had this minute as far as hours go: status.pickup_open_now
+   * (is_branch_open_for(branch, 'pickup', now()): the pickup windows while pickup hours are on, else
+   * opening hours; active, not paused, no closure). A database that predates the key, or a status
+   * that could not be read, falls back to openNow — pickup on opening hours, failing open, exactly
+   * as before pickup had hours of its own; place-order still refuses a pickup outside its hours.
+   */
+  pickupOpenNow: boolean;
+  /**
+   * "Set pickup hours" is on (status.pickup_hours_on): pickup runs on the pickup windows, not on
+   * opening hours. Words only — "during pickup hours" rather than "during opening hours" over a
+   * shop that may be open — plus which clock the checkout re-asks every minute.
+   */
+  pickupHoursOn: boolean;
   /**
    * Delivery is open this minute as far as hours go (status.delivery_open_now, or its fallback
    * on an older database): the half of canDeliverNow that is not "Accept ASAP delivery orders".
@@ -144,6 +169,12 @@ export async function resolveScheduleDelivery(
   const paused = ordersPaused(settings as Record<string, unknown> | null);
   const asapOffered = asapDeliveryEnabled(settings);
   const openNow = open !== false;
+  // Pickup's own hours. Only a status that answered is read: STOREFRONT_UNKNOWN carries
+  // pickup_open_now:false to stay closed like every other flag in it, but pickup has never failed
+  // closed on a cold database, so an unread status keeps the is_branch_open() answer above.
+  const pickupHoursOn = status.known !== false && status.pickup_hours_on === true;
+  const pickupOpenNow =
+    status.known !== false && typeof status.pickup_open_now === 'boolean' ? status.pickup_open_now : openNow;
   // storefront_status is keyed by branch, so delivery_entitled is this branch's answer —
   // when there IS an answer. getStorefrontStatus returns STOREFRONT_UNKNOWN after two failed
   // RPC attempts, and that constant sets delivery_entitled:false on purpose (it must not
@@ -166,7 +197,7 @@ export async function resolveScheduleDelivery(
   const offered = status.known === false || (status.delivery_entitled === true && takesDelivery);
   // delivery_open_now is the server's own judge of delivery "now" (is_branch_open_for), which is
   // the only reading that lets delivery hours outside opening hours sell. Without the key, the old
-  // reading: inside the delivery windows AND open for pickup, which is the same answer for every
+  // reading: inside the delivery windows AND inside opening hours, which is the same answer for every
   // branch with delivery hours off. The explicit checks keep a paused or unsold branch out even if
   // either field were ever widened.
   const deliveryOpenNow =
@@ -180,6 +211,8 @@ export async function resolveScheduleDelivery(
     canScheduleDelivery,
     canSchedulePickup,
     openNow,
+    pickupOpenNow,
+    pickupHoursOn,
     deliveryOpenNow,
     paused,
     offered,
@@ -197,16 +230,22 @@ export async function resolveScheduleDelivery(
     d.schedule_hours_enabled === true && Array.isArray(d.schedule_windows)
       ? (d.schedule_windows as OpeningWindow[])
       : null;
-  // Each channel on the hours place-order judges it by (order-timing.ts): a pickup on opening hours
-  // alone (no delivery windows, no booking windows), a delivery on its own hours (its windows only
-  // while delivery hours are on) narrowed by the booking windows.
+  // Each channel on the hours place-order judges it by (order-timing.ts): a pickup on its own hours
+  // (its windows only while pickup hours are on, else opening hours; never delivery's windows or the
+  // booking windows), a delivery on its own hours (its windows only while delivery hours are on)
+  // narrowed by the booking windows.
+  const pickupWindows = pickupHoursOn ? status.pickup_windows ?? [] : null;
   const hasSlot = (channel: TimedChannel) =>
     buildScheduleDays({
       timezone: status.timezone,
       openingHours: status.opening_hours,
       scheduleWindows: bookingWindowsFor(channel, scheduleWindows),
       closures: Array.isArray(d.closures) ? (d.closures as ClosurePeriod[]) : [],
-      deliveryWindows: slotWindowsFor(channel, status.delivery_hours_on ? status.delivery_windows : null),
+      deliveryWindows: slotWindowsFor(
+        channel,
+        status.delivery_hours_on ? status.delivery_windows : null,
+        pickupWindows,
+      ),
       minLeadMinutes: status.schedule_min_lead_min,
       maxDays: status.schedule_max_days,
       slotMinutes: status.schedule_slot_minutes,
@@ -214,9 +253,9 @@ export async function resolveScheduleDelivery(
     }).length > 0;
   const canSchedulePickup = hasSlot('pickup');
   // Built on its own whenever it can differ from pickup's: the booking windows narrow a delivery
-  // only. With neither delivery hours nor booking windows on, a delivery follows opening hours
-  // exactly as a pickup does, and the answer is the same.
-  const sameAsPickup = !status.delivery_hours_on && scheduleWindows === null;
+  // only, and either channel may keep hours of its own. With no delivery hours, no booking windows
+  // and no pickup hours, both follow opening hours exactly, and the answer is the same.
+  const sameAsPickup = !status.delivery_hours_on && scheduleWindows === null && !pickupHoursOn;
   const canScheduleDelivery = offered && (sameAsPickup ? canSchedulePickup : hasSlot('delivery'));
   return result(canScheduleDelivery, canSchedulePickup);
 }

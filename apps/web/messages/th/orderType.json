@@ -9,6 +9,9 @@
   "pickupHintClosed": "ขณะนี้ปิดอยู่ — รับเองที่ร้านได้ในเวลาทำการ",
   "pickupHintCanBook": "มารับที่ร้านได้เลย หรือนัดเวลามารับล่วงหน้าก็ได้",
   "pickupHintClosedCanBook": "ขณะนี้ร้านปิดอยู่ — นัดเวลามารับล่วงหน้าได้",
+  "pickupHintPickupHours": "มารับได้ในเวลารับที่ร้าน",
+  "pickupHintClosedPickupHours": "ตอนนี้ยังรับไม่ได้ — มารับได้ในเวลารับที่ร้าน",
+  "pickupHintClosedCanBookPickupHours": "ตอนนี้ยังรับไม่ได้ — นัดเวลามารับล่วงหน้าได้",
   "changeLater": "เปลี่ยนได้ทุกเมื่อจากหน้าเมนู",
   "deliveryNotOffered": "สาขานี้ไม่มีบริการจัดส่ง",
   "deliveryClosedNow": "ขณะนี้ยังสั่งแบบจัดส่งไม่ได้"

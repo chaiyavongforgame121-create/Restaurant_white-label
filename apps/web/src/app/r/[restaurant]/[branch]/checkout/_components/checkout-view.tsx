@@ -178,7 +178,7 @@ interface Props {
   canDeliver?: boolean;
   /**
    * A pickup can be booked for a later slot (resolveScheduleDelivery's canSchedulePickup: "Accept
-   * scheduled orders" on, not paused, a slot left inside opening hours). Independent of delivery.
+   * scheduled orders" on, not paused, a slot left on pickup's own hours). Independent of delivery.
    * Re-judged below with the branch's payment methods and, once the booking policy has loaded,
    * with the slot list this page builds itself. Default false, so a missing prop never offers a
    * pickup booking.
@@ -199,6 +199,21 @@ interface Props {
    * (is_branch_open_for 'delivery'), starting from the server's deliveryOpenNow.
    */
   deliveryHoursOn?: boolean;
+  /**
+   * A pickup for now can be had this minute on pickup's own hours (resolveScheduleDelivery's
+   * pickupOpenNow: storefront_status.pickup_open_now, is_branch_open_for 'pickup'). With pickup
+   * hours on it may be true while the branch is outside opening hours (branchOpenNow false), and
+   * false while it is inside them. Defaults to branchOpenNow, which is what a pickup followed before
+   * it had hours of its own.
+   */
+  pickupOpenNow?: boolean;
+  /**
+   * "Set pickup hours" is on (storefront_status.pickup_hours_on). Off, pickup follows opening hours,
+   * so it opens when the branch does while the diner waits here; on, the pickup windows are their
+   * own clock, which this page asks again every minute (is_branch_open_for 'pickup'), and the
+   * sentences about a pickup that cannot be had now speak of pickup hours, not of a closed shop.
+   */
+  pickupHoursOn?: boolean;
   /**
    * The branch takes ASAP deliveries at all ("Accept ASAP delivery orders", resolveScheduleDelivery's
    * asapOffered). Off, the "As soon as possible" box is not rendered — the owner asked that it not
@@ -250,15 +265,19 @@ interface Props {
     /** Delivery hours when the merchant restricted them, null when not. A booked delivery is
      *  judged on them at its time, in place of opening hours (buildScheduleDays), so the slots
      *  are drawn from these — outside opening hours too — or the server refuses at submit. Never
-     *  read for a pickup, which is booked inside opening hours (slotWindowsFor). */
+     *  read for a pickup (slotWindowsFor). */
     deliveryWindows?: OpeningWindow[] | null;
+    /** Pickup hours while "Set pickup hours" is on, null when not: the same for a booked pickup,
+     *  whose slots are drawn from these in place of opening hours. Never read for a delivery. */
+    pickupWindows?: OpeningWindow[] | null;
   };
   /**
-   * is_branch_open() when the page was rendered: open for pickup. A pickup for now is prepared
-   * now, so a closed branch cannot take one: checkout says so up front instead of letting the
-   * diner fill in the whole form for a 409, and offers a booked pickup instead where it can. An
-   * ASAP delivery is judged by deliveryOpenNow instead. Defaults true — place-order still refuses,
-   * and a missing prop must never block ordering.
+   * is_branch_open() when the page was rendered: inside opening hours. While pickup follows opening
+   * hours (pickup hours off) this is whether a pickup can be had now: a pickup for now is prepared
+   * now, so a closed branch cannot take one, and checkout says so up front instead of letting the
+   * diner fill in the whole form for a 409, offering a booked pickup instead where it can. A pickup
+   * on its own hours is judged by pickupOpenNow, an ASAP delivery by deliveryOpenNow. Defaults true
+   * — place-order still refuses, and a missing prop must never block ordering.
    */
   branchOpenNow?: boolean;
   /** The kitchen paused orders. Nothing can be ordered, now or booked (resolveScheduleDelivery). */
@@ -272,6 +291,8 @@ export function CheckoutView({
   canSchedulePickup = false,
   deliveryOpenNow = false,
   deliveryHoursOn = false,
+  pickupOpenNow,
+  pickupHoursOn = false,
   asapOffered = false,
   deliveryOffered = true,
   canUseCard = false,
@@ -304,22 +325,41 @@ export function CheckoutView({
   // Open right now for Pickup, and delivering right now for an ASAP delivery. The page reads both
   // once on the server, so a branch that opens while the diner is on this page would keep them
   // unavailable until a reload; while closed it is asked again every minute. Not while paused — no
-  // amount of waiting on the clock changes that. Delivery opens with the branch only while it
-  // follows opening hours (delivery hours off).
-  const [openNow, setOpenNow] = React.useState(branchOpenNow);
+  // amount of waiting on the clock changes that. Pickup and delivery open with the branch only
+  // while they follow opening hours (their own hours off); with nothing left following opening
+  // hours, the branch is not asked at all.
+  const [openNow, setOpenNow] = React.useState(pickupOpenNow ?? branchOpenNow);
+  const [branchOpen, setBranchOpen] = React.useState(branchOpenNow);
   const [deliveryNow, setDeliveryNow] = React.useState(deliveryOpenNow);
   React.useEffect(() => {
-    if (openNow || ordersPaused) return;
+    if (branchOpen || ordersPaused || (pickupHoursOn && deliveryHoursOn)) return;
     const supabase = getBrowserClient();
     const timer = setInterval(() => {
       void supabase.rpc('is_branch_open', { p_branch_id: branchId }).then(({ data }) => {
         if (data !== true) return;
-        setOpenNow(true);
+        setBranchOpen(true);
+        if (!pickupHoursOn) setOpenNow(true);
         if (!deliveryHoursOn) setDeliveryNow(true);
       });
     }, 60_000);
     return () => clearInterval(timer);
-  }, [openNow, ordersPaused, branchId, deliveryHoursOn]);
+  }, [branchOpen, ordersPaused, branchId, pickupHoursOn, deliveryHoursOn]);
+  // With pickup hours on, pickup keeps its own clock, as delivery does with delivery hours on (the
+  // check below): a pickup window can open while the diner fills in the form, or close under them.
+  // Asked every minute from the judge place-order uses (is_branch_open_for 'pickup'), and its answer
+  // stands both ways. A failed read (data null) leaves the last answer as it was.
+  React.useEffect(() => {
+    if (!pickupHoursOn || ordersPaused) return;
+    const supabase = getBrowserClient();
+    const timer = setInterval(() => {
+      void supabase
+        .rpc('is_branch_open_for', { p_branch_id: branchId, p_channel: 'pickup' })
+        .then(({ data }) => {
+          if (typeof data === 'boolean') setOpenNow(data);
+        });
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [pickupHoursOn, ordersPaused, branchId]);
   // With delivery hours on, delivery keeps its own clock, which neither follows opening hours nor
   // stays where the server left it at render: a delivery window can open while the diner fills in
   // the form, or close under them. So it is asked every minute, whatever pickup is doing, from the
@@ -494,7 +534,7 @@ export function CheckoutView({
   // book a delivery") and close the shop for a holiday (branch_closures); the server and
   // is_schedule_window_open() both refuse a slot outside those, so offering one means a diner
   // fills in the whole form for a 409. A pickup is never narrowed by the booking windows
-  // (bookingWindowsFor): it is booked across opening hours, closures aside.
+  // (bookingWindowsFor): it is booked across its own hours, closures aside.
   //
   // Read here rather than through the `scheduling` prop: that comes from storefront_status,
   // which is fetched on the server page, and this policy is one anon RPC the picker can ask
@@ -539,9 +579,10 @@ export function CheckoutView({
   const tomorrowLabel = t('checkout.schedule.tomorrow');
   // The bookable days for one way to order, measured from `now`. Each channel is booked on the
   // hours place-order judges it by (is_branch_open_for with its channel): a delivery on delivery's
-  // own hours narrowed by the booking windows, a pickup on opening hours alone (slotWindowsFor,
-  // bookingWindowsFor: the booking windows are delivery's). Both skip the same closures and are
-  // bounded by the same lead time and horizon.
+  // own hours narrowed by the booking windows, a pickup on pickup's own hours alone (its windows
+  // while pickup hours are on, else opening hours; slotWindowsFor, bookingWindowsFor: the booking
+  // windows are delivery's). Both skip the same closures and are bounded by the same lead time and
+  // horizon.
   const slotsFor = React.useCallback(
     (forChannel: TimedChannel, now: Date) => {
       if (!scheduling?.enabled) return [];
@@ -553,7 +594,7 @@ export function CheckoutView({
         openingHours: scheduling.openingHours,
         scheduleWindows: bookingWindowsFor(forChannel, bookingPolicy.windows),
         closures: bookingPolicy.closures,
-        deliveryWindows: slotWindowsFor(forChannel, scheduling.deliveryWindows),
+        deliveryWindows: slotWindowsFor(forChannel, scheduling.deliveryWindows, scheduling.pickupWindows),
         minLeadMinutes: scheduling.minLeadMinutes,
         maxDays: scheduling.maxDays,
         slotMinutes: scheduling.slotMinutes,
@@ -565,15 +606,18 @@ export function CheckoutView({
     [scheduling, bookingPolicy, locale, todayLabel, tomorrowLabel],
   );
   // Both lists, whichever order type is chosen: each one's reason lines and radio say whether the
-  // other can still be booked. With delivery hours off and no booking windows a delivery follows
-  // opening hours exactly as a pickup does, so the two are the same list and it is built once.
+  // other can still be booked. With delivery hours off, no booking windows and pickup hours off, a
+  // delivery follows opening hours exactly as a pickup does, so the two are the same list and it is
+  // built once.
   const pickupDays = React.useMemo(() => slotsFor('pickup', slotClock), [slotsFor, slotClock]);
   const deliveryDays = React.useMemo(
     () =>
-      slotWindowsFor('delivery', scheduling?.deliveryWindows) || bookingWindowsFor('delivery', bookingPolicy?.windows)
+      slotWindowsFor('delivery', scheduling?.deliveryWindows) ||
+      bookingWindowsFor('delivery', bookingPolicy?.windows) ||
+      scheduling?.pickupWindows != null
         ? slotsFor('delivery', slotClock)
         : pickupDays,
-    [slotsFor, slotClock, scheduling?.deliveryWindows, bookingPolicy?.windows, pickupDays],
+    [slotsFor, slotClock, scheduling?.deliveryWindows, scheduling?.pickupWindows, bookingPolicy?.windows, pickupDays],
   );
   // The chosen order type's list: the one the pickers show and a chosen time must belong to.
   const scheduleDays = channel === 'pickup' ? pickupDays : deliveryDays;
@@ -669,8 +713,9 @@ export function CheckoutView({
   // - ASAP delivery: the branch takes ASAP deliveries at all (asapOn), delivery open this minute
   //   on its own hours (deliveryNow — not openNow: a branch closed for pickup may be delivering)
   //   and a payment method for orders placed now.
-  // - ASAP pickup: the branch open at this moment (openNow) and a payment method for orders
-  //   placed now. No merchant switch: "Accept ASAP delivery orders" is about delivery only.
+  // - ASAP pickup: pickup open at this moment on its own hours (openNow: pickup hours while on, else
+  //   opening hours) and a payment method for orders placed now. No merchant switch: "Accept ASAP
+  //   delivery orders" is about delivery only.
   // - A booking, either kind: "Accept scheduled orders" plus a payment method for booked orders
   //   and a slot on the channel's own hours; whether any slot is left is known once the booking
   //   policy has loaded.
@@ -1450,7 +1495,7 @@ export function CheckoutView({
     // so the sentence points at a delivery when there is one.
     if (channel === 'pickup' && !asapTicked && !bookedFor) {
       setError(
-        t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused }) ?? 'checkout.orderType.pickupClosed'),
+        t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused, pickupHoursOn }) ?? 'checkout.orderType.pickupClosed'),
       );
       return;
     }
@@ -1699,10 +1744,22 @@ export function CheckoutView({
       // The open-now check above brings ASAP back once the branch opens again. While delivery
       // follows opening hours (delivery hours off) it closed with the branch, so its ASAP goes
       // too, the mirror of that check turning both back on; with delivery hours on, delivery
-      // keeps its own clock and its own minute check.
+      // keeps its own clock and its own minute check. With pickup hours on, a pickup refused this
+      // way met a pause or a closure, which shut the branch too, and its own check reopens it.
       if (channel === 'pickup' && body?.error === 'branch_closed' && asapTicked) {
         setOpenNow(false);
+        setBranchOpen(false);
         if (!deliveryHoursOn) setDeliveryNow(false);
+        setSlotClock(new Date());
+        scheduleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      // A pickup for now refused on pickup's own hours (place-order sends this code only with
+      // pickup hours on, at a branch otherwise taking orders): the pickup window closed between the
+      // last check and this button. The mirror of delivery's: take the server's word, measure the
+      // time list from now and point at it; the pickup-hours check above turns ASAP back on once a
+      // pickup window opens again. Delivery is untouched: the branch itself is not closed.
+      if (channel === 'pickup' && body?.error === 'pickup_not_available_at_that_time' && asapTicked) {
+        setOpenNow(false);
         setSlotClock(new Date());
         scheduleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -1780,7 +1837,7 @@ export function CheckoutView({
                 booked (pickupNotNowKey). Closed for pickup is not closed for delivery. */}
             {channel === 'pickup' && !pickupNowAvailable && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused }) ?? 'checkout.orderType.pickupClosed')}
+                {t(pickupNotNowKey(timing, { pickupOpenNow: openNow, ordersPaused, pickupHoursOn }) ?? 'checkout.orderType.pickupClosed')}
               </p>
             )}
             {/* A pickup that can only be had now keeps its one line. One that can also be booked
@@ -1830,7 +1887,9 @@ export function CheckoutView({
             )}
             {/* A greyed-out Pickup with no reason reads as a broken button. While a delivery can
                 be ordered here, "the restaurant is closed" would contradict the form below it.
-                Pickup is greyed out only when it can be had neither now nor booked. */}
+                Pickup is greyed out only when it can be had neither now nor booked. With pickup
+                hours on the shop may well be open, so neither "closed" nor "opening hours" is
+                said: pickup is outside its own hours, or simply not available right now. */}
             {channel === 'delivery' && !pickupOrderable && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {openNow
@@ -1838,8 +1897,12 @@ export function CheckoutView({
                   : ordersPaused
                     ? t('checkout.orderType.pickupPaused')
                     : deliveryAsapAvailable || deliveryOfferable
-                      ? t('checkout.orderType.pickupOutsideHours')
-                      : t('checkout.orderType.pickupClosedNow')}
+                      ? pickupHoursOn
+                        ? t('checkout.orderType.pickupOutsidePickupHours')
+                        : t('checkout.orderType.pickupOutsideHours')
+                      : pickupHoursOn
+                        ? t('checkout.orderType.pickupClosedNowPickupHours')
+                        : t('checkout.orderType.pickupClosedNow')}
               </p>
             )}
             {/* When: the ASAP checkbox, then the Day / Time pickers, for the chosen order type. The
@@ -1898,7 +1961,7 @@ export function CheckoutView({
                 )}
                 {/* Day and time, drawn from the order type's own hours (a delivery's windows while
                     switched on, else opening hours, narrowed by the booking windows; a pickup's
-                    opening hours alone) and closures. The old free-form datetime-local let a diner pick a moment the branch
+                    windows while switched on, else opening hours) and closures. The old free-form datetime-local let a diner pick a moment the branch
                     is shut and only told them after they had filled in the entire form. */}
                 {currentTiming?.bookable && !bookingPolicy ? (
                   <p role="status" className="mt-3 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">

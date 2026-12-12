@@ -14,15 +14,17 @@
 // The starting hours are the channel's own. A delivery's are deliveryRangesForDay: the delivery
 // windows while "Limit delivery to set hours" is on — on their own, before opening or after
 // closing too (the owner's report of 2026-11-16: open 09:00-17:30, delivering 08:00-09:00 and
-// 18:00-19:00) — else opening hours. A pickup's are always opening hours: the caller passes
-// deliveryWindows: null for one (order-timing.ts slotWindowsFor; pickup is bookable since
-// 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md). A shop can also take pre-orders in a narrower
-// band — the owner's case is bookings from 17:00 Monday to Saturday but 10:00-14:00 on Sunday —
-// which those hours cannot express. Those windows live in branch_schedule_hours and arrive here as
-// `scheduleWindows`; they NARROW a delivery's hours and never extend them, because the server
-// judges a booked delivery by both at submit. They are delivery's alone ("Limit the times customers
-// can book a delivery", 2026-12-12): the caller passes scheduleWindows: null for a pickup
-// (order-timing.ts bookingWindowsFor), which is booked across opening hours.
+// 18:00-19:00) — else opening hours. A pickup's are read the same way from its own windows: the
+// pickup windows while "Set pickup hours" is on (also 2026-12-12), else opening hours. The caller
+// passes the chosen channel's windows as `deliveryWindows` (order-timing.ts slotWindowsFor; pickup
+// is bookable since 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md). A shop can also take
+// pre-orders in a narrower band — the owner's case is bookings from 17:00 Monday to Saturday but
+// 10:00-14:00 on Sunday — which those hours cannot express. Those windows live in
+// branch_schedule_hours and arrive here as `scheduleWindows`; they NARROW a delivery's hours and
+// never extend them, because the server judges a booked delivery by both at submit. They are
+// delivery's alone ("Limit the times customers can book a delivery", 2026-12-12): the caller passes
+// scheduleWindows: null for a pickup (order-timing.ts bookingWindowsFor), which is booked across
+// its own hours.
 
 import { intlLocaleFor, isUiLocale, isValidTimeZone, wallTimeToUtc, type UiLocale } from '@favornoms/shared';
 import { effectiveBookableRanges, type WeekdayWindow } from '@favornoms/shared';
@@ -64,12 +66,14 @@ export interface BuildScheduleInput {
    *  all week. Flattening those two would apply branch_hours' "no rows = always open" rule
    *  to a table whose whole purpose is the opposite. */
   scheduleWindows?: OpeningWindow[] | null;
-  /** Delivery hours (branch_delivery_hours), passed ONLY while "Limit delivery to set hours" is
-   *  on: then they REPLACE opening hours as the hours a delivery can be booked in, outside
-   *  opening hours too. null/undefined = switched off, so opening hours decide; an EMPTY ARRAY =
-   *  switched on with no windows, so nothing is deliverable. The rows follow
-   *  is_delivery_available()'s overnight rules — the same three clauses as
-   *  is_schedule_window_open() — so the same range builder reads both. */
+  /** The channel's own hours, under the name it had when only delivery kept them: delivery hours
+   *  (branch_delivery_hours) for a delivery, pickup hours (branch_pickup_hours) for a pickup, each
+   *  passed ONLY while its "Set … hours" is on (slotWindowsFor). They then REPLACE opening hours
+   *  as the hours the channel can be booked in, outside opening hours too. null/undefined =
+   *  switched off, so opening hours decide; an EMPTY ARRAY = switched on with no windows, so
+   *  nothing is bookable on that channel. The rows follow is_delivery_available()'s (and
+   *  is_pickup_available()'s) overnight rules — the same three clauses as
+   *  is_schedule_window_open() — so the same range builder reads them all. */
   deliveryWindows?: OpeningWindow[] | null;
   /** Slots falling inside one of these are dropped, matching is_branch_open()'s
    *  `p_at between starts_at and ends_at` — inclusive at both ends. A delivery on its own hours

@@ -139,15 +139,29 @@
     },
     "save": "Save delivery settings"
   },
+  "pickupHours": {
+    "title": "Pickup hours",
+    "intro": "When customers can collect an order, whether they order for now or book a time.",
+    "sameTitle": "Same as opening hours",
+    "sameBody": "Pickup runs whenever the branch is open.",
+    "customTitle": "Set pickup hours",
+    "customBody": "Pick the times for each day. They can start before opening or end after closing.",
+    "emptyDay": "No pickup this day",
+    "outsideOpening": "Outside opening hours: {ranges}. Customers can still collect orders then.",
+    "armedButEmpty": "No pickup times are set, so customers can’t order pickup at all. Add times, or choose “Same as opening hours”.",
+    "loadFailed": "Your saved pickup hours couldn’t be loaded. Reload the page to try again.",
+    "closures": "Closures and paused orders still stop pickup.",
+    "save": "Save pickup hours"
+  },
   "deliveryHours": {
     "title": "Delivery hours",
-    "intro": "When customers can get delivery, whether they order for now or book a time. Pickup always follows Opening hours.",
+    "intro": "When customers can get delivery, whether they order for now or book a time.",
     "sameTitle": "Same as opening hours",
     "sameBody": "Delivery runs whenever the branch is open.",
     "customTitle": "Set delivery hours",
     "customBody": "Pick the times for each day. They can start before opening or end after closing.",
-    "noDelivery": "No delivery this day",
-    "outsideOpening": "Outside opening hours: {ranges}. Customers can order delivery then, but not pickup.",
+    "emptyDay": "No delivery this day",
+    "outsideOpening": "Outside opening hours: {ranges}. Customers can order delivery then.",
     "armedButEmpty": "No delivery times are set, so customers can’t order delivery at all. Add times, or choose “Same as opening hours”.",
     "loadFailed": "Your saved delivery hours couldn’t be loaded. Reload the page to try again.",
     "closures": "Closures and paused orders still stop delivery.",
@@ -167,7 +181,7 @@
   },
   "scheduling": {
     "title": "Scheduled orders",
-    "description": "Customers can book delivery or pickup for a day and time. The food has to be ready by then: for a delivery, that is when the driver picks it up here; for a pickup, when the customer collects it. Pickup times follow <strong>Opening hours</strong>; delivery times follow <strong>Delivery hours</strong> above.",
+    "description": "Customers can book delivery or pickup for a day and time. The food has to be ready by then: for a delivery, that is when the driver picks it up here; for a pickup, when the customer collects it. Pickup times follow <strong>Pickup hours</strong>; delivery times follow <strong>Delivery hours</strong> above.",
     "asap": "Accept ASAP delivery orders",
     "asapHint": "Customers can tick “As soon as possible” for a delivery: it goes to the kitchen the moment it is placed, during this branch’s delivery hours. Off: the option does not appear on your storefront, and every delivery is booked for a day and time. Staff at the counter can still ring up a delivery for now.",
     "accept": "Accept scheduled orders",
@@ -185,7 +199,8 @@
     "leadGap": "Customers can book {bookMinutes, plural, one {# minute} other {# minutes}} ahead, but bookings reach the kitchen {kitchenMinutes, plural, one {# minute} other {# minutes}} before their time. Anything booked inside that gap goes to the kitchen straight away, with less time than that to make it. Raise <strong>Earliest booking</strong> to match if that matters.",
     "bookable": {
       "title": "Times customers can book",
-      "pickup": "Pickup: during opening hours",
+      "pickupOpening": "Pickup: during opening hours",
+      "pickupHours": "Pickup: during your Pickup hours",
       "deliveryOpening": "Delivery: during opening hours",
       "deliveryHours": "Delivery: during your Delivery hours"
     },

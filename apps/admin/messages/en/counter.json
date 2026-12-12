@@ -191,6 +191,7 @@
     "dropoffRequired": "A delivery needs drop-off details. Check the address and charge again.",
     "customerPhoneRequired": "A delivery needs the customer's phone number.",
     "deliveryNotAvailableNow": "This branch does not deliver at this time of day.",
+    "pickupNotAvailableNow": "This branch does not hand over pickups at this time of day. Check Pickup hours in Branch settings.",
     "deliveryMustBeScheduled": "This branch only takes deliveries scheduled for later right now.",
     "insufficientPoints": "The customer does not have enough points for that.",
     "giftCardChanged": "The gift card balance changed. Charge again.",

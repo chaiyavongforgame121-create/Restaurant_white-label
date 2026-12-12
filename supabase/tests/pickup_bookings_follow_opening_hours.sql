@@ -194,6 +194,15 @@ begin
   return new;
 end $live$;
   c_staff_line constant text := $l$if coalesce(new.source, 'web') in ('counter', 'pos') then return new; end if;$l$;
+  -- What 20261212170000 (pickup hours) changed in two bodies section 0 pins, normalised
+  -- (pg_temp.norm; the same text as pickup_hours.sql section 0, which pins the current bodies).
+  -- Section 0 puts it back as it was before comparing, so its checks hold before and after that
+  -- migration: the till-pickup open check in tg_enforce_scheduled_time, and the pickup variable and
+  -- block in is_branch_open_for.
+  c_later_tg_open constant text := 'if not (case when new.channel::text = ''pickup'' and coalesce(new.source, ''web'') in (''counter'', ''pos'') then public.is_branch_open(new.branch_id, new.scheduled_for) else public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for) end) then';
+  c_own_tg_open   constant text := 'if not public.is_branch_open_for(new.branch_id, new.channel::text, new.scheduled_for) then';
+  c_later_ibof_decl  constant text := ' v_pickup_hours boolean;';
+  c_later_ibof_block constant text := ' if p_channel = ''pickup'' then select coalesce(b.settings->>''pickup_hours_enabled'' = ''true'', false) into v_pickup_hours from public.branches b where b.id = p_branch_id; if v_pickup_hours then return exists (select 1 from public.branches b where b.id = p_branch_id and b.is_active and not coalesce((b.settings->>''orders_paused'')::boolean, false)) and not exists (select 1 from public.branch_closures where branch_id = p_branch_id and p_at between starts_at and ends_at) and public.is_pickup_available(p_branch_id, p_at); end if; end if;';
 begin
   v_times := array[t_0730, t_1200, t_1900, t_2200];
 
@@ -201,8 +210,9 @@ begin
   begin
     v_want := pg_temp.norm(replace(c_live_trigger, c_staff_line,
                                    c_staff_line || ' if new.channel::text = ''pickup'' then return new; end if;'));
-    v_have := pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_scheduled_time()')));
-    perform pg_temp.expect('tg_enforce_scheduled_time: the live body with one line added after the staff exemption, a pickup returning before is_schedule_window_open (layout and comments aside)',
+    v_have := replace(pg_temp.norm((select p.prosrc from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_scheduled_time()'))),
+                      c_later_tg_open, c_own_tg_open);
+    perform pg_temp.expect('tg_enforce_scheduled_time: the live body with one line added after the staff exemption, a pickup returning before is_schedule_window_open (layout, comments and 20261212170000''s till-pickup open check aside)',
       'same', case when v_have = v_want then 'same' else coalesce(v_have, '<missing>') end);
     perform pg_temp.expect('tg_enforce_scheduled_time: still postgres, SECURITY DEFINER, search_path pinned, a trigger; PUBLIC, anon and authenticated may not call it, service_role may (as live)',
       'postgres true v search_path=public, pg_temp trigger|PUBLIC=false anon=false authenticated=false service_role=true',
@@ -217,12 +227,16 @@ begin
     perform pg_temp.expect('branch_schedule_hours: its comment says the windows are delivery''s and never a pickup''s',
       '%delivery%Never applied to a booked pickup%',
       obj_description('public.branch_schedule_hours'::regclass, 'pg_class'));
-    perform pg_temp.expect('left as they were live (md5 of the body read on 2026-12-12): is_branch_open, is_branch_open_for, is_schedule_window_open, is_delivery_available, tg_enforce_delivery_hours, release_scheduled_orders',
-      'is_branch_open 47b37b1a4563c639e061b0de6e1d4876|is_branch_open_for 7182ea80fcf38b2c6405343be82f6934|'
+    -- is_branch_open_for's live body (raw md5 7182ea80fcf38b2c6405343be82f6934) is compared
+    -- normalised, with 20261212170000's pickup variable and block taken out: 7ff867e8... is the md5
+    -- of that live body normalised.
+    perform pg_temp.expect('left as they were live (md5 of the body read on 2026-12-12): is_branch_open, is_branch_open_for (normalised, 20261212170000''s pickup block aside), is_schedule_window_open, is_delivery_available, tg_enforce_delivery_hours, release_scheduled_orders',
+      'is_branch_open 47b37b1a4563c639e061b0de6e1d4876|is_branch_open_for 7ff867e8200ce7e10ae49203e5337d6c|'
       || 'is_schedule_window_open 1f2013e2be8e11bb5094cb7619323ee4|is_delivery_available aef6c18f6197170c766bc3f43ef1593d|'
       || 'tg_enforce_delivery_hours d2add7226c1d5d4a0d948e34517c78d9|release_scheduled_orders d549ed5cb35ba595b975852c3cf3c369',
       'is_branch_open ' || coalesce((select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.is_branch_open(uuid,timestamptz)')), '<missing>')
-      || '|is_branch_open_for ' || coalesce((select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.is_branch_open_for(uuid,text,timestamptz)')), '<missing>')
+      || '|is_branch_open_for ' || coalesce((select md5(replace(replace(pg_temp.norm(p.prosrc), c_later_ibof_decl, ''), c_later_ibof_block, ''))
+                                               from pg_proc p where p.oid = to_regprocedure('public.is_branch_open_for(uuid,text,timestamptz)')), '<missing>')
       || '|is_schedule_window_open ' || coalesce((select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.is_schedule_window_open(uuid,timestamptz)')), '<missing>')
       || '|is_delivery_available ' || coalesce((select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.is_delivery_available(uuid,timestamptz)')), '<missing>')
       || '|tg_enforce_delivery_hours ' || coalesce((select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.tg_enforce_delivery_hours()')), '<missing>')

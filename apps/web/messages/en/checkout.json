@@ -108,6 +108,12 @@
     "deliveryNoPayment": "Delivery is not available with this restaurant’s current payment options.",
     "pickupPaused": "Pickup is not available right now — the restaurant has paused orders.",
     "pickupClosedNow": "Pickup is not available right now — the restaurant is closed.",
+    "pickupClosedCanBookPickupHours": "Pickup is not available right now — you can still book a pickup for later.",
+    "pickupClosedDeliveryOpenPickupHours": "Pickup is only available during pickup hours — delivery is open now, so you can order a delivery instead.",
+    "pickupClosedCanSchedulePickupHours": "Pickup is not available right now — you can still schedule a delivery.",
+    "pickupClosedPickupHours": "Pickup is not available right now. Please order during pickup hours.",
+    "pickupOutsidePickupHours": "Pickup is only available during pickup hours.",
+    "pickupClosedNowPickupHours": "Pickup is not available right now.",
     "deliveryNotOfferedPickupOpen": "This branch does not deliver — pickup is available.",
     "deliveryNotOffered": "This branch does not deliver."
   },

@@ -160,9 +160,10 @@ export default async function MenuPage({ params, searchParams }: Props) {
     .filter((hh) => hh.appliesToAll || hh.items.length > 0);
 
   const scheduleDelivery = await resolveScheduleDelivery(supabase, tenant.branch.id, status);
-  // is_branch_open, read once by resolveScheduleDelivery: open for PICKUP. Delivery keeps its own
-  // hours (canDeliverNow), so a branch closed here may still be delivering. A failed read counts
-  // as open there, as it did when this page asked itself.
+  // is_branch_open, read once by resolveScheduleDelivery: inside opening hours. Pickup and delivery
+  // may each keep their own hours (pickupOpenNow, canDeliverNow), so a branch closed here may still
+  // be taking pickups or deliveries. A failed read counts as open there, as it did when this page
+  // asked itself.
   const isOpen = scheduleDelivery.openNow;
   const reviews = (reviewsCheck.data ?? null) as {
     summary: { rating: number | null; count: number };
@@ -197,12 +198,16 @@ export default async function MenuPage({ params, searchParams }: Props) {
         categories={categories}
         items={items}
         isOpen={isOpen}
+        // A pickup for now on pickup's own hours (the pickup windows while "Set pickup hours" is
+        // on, else opening hours): what the closed banner and the gate's Pickup tile follow.
+        pickupOpenNow={scheduleDelivery.pickupOpenNow}
+        pickupHoursOn={scheduleDelivery.pickupHoursOn}
         reviews={reviews}
         combos={combos}
         happyHours={happyHours}
         canDeliverNow={scheduleDelivery.canDeliverNow}
         canScheduleDelivery={scheduleDelivery.canScheduleDelivery}
-        // A pickup can be booked for later (opening hours, "Accept scheduled orders", not paused):
+        // A pickup can be booked for later (its own hours, "Accept scheduled orders", not paused):
         // the closed banner and the order-type gate offer it while the branch is shut.
         canSchedulePickup={scheduleDelivery.canSchedulePickup}
         // Delivery is switched per branch: a branch that does not deliver says so, rather than
