@@ -14,6 +14,11 @@ const nextConfig = {
   // regex makes every user agent get what HTML-limited bots get: metadata before the body.
   htmlLimitedBots: /.*/,
   transpilePackages: ['@favornoms/ui', '@favornoms/shared', '@favornoms/database', '@favornoms/maps'],
+  experimental: {
+    // The ui index is all `export *`: without this every 'use client' module in it rides in the
+    // root layout's bundle on every page.
+    optimizePackageImports: ['@favornoms/ui'],
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
@@ -33,4 +38,8 @@ const sentryOptions = {
   disableLogger: true,
 };
 
-export default withSentryConfig(withNextIntl(nextConfig), sentryOptions);
+// Sentry only when a DSN is set at build time; without one it shipped ~60 KB of inert JS per page.
+// Setting NEXT_PUBLIC_SENTRY_DSN in Vercel turns it back on with the next build.
+export default process.env.NEXT_PUBLIC_SENTRY_DSN
+  ? withSentryConfig(withNextIntl(nextConfig), sentryOptions)
+  : withNextIntl(nextConfig);

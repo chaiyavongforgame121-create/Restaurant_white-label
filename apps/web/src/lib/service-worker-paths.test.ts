@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
  * public/sw.js is a plain script the browser runs as a worker, so it exports nothing. Its two path
@@ -73,5 +73,75 @@ describe('sw.js: the storefront a path belongs to', () => {
   it('is null off a storefront', () => {
     expect(root('/')).toBeNull();
     expect(root('/privacy')).toBeNull();
+  });
+});
+
+describe('sw.js: navigation preload', () => {
+  type Listener = (event: Record<string, unknown>) => void;
+  /** Runs sw.js with its globals stubbed and hands back its event listeners. */
+  function loadListeners(fetchStub: (req: unknown) => Promise<Response>) {
+    const source = readFileSync(path.resolve(__dirname, '../../public/sw.js'), 'utf8');
+    const listeners: Record<string, Listener> = {};
+    const enable = vi.fn(async () => undefined);
+    const self = {
+      addEventListener: (type: string, fn: Listener) => {
+        listeners[type] = fn;
+      },
+      location: { origin: 'https://app.favornoms.com' },
+      registration: { navigationPreload: { enable } },
+      clients: { claim: async () => undefined },
+    };
+    const caches = { keys: async () => [], delete: async () => true };
+    new Function('self', 'fetch', 'caches', source)(self, fetchStub, caches);
+    return { listeners, enable };
+  }
+
+  /** What the worker answers a GET for `pathname`, as a page in that `mode` would ask. */
+  async function answer(listeners: Record<string, Listener>, pathname: string, mode: string, preload?: Response) {
+    let responded: Promise<Response> | undefined;
+    listeners.fetch!({
+      request: { method: 'GET', url: `https://app.favornoms.com${pathname}`, mode },
+      preloadResponse: Promise.resolve(preload),
+      respondWith: (p: Promise<Response>) => {
+        responded = p;
+      },
+      waitUntil: () => undefined,
+    });
+    return responded;
+  }
+
+  it('is switched on when the worker activates', async () => {
+    const { listeners, enable } = loadListeners(async () => new Response('net'));
+    let done: Promise<unknown> | undefined;
+    listeners.activate!({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+    expect(enable).toHaveBeenCalledOnce();
+  });
+
+  it('answers a navigation with the preloaded page, and fetches only without one', async () => {
+    const network = new Response('net');
+    const fetchStub = vi.fn(async () => network);
+    const { listeners } = loadListeners(fetchStub);
+    const preloaded = new Response('preloaded');
+    expect(await answer(listeners, '/r/hamburger', 'navigate', preloaded)).toBe(preloaded);
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(await answer(listeners, '/r/hamburger', 'navigate')).toBe(network);
+    expect(fetchStub).toHaveBeenCalledOnce();
+  });
+
+  it('answers the sign-in callback with the preloaded response instead of sending it twice', async () => {
+    const fetchStub = vi.fn(async () => new Response('net'));
+    const { listeners } = loadListeners(fetchStub);
+    const preloaded = new Response('preloaded');
+    expect(await answer(listeners, '/auth/callback?code=x', 'navigate', preloaded)).toBe(preloaded);
+    expect(fetchStub).not.toHaveBeenCalled();
+    // An API read from a page is not a navigation: left to the browser, as before.
+    expect(await answer(listeners, '/api/anything', 'cors')).toBeUndefined();
+  });
+
+  it('fetches the manifest itself', async () => {
+    const network = new Response('{}');
+    const { listeners } = loadListeners(async () => network);
+    expect(await answer(listeners, '/r/hamburger/manifest.webmanifest', 'cors', new Response('x'))).toBe(network);
   });
 });

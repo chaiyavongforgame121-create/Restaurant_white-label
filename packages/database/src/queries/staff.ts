@@ -1,6 +1,6 @@
 import type { FavornomsClient } from '../client-type';
 import type { Database } from '../types';
-import { getSupabaseEnv } from '../env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '../env';
 
 export type StaffRow = Database['public']['Tables']['staff_members']['Row'];
 export type StaffRole = Database['public']['Enums']['staff_role'];
@@ -36,7 +36,7 @@ export async function inviteStaff(
   if (!accessToken) throw new Error('not_authenticated');
 
   const { url, publishableKey } = getSupabaseEnv();
-  const res = await fetch(`${url}/functions/v1/invite-staff`, {
+  const res = await fetch(`${url}/functions/v1/invite-staff?${FUNCTION_REGION_QUERY}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

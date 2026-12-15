@@ -14,13 +14,15 @@ export default async function PlatformPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect('/login?next=/platform');
 
-  const { data: summary, error } = await supabase.rpc('platform_ops_summary');
-  if (error) return <PlatformAccessDenied />;
-
   // billing_entitlements is granted to service_role only, so the entitlement
   // truth cannot be selected even by a superadmin — it has to come through this
-  // SECURITY DEFINER RPC. It also returns every restaurant, uncapped.
-  const subRows = await listRestaurantSubscriptions(supabase);
+  // SECURITY DEFINER RPC. It also returns every restaurant, uncapped. Read beside the
+  // summary; it is only used once the summary has let the viewer in.
+  const [{ data: summary, error }, subRows] = await Promise.all([
+    supabase.rpc('platform_ops_summary'),
+    listRestaurantSubscriptions(supabase),
+  ]);
+  if (error) return <PlatformAccessDenied />;
   const ids = subRows.map((r) => r.restaurant_id);
   const nowIso = new Date().toISOString();
 

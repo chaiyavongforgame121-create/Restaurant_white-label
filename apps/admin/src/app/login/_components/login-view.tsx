@@ -122,10 +122,18 @@ export function LoginView({ next, error: initialError }: { next: string; error: 
   React.useEffect(() => {
     const supabase = getBrowserClient();
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN') {
-        router.replace(target);
-        router.refresh();
-      }
+      if (event !== 'SIGNED_IN') return;
+      // A session revoked elsewhere still fires SIGNED_IN from its cookie until it expires (the
+      // middleware no longer asks Auth on every request). getUser asks the server and clears a
+      // dead session, so the page stays here instead of bouncing off the server's check.
+      // setTimeout: auth calls inside this callback would wait on the lock it holds.
+      setTimeout(() => {
+        void supabase.auth.getUser().then(({ data }) => {
+          if (!data.user) return;
+          router.replace(target);
+          router.refresh();
+        });
+      }, 0);
     });
     return () => sub.subscription.unsubscribe();
   }, [router, target]);

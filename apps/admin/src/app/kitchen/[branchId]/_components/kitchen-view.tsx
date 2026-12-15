@@ -24,7 +24,7 @@ import { SUN } from './kitchen-theme';
 import { OpsToggles } from './ops-toggles';
 import {
   ACTIVE_STATUSES, AVAILABILITY_SELECT, KITCHEN_ORDER_SELECT, REMINDER_INTERVAL_MS, agingTierKey, batchGroups,
-  boardHealth, comboParts, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
+  boardHealth, comboParts, deliveryChangedForBoard, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
   lineMatchesStation, linesInMenuOrder, mergeAvailability, mergeSoldOut, minutesToRelease, overlaySnapshot, parseTimestamp, partMatchesStation,
   readyClockStartMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stockBadge, toAvailabilityItem,
   withDishStation, workStartedMs, ALLERGY_RE, parseMods,
@@ -744,16 +744,23 @@ export function KitchenView({
       if (table === 'deliveries') {
         const d = payload.new as Partial<Delivery> & { order_id?: string };
         if (!d?.order_id) return;
-        markOrderChanged(d.order_id);
-        setOrders((curr) => curr.map((o) => {
-          if (o.id !== d.order_id) return o;
+        const orderId = d.order_id;
+        setOrders((curr) => {
+          const idx = curr.findIndex((o) => o.id === orderId);
           // Merge over the row already held rather than rebuilding it from the payload. A
           // postgres_changes payload carries the row as the TABLE has it, not as this board
           // selected it, so an absent accepted_at used to knock a settled card from "Rider
           // assigned" back to "Rider offered…".
-          const existing = asArray(o.deliveries)[0];
-          return { ...o, deliveries: [{ ...(existing ?? {}), ...d } as Delivery] };
-        }));
+          const existing = idx < 0 ? undefined : asArray(curr[idx]!.deliveries)[0];
+          // A rider's GPS ping (every 3 s) changes nothing a card shows: same array, no repaint.
+          // Checked against `curr`, not ordersRef, which lags until the next render.
+          if (existing && !deliveryChangedForBoard(existing, d)) return curr;
+          markOrderChanged(orderId);
+          if (idx < 0) return curr;
+          const next = curr.slice();
+          next[idx] = { ...curr[idx]!, deliveries: [{ ...(existing ?? {}), ...d } as Delivery] };
+          return next;
+        });
         return;
       }
       if (table === 'order_items') {

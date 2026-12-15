@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useTranslations } from 'next-intl';
 import { Download } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
-import { getSupabaseEnv } from '@favornoms/database/env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '@favornoms/database/env';
 import { Button } from '@favornoms/ui';
 import type { ReportRange } from './report-range';
 
@@ -48,7 +48,7 @@ export function ExportButtons({ branchId, range }: { branchId: string; range: Re
         params.set('from', range.from);
         params.set('to', range.to);
       }
-      const res = await fetch(`${url}/functions/v1/export-csv?${params.toString()}`, {
+      const res = await fetch(`${url}/functions/v1/export-csv?${params.toString()}&${FUNCTION_REGION_QUERY}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {

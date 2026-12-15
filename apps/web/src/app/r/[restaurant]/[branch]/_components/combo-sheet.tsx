@@ -9,7 +9,6 @@ import { formatCurrency, lineTotal, MAX_LINE_QUANTITY } from '@favornoms/shared'
 import { Badge, Button, cn, QuantityStepper, Sheet } from '@favornoms/ui';
 import { cartLineKey, cartQuantityOf, useCart } from '@/store/cart';
 import { stashPendingAdd } from '@/lib/pending-cart';
-import { cssUrl } from '@/lib/css-url';
 
 /** One row of v_active_combos, as the storefront reads it. */
 export interface ComboRow {
@@ -41,22 +40,38 @@ function dishPhotos(combo: ComboRow): string[] {
 }
 
 /**
+ * Whether the image optimizer may fetch `src`: only the hosts in next.config.mjs's
+ * images.remotePatterns. A photo pasted from any other host is shown as it is (`unoptimized`).
+ */
+export function canOptimizeImage(src: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(src);
+    return protocol === 'https:' && (hostname === 'images.unsplash.com' || hostname.endsWith('.supabase.co'));
+  } catch {
+    return false;
+  }
+}
+
+/** A photo filling its (relatively positioned) parent, resized for `sizes` where the host allows. */
+function FillPhoto({ src, sizes }: { src: string; sizes: string }) {
+  return <Image src={src} alt="" fill sizes={sizes} unoptimized={!canOptimizeImage(src)} className="object-cover" />;
+}
+
+/**
  * A combo's picture, filling its (relatively positioned) parent.
  *
  * Without a photo of its own a combo used to show a burger emoji on the branch gradient -- so
  * Food Thai Thai's Family Meal of soup and green curry was advertised with a hamburger. It now
  * shows the dishes that are in it side by side, and a plain box icon when none has a photo.
- * Backgrounds rather than next/image: dish photos can come from any host a menu was imported from.
+ * Dish photos can come from any host a menu was imported from, so FillPhoto only resizes the
+ * hosts the optimizer accepts. `sizes` is the width the art is drawn at.
  */
-export function ComboArt({ combo, className }: { combo: ComboRow; className?: string }) {
+export function ComboArt({ combo, className, sizes }: { combo: ComboRow; className?: string; sizes: string }) {
   if (combo.image_url) {
     return (
-      <div
-        role="img"
-        aria-label={combo.name}
-        className={cn('absolute inset-0 bg-muted bg-cover bg-center', className)}
-        style={{ backgroundImage: cssUrl(combo.image_url) }}
-      />
+      <div role="img" aria-label={combo.name} className={cn('absolute inset-0 bg-muted', className)}>
+        <FillPhoto src={combo.image_url} sizes={sizes} />
+      </div>
     );
   }
   const photos = dishPhotos(combo);
@@ -82,9 +97,10 @@ export function ComboArt({ combo, className }: { combo: ComboRow; className?: st
         <div
           key={src}
           // Three photos: the first takes the whole left column.
-          className={cn('bg-cover bg-center', quad && photos.length === 3 && i === 0 && 'row-span-2')}
-          style={{ backgroundImage: cssUrl(src) }}
-        />
+          className={cn('relative', quad && photos.length === 3 && i === 0 && 'row-span-2')}
+        >
+          <FillPhoto src={src} sizes={sizes} />
+        </div>
       ))}
     </div>
   );
@@ -180,7 +196,7 @@ export function ComboSheet({
             className={cn('object-cover', soldOut && 'opacity-40 grayscale')}
           />
         ) : (
-          <ComboArt combo={combo} className={cn(soldOut && 'opacity-40 grayscale')} />
+          <ComboArt combo={combo} sizes="100vw" className={cn(soldOut && 'opacity-40 grayscale')} />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-card via-card/20 to-transparent" />
         <button

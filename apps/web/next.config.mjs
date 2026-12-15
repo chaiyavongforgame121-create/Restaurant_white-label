@@ -13,6 +13,11 @@ const nextConfig = {
   // regex makes every user agent get what HTML-limited bots get: metadata before the body.
   htmlLimitedBots: /.*/,
   transpilePackages: ['@favornoms/ui', '@favornoms/shared', '@favornoms/database', '@favornoms/maps'],
+  experimental: {
+    // The ui index is all `export *`: without this every 'use client' module in it rides in the
+    // root layout's bundle on every page.
+    optimizePackageImports: ['@favornoms/ui'],
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },

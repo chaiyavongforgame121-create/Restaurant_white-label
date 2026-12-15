@@ -4,7 +4,7 @@ export async function middleware(request: NextRequest) {
   return updateSession(request);
 }
 export const config = {
-  // Static files skip the session refresh (a Supabase getUser() round trip for a signed-in user):
+  // Static files skip the session refresh (a token refresh near expiry for a signed-in user):
   // the splash art (.webp), the icons (.png/.ico) and the install manifest included. So do the
   // service worker script, which the browser re-checks on navigations, and the build-id poll
   // (api/version) the installed app makes; neither reads a session.

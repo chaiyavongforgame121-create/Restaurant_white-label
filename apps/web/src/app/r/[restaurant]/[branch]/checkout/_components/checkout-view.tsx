@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { preconnect } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
@@ -282,6 +283,32 @@ interface Props {
   branchOpenNow?: boolean;
   /** The kitchen paused orders. Nothing can be ordered, now or booked (resolveScheduleDelivery). */
   ordersPaused?: boolean;
+  /**
+   * branches.settings as the server page read it (resolveScheduleDelivery), so the payment tiles,
+   * tip split, flat delivery fee and QR transfer are right on the first paint. null when that read
+   * failed: the browser then reads the row itself, as it always did.
+   */
+  branchSettings?: Record<string, unknown> | null;
+  /** branch_schedule_policy as the server page read it; null when that read failed (the browser asks). */
+  schedulePolicy?: unknown;
+  /** The branch's coordinates, the map picker's starting centre; null when unknown (the browser asks). */
+  branchGeo?: { lat: number; lng: number } | null;
+}
+
+type BookingPolicy = { windows: OpeningWindow[] | null; closures: ClosurePeriod[] };
+
+/** branch_schedule_policy's answer as the slot picker reads it. A failed read (null) fails open. */
+function parseBookingPolicy(data: unknown): BookingPolicy {
+  const d = (data ?? {}) as Record<string, unknown>;
+  return {
+    // null, not [] — an empty array means "nothing bookable all week", and defaulting
+    // to it would silently remove scheduling from every branch on the platform.
+    windows:
+      d.schedule_hours_enabled === true && Array.isArray(d.schedule_windows)
+        ? (d.schedule_windows as OpeningWindow[])
+        : null,
+    closures: Array.isArray(d.closures) ? (d.closures as ClosurePeriod[]) : [],
+  };
 }
 
 export function CheckoutView({
@@ -302,6 +329,9 @@ export function CheckoutView({
   scheduling,
   branchOpenNow = true,
   ordersPaused = false,
+  branchSettings: serverSettings = null,
+  schedulePolicy = null,
+  branchGeo = null,
 }: Props) {
   const t = useTranslations();
   const rawLocale = useLocale();
@@ -384,6 +414,8 @@ export function CheckoutView({
   const [name, setName] = React.useState('');
   const [phone, setPhone] = React.useState('');
   const [email, setEmail] = React.useState('');
+  /** customers.email exactly as the prefill read it, null when none was read. */
+  const prefilledEmail = React.useRef<string | null>(null);
   const [address, setAddress] = React.useState('');
   const [savedAddresses, setSavedAddresses] = React.useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = React.useState<string | 'new' | null>(null);
@@ -397,12 +429,16 @@ export function CheckoutView({
   const [customerId, setCustomerId] = React.useState<string | null>(null);
   const [quote, setQuote] = React.useState<DeliveryQuote | null>(null);
   const [quoting, setQuoting] = React.useState(false);
+  // The browser's own read of branches.settings, only when the server page could not read it.
+  const [fetchedSettings, setFetchedSettings] = React.useState<Record<string, unknown> | null>(null);
+  const settings = serverSettings || fetchedSettings;
   // branches.settings.delivery_fee, the fee charged when an address has no coordinates.
   // place-order reads the same key (`Number(settings.delivery_fee ?? 3.99)`); hardcoding
   // 3.99 here showed the diner one number and charged another on any legacy branch row
   // that carries the key.
-  const [legacyFlatFee, setLegacyFlatFee] = React.useState<number>(
-    DELIVERY_SETTING_DEFAULTS.legacyFlatFee,
+  const legacyFlatFee = React.useMemo(
+    () => (settings ? parseDeliverySettings(settings).legacyFlatFee : DELIVERY_SETTING_DEFAULTS.legacyFlatFee),
+    [settings],
   );
   const [addressNotes, setAddressNotes] = React.useState('');
   const [dropoffPref, setDropoffPref] = React.useState<DropoffPref | null>(null);
@@ -413,16 +449,18 @@ export function CheckoutView({
   // input event clearing the coordinates immediately after onResolved sets them.
   const resolvedAddressRef = React.useRef<string | null>(null);
   const [method, setMethod] = React.useState<PaymentMethod>('card');
-  const [qrTransfer, setQrTransfer] = React.useState<{
-    image_url?: string;
-    account_name?: string;
-    instructions?: string;
-  } | null>(null);
-  // Seeded from the entitlement, not from PAYMENT_MATRIX_DEFAULTS: the branch
-  // settings arrive a tick later, and for that tick an unentitled branch would
-  // otherwise offer Card.
-  const [merchantPaymentMatrix, setMerchantPaymentMatrix] = React.useState<PaymentMatrix>(() =>
-    parsePaymentMatrix({}, canUseCard),
+  const qrTransfer = settings
+    ? ((settings.qr_transfer as {
+        image_url?: string;
+        account_name?: string;
+        instructions?: string;
+      }) ?? null)
+    : null;
+  // Without settings (only while the browser's fallback read is on its way) this is the
+  // entitlement alone, not PAYMENT_MATRIX_DEFAULTS: an unentitled branch must never offer Card.
+  const merchantPaymentMatrix = React.useMemo(
+    () => parsePaymentMatrix(settings ?? {}, canUseCard),
+    [settings, canUseCard],
   );
   // The card form's configuration: the publishable key and the branch's connected account, which
   // Stripe's Payment Element needs before any order exists (the deferred-intent flow). Asked for
@@ -436,6 +474,9 @@ export function CheckoutView({
   const [cardFormState, setCardFormState] = React.useState<CardFormState>('loading');
   const cardForm = React.useRef<CardFormApi | null>(null);
   const userId = user?.id ?? null;
+  // Stripe.js and the card iframe load from here only after the card config answers; open the
+  // connection now instead. React dedupes the hint across renders.
+  if (cardReady && canUseCard) preconnect('https://js.stripe.com');
   React.useEffect(() => {
     if (!cardReady || !canUseCard || !userId) return;
     let cancelled = false;
@@ -465,7 +506,8 @@ export function CheckoutView({
   const [error, setError] = React.useState<string | null>(null);
   // Map picker + geolocation
   const [pickerOpen, setPickerOpen] = React.useState(false);
-  const [branchCenter, setBranchCenter] = React.useState<{ lat: number; lng: number } | null>(null);
+  const [fetchedCenter, setFetchedCenter] = React.useState<{ lat: number; lng: number } | null>(null);
+  const branchCenter = branchGeo ?? fetchedCenter;
   const [locatingQuick, setLocatingQuick] = React.useState(false);
   const [geoError, setGeoError] = React.useState<string | null>(null);
   // Per-field validation messages (cleared as the user edits the field).
@@ -501,7 +543,10 @@ export function CheckoutView({
   // Custom is a chip like the percentages, not an always-on field — the USD input
   // only exists once it is chosen.
   const [tipCustom, setTipCustom] = React.useState(false);
-  const [tipConfig, setTipConfig] = React.useState<TipConfig>(TIP_CONFIG_DEFAULTS);
+  const tipConfig = React.useMemo<TipConfig>(
+    () => (settings ? parseTipConfig(settings) : TIP_CONFIG_DEFAULTS),
+    [settings],
+  );
   const [promoCode, setPromoCode] = React.useState('');
   // A delivery or a pickup is ASAP or booked for a chosen time (docs/ASAP-AND-SCHEDULING-2026-10-25.md
   // §1; pickup since 2026-12-12, docs/PICKUP-SCHEDULING-2026-12-12.md): an "As soon as possible"
@@ -536,17 +581,20 @@ export function CheckoutView({
   // fills in the whole form for a 409. A pickup is never narrowed by the booking windows
   // (bookingWindowsFor): it is booked across its own hours, closures aside.
   //
-  // Read here rather than through the `scheduling` prop: that comes from storefront_status,
-  // which is fetched on the server page, and this policy is one anon RPC the picker can ask
-  // for itself. Null means "not answered yet"; a branch that never armed windows comes back
-  // with `windows: null`, which is today's behaviour exactly.
-  const [bookingPolicy, setBookingPolicy] = React.useState<{
-    windows: OpeningWindow[] | null;
-    closures: ClosurePeriod[];
-  } | null>(null);
+  // The server page reads it with the rest of the schedule (schedulePolicy), so the picker has its
+  // slots on the first paint; the browser asks only when that read failed. Null means "not
+  // answered yet"; a branch that never armed windows comes back with `windows: null`, which is
+  // today's behaviour exactly.
+  const [fetchedPolicy, setFetchedPolicy] = React.useState<BookingPolicy | null>(null);
+  const serverPolicy = React.useMemo(
+    () => (scheduling?.enabled && schedulePolicy != null ? parseBookingPolicy(schedulePolicy) : null),
+    [scheduling?.enabled, schedulePolicy],
+  );
+  const bookingPolicy = serverPolicy ?? fetchedPolicy;
+  const hasServerPolicy = schedulePolicy != null;
 
   React.useEffect(() => {
-    if (!scheduling?.enabled) return;
+    if (!scheduling?.enabled || hasServerPolicy) return;
     let cancelled = false;
     void (async () => {
       // packages/database/src/types.ts is regenerated centrally and does not know this RPC
@@ -558,21 +606,12 @@ export function CheckoutView({
         }
       ).rpc('branch_schedule_policy', { p_branch_id: branchId });
       if (cancelled) return;
-      const d = (data ?? {}) as Record<string, unknown>;
-      setBookingPolicy({
-        // null, not [] — an empty array means "nothing bookable all week", and defaulting
-        // to it would silently remove scheduling from every branch on the platform.
-        windows:
-          d.schedule_hours_enabled === true && Array.isArray(d.schedule_windows)
-            ? (d.schedule_windows as OpeningWindow[])
-            : null,
-        closures: Array.isArray(d.closures) ? (d.closures as ClosurePeriod[]) : [],
-      });
+      setFetchedPolicy(parseBookingPolicy(data));
     })();
     return () => {
       cancelled = true;
     };
-  }, [branchId, scheduling?.enabled]);
+  }, [branchId, scheduling?.enabled, hasServerPolicy]);
 
   // Plain strings, so the slot list is rebuilt when the language changes and not on every render.
   const todayLabel = t('checkout.schedule.today');
@@ -904,8 +943,12 @@ export function CheckoutView({
     });
     void listLoyaltyRewards(supabase, branchId).then(setRewards);
     void (async () => {
-      const { data: user } = await supabase.auth.getUser();
-      if (!user.user) return;
+      // getSession, not getUser: getUser holds the auth lock over a network call, which queues
+      // every other request on this page behind it. get_or_create_my_customer checks the token.
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.user) return;
       // Resolve identity exactly like account settings does. Querying `customers`
       // by user_id and taking the newest row could land on a DIFFERENT row, so a
       // name/phone saved in settings never showed up here.
@@ -916,17 +959,20 @@ export function CheckoutView({
         // Prefill is a convenience — the diner can still type their details.
         return;
       }
-      const { data: customer } = await supabase
-        .from('customers')
-        .select('id, full_name, phone, email')
-        .eq('id', cid)
-        .maybeSingle();
+      const [{ data: customer }, addrs] = await Promise.all([
+        supabase.from('customers').select('id, full_name, phone, email').eq('id', cid).maybeSingle(),
+        // A failed address read must not take the name and phone prefill down with it.
+        listCustomerAddresses(supabase, cid).catch(() => null),
+      ]);
       setCustomerId(cid);
       if (customer?.full_name) setName(customer.full_name);
       if (customer?.phone) setPhone(customer.phone);
-      if (customer?.email) setEmail(customer.email);
-      const addrs = await listCustomerAddresses(supabase, cid);
-      if (addrs.length > 0) {
+      if (customer?.email) {
+        setEmail(customer.email);
+        // What the row already holds, so placing the order skips rewriting the same email.
+        prefilledEmail.current = customer.email;
+      }
+      if (addrs && addrs.length > 0) {
         setSavedAddresses(addrs);
         const def = addrs.find((a) => a.is_default) ?? addrs[0];
         if (def) {
@@ -952,22 +998,27 @@ export function CheckoutView({
     const supabase = getBrowserClient();
     void (async () => {
       try {
-        const [{ data: idData, error: idErr }, { data: userData }] = await Promise.all([
-          supabase.auth.getUserIdentities(),
-          supabase.auth.getUser(),
-        ]);
-        if (idErr || !idData) return;
-        const identities = idData.identities ?? [];
+        // One server-verified /user read, with the token passed in: getUser() without one (and
+        // getUserIdentities(), which is that call again) holds the auth lock over the network call
+        // and queues every other request on the page behind it.
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session) return;
+        const { data: userData, error: userErr } = await supabase.auth.getUser(session.access_token);
+        const authUser = userData.user;
+        if (userErr || !authUser) return;
+        const identities = authUser.identities ?? [];
         if (identities.some((i) => i.provider === 'google')) {
           setIdentityVerified(true);
           return;
         }
-        // getUserIdentities() carries no confirmation timestamp, so take it from the
-        // user record (identity_data.email_verified as a fallback for odd shapes).
-        const emailConfirmed = !!userData?.user?.email_confirmed_at;
+        // Identities carry no confirmation timestamp, so take it from the user record
+        // (identity_data.email_verified as a fallback for odd shapes).
+        const emailConfirmed = !!authUser.email_confirmed_at;
         const realEmail = identities.some((i) => {
           if (i.provider !== 'email') return false;
-          const raw = (i.identity_data?.email as unknown) ?? userData?.user?.email;
+          const raw = (i.identity_data?.email as unknown) ?? authUser.email;
           const addr = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
           if (!addr || addr.endsWith(SYNTHETIC_CUSTOMER_EMAIL_SUFFIX)) return false;
           return emailConfirmed || i.identity_data?.email_verified === true;
@@ -982,8 +1033,11 @@ export function CheckoutView({
   // The driver/house/staff split is configured per branch (jsonb tip_config);
   // the preset chips are product-fixed and parseTipConfig ignores any on the row.
   // place-order + the completion trigger record the authoritative split on the
-  // server; this only drives the disclosure copy.
+  // server; this only drives the disclosure copy. The server page passes the row
+  // (branchSettings); this read is only for when it could not.
+  const hasServerSettings = !!serverSettings;
   React.useEffect(() => {
+    if (hasServerSettings) return;
     const supabase = getBrowserClient();
     void supabase
       .from('branches')
@@ -992,21 +1046,12 @@ export function CheckoutView({
       .maybeSingle()
       .then(({ data }) => {
         if (data?.settings) {
-          const settings = data.settings as Record<string, unknown>;
-          setTipConfig(parseTipConfig(settings));
-          setLegacyFlatFee(parseDeliverySettings(settings).legacyFlatFee);
-          setMerchantPaymentMatrix(parsePaymentMatrix(settings, canUseCard));
-          setAsapOn(asapDeliveryEnabled(settings));
-          setQrTransfer(
-            (settings.qr_transfer as {
-              image_url?: string;
-              account_name?: string;
-              instructions?: string;
-            }) ?? null,
-          );
+          const fresh = data.settings as Record<string, unknown>;
+          setFetchedSettings(fresh);
+          setAsapOn(asapDeliveryEnabled(fresh));
         }
       });
-  }, [branchId, canUseCard]);
+  }, [branchId, hasServerSettings]);
 
   // Keep the selected payment method valid for the current order type and timing. It never
   // changes either: when one has no payment methods at all, the order-type card says so and
@@ -1023,9 +1068,11 @@ export function CheckoutView({
   }, [paymentModeKey, paymentMatrix, method, isDineIn]);
 
   // The restaurant's own coordinates make a sensible default centre for the map
-  // picker when the customer hasn't entered an address yet.
+  // picker when the customer hasn't entered an address yet. The server page passes them
+  // (branchGeo); this read is only for a branch it had none for.
+  const hasBranchGeo = branchGeo !== null;
   React.useEffect(() => {
-    if (channel !== 'delivery') return;
+    if (channel !== 'delivery' || hasBranchGeo) return;
     const supabase = getBrowserClient();
     void supabase
       .from('branches')
@@ -1034,10 +1081,10 @@ export function CheckoutView({
       .maybeSingle()
       .then(({ data }) => {
         if (data?.geo_lat != null && data?.geo_lng != null) {
-          setBranchCenter({ lat: Number(data.geo_lat), lng: Number(data.geo_lng) });
+          setFetchedCenter({ lat: Number(data.geo_lat), lng: Number(data.geo_lng) });
         }
       });
-  }, [branchId, channel]);
+  }, [branchId, channel, hasBranchGeo]);
 
   // Shared by the map picker and the "use current location" button: drop a
   // resolved address into the same state the autofill feeds, and treat it as a
@@ -1291,12 +1338,20 @@ export function CheckoutView({
    * its bank or wallet page never comes back here, so the order page empties the cart instead
    * (rememberCartToClear).
    */
-  const payForOrder = async (orderId: string, orderNumber: string, card: CardFormApi, shownCents: number) => {
+  const payForOrder = async (
+    orderId: string,
+    orderNumber: string,
+    card: CardFormApi,
+    shownCents: number,
+    // The new delivery address being saved alongside; settles, never rejects.
+    addressSaved: Promise<void>,
+  ) => {
     const orderPath = `${base}/orders/${orderNumber}`;
     const toOrderPage = (query = '') => {
       forgetCartToClear(branchId);
       clear();
-      router.refresh();
+      // No router.refresh() first: /orders/* is force-dynamic and staleTimes.dynamic is 0, so the
+      // push renders fresh anyway, and a refresh only re-ran this checkout on the server.
       router.push(`${orderPath}${query}`);
     };
     // Calls off the order just placed and keeps the diner here. False when the server refused (the
@@ -1318,6 +1373,9 @@ export function CheckoutView({
       forgetCartToClear(branchId);
       // The cancel gave back stock and credits; let the page re-read what it shows.
       router.refresh();
+      // The button comes back only once the form points at the saved address, or a second press
+      // saves it again.
+      await addressSaved;
       setError(message);
       setSubmitting(false);
       return true;
@@ -1354,6 +1412,8 @@ export function CheckoutView({
         toOrderPage('?card=retry');
         return;
       }
+      // confirm may leave for a bank or wallet page, which would cut off an address save in flight.
+      await addressSaved;
       const outcome = await card.confirm(intent.client_secret, `${window.location.origin}${orderPath}`);
       if (outcome.error) {
         // Declined, cancelled 3-D Secure, and the like. Stripe's message is already in the diner's
@@ -1538,17 +1598,22 @@ export function CheckoutView({
       // back to a branch-scoped update: each branch keeps its own record of the
       // diner, so an unscoped one would overwrite the email on every branch's
       // (and every other restaurant's) row.
-      if (email.trim()) {
+      // Skipped when the row already holds exactly this address: the write would change nothing
+      // and cost a round trip before the order.
+      if (email.trim() && email.trim().toLowerCase() !== prefilledEmail.current) {
         const nextEmail = email.trim().toLowerCase();
         if (customerId) {
           await supabase.from('customers').update({ email: nextEmail }).eq('id', customerId);
         } else {
-          const { data: user } = await supabase.auth.getUser();
-          if (user.user) {
+          // The session's user only picks the row; RLS checks the token on the update itself.
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          if (session?.user) {
             await supabase
               .from('customers')
               .update({ email: nextEmail })
-              .eq('user_id', user.user.id)
+              .eq('user_id', session.user.id)
               .eq('branch_id', branchId);
           }
         }
@@ -1623,41 +1688,44 @@ export function CheckoutView({
       const result = await placeOrder(supabase, orderInput);
 
       // Save the address (with coordinates) if it was a new entry and the
-      // customer is signed in. Best-effort — the order already went through.
-      if (channel === 'delivery' && selectedAddressId === 'new' && address && customerId) {
-        const savedId = await upsertCustomerAddress(supabase, {
-          customer_id: customerId,
-          line1: address,
-          line2: addressMeta?.line2 ?? null,
-          city: addressMeta?.city ?? null,
-          state: addressMeta?.state ?? null,
-          postal_code: addressMeta?.postal_code ?? null,
-          lat: addressCoords?.lat ?? null,
-          lng: addressCoords?.lng ?? null,
-          notes: addressNotes.trim() || null,
-          is_default: savedAddresses.length === 0,
-        }).catch(() => null);
-        // A declined card keeps the diner on this page (payForOrder). Point the form at the row
-        // just saved, so pressing the button again does not save the same address a second time.
-        if (savedId) {
+      // customer is signed in. Best-effort — the order already went through. Nothing in the card
+      // payment needs the saved row, so the two run side by side.
+      const savingAddress =
+        channel === 'delivery' && selectedAddressId === 'new' && address && customerId
+          ? upsertCustomerAddress(supabase, {
+              customer_id: customerId,
+              line1: address,
+              line2: addressMeta?.line2 ?? null,
+              city: addressMeta?.city ?? null,
+              state: addressMeta?.state ?? null,
+              postal_code: addressMeta?.postal_code ?? null,
+              lat: addressCoords?.lat ?? null,
+              lng: addressCoords?.lng ?? null,
+              notes: addressNotes.trim() || null,
+              is_default: savedAddresses.length === 0,
+            }).catch(() => null)
+          : null;
+      // A declined card keeps the diner on this page (payForOrder). Point the form at the row
+      // just saved, so pressing the button again does not save the same address a second time.
+      const addressSaved = (async () => {
+        const savedId = await savingAddress;
+        if (savedId && customerId) {
           setSelectedAddressId(savedId);
           void listCustomerAddresses(supabase, customerId)
             .then(setSavedAddresses)
             .catch(() => undefined);
         }
-      }
+      })();
       // A card order is placed but not yet paid: it waits off the kitchen board until Stripe says
       // it is. Take the payment now, on this page, with the details already typed in.
       if (card && result.payment_id) {
-        await payForOrder(result.order_id, result.order_number, card, toCents(total));
+        await payForOrder(result.order_id, result.order_number, card, toCents(total), addressSaved);
         return;
       }
+      await addressSaved;
       clear();
-      // Invalidate the client Router Cache before navigating: the order was placed by a
-      // direct fetch to the edge function, so Next has no idea the data changed. Without
-      // this, /orders (and rewards) can render a cached tree from before the order and the
-      // diner does not see the order they just placed.
-      router.refresh();
+      // No router.refresh() first: /orders/* is force-dynamic and staleTimes.dynamic is 0, so the
+      // push renders the order fresh, and a refresh only re-ran this checkout on the server.
       router.push(`${base}/orders/${result.order_number}`);
     } catch (err) {
       const raw = (err as Error).message;

@@ -104,11 +104,17 @@ export function AccountView({
     if (!user) return;
     const supabase = getBrowserClient();
     // null = not linked; '' = linked but Google didn't hand back an address.
-    void supabase.auth.getUserIdentities().then(({ data }) => {
-      const google = data?.identities?.find((i) => i.provider === 'google');
+    // A server-verified read with the token passed in: getUserIdentities() (getUser() without a
+    // token) holds the auth lock over the network call and queues every other request behind it.
+    void (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const { data } = session ? await supabase.auth.getUser(session.access_token) : { data: null };
+      const google = data?.user?.identities?.find((i) => i.provider === 'google');
       if (google) setGoogleEmail((google.identity_data?.email as string | undefined) ?? '');
       setIdentitiesLoaded(true);
-    });
+    })();
   }, [user]);
 
   // A real email only exists for magic-link and Google diners; phone-only ones get the

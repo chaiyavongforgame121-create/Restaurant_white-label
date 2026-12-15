@@ -20,9 +20,9 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { listItemModifierGroups } from '@favornoms/database/queries';
 import { cartLineKey, cartQuantityOf, useCart, type CartLineModifier } from '@/store/cart';
 import { useRequireAuth } from '@/components/auth/require-auth';
-import { cssUrl } from '@/lib/css-url';
 import { stashPendingAdd } from '@/lib/pending-cart';
 import { resolveRecommendations, type RecommendationRow } from '@/lib/recommendations';
+import { canOptimizeImage } from './combo-sheet';
 import { useSoldOutText } from './sold-out';
 
 interface Props {
@@ -53,6 +53,17 @@ interface ModifierOption {
   price_delta: number;
   is_default: boolean;
   is_active: boolean;
+}
+
+/** Each dish's option groups, so reopening one is instant. Only successful reads are kept. */
+const groupsCache = new Map<string, ModifierGroup[]>();
+/** Bumped by every clear, so a read that started before it is not stored after it. */
+let cacheGeneration = 0;
+
+/** Drops every cached option group. MenuView calls it on each live refresh of the menu. */
+export function clearItemSheetCache() {
+  groupsCache.clear();
+  cacheGeneration += 1;
 }
 
 export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
@@ -93,26 +104,13 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
       let cancelled = false;
       setQty(1);
       setNotes('');
-      setGroups([]);
-      setSelections({});
-      setGroupsFor(null);
       // Cleared here rather than left to the RPC: the previous item's strip must not
       // linger under the new item while its own recommendations are on the way.
       setRecommended([]);
       // Same reason for the scroll: the sheet keeps its offset across a swap, so put the
       // new item's photo back in view instead of leaving the diner at the bottom.
       heroRef.current?.scrollIntoView({ block: 'start' });
-      // Load modifier groups for this item
-      void (async () => {
-        const supabase = getBrowserClient();
-        // The same reader as the counter's item sheet, so both show the options in the order the
-        // merchant arranged them. This copy sorted them by price, which shuffled a group whose
-        // options all cost the same. A failed read shows no options, as the inline query did.
-        const groupRows: ModifierGroup[] = await listItemModifierGroups(supabase, itemId).catch((err) => {
-          console.error('[menu-item-sheet] loading option groups failed', err);
-          return [];
-        });
-        if (cancelled) return;
+      const showGroups = (groupRows: ModifierGroup[]) => {
         setGroups(groupRows);
         // The defaults the counter's sheet starts from too (defaultSelections), so a dish opened
         // from any card, row or search result, on either surface, starts the same way.
@@ -121,15 +119,37 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
         for (const g of groupRows) init[g.id] = new Set(defaults[g.id] ?? []);
         setSelections(init);
         setGroupsFor(itemId);
-
-        // Fetch co-purchase recommendations.
-        const { data: recs } = await supabase.rpc('recommendations_for_item', {
-          p_menu_item_id: itemId,
-          p_limit: 4,
+      };
+      const supabase = getBrowserClient();
+      const hit = groupsCache.get(itemId);
+      if (hit) {
+        showGroups(hit);
+      } else {
+        setGroups([]);
+        setSelections({});
+        setGroupsFor(null);
+        const generation = cacheGeneration;
+        // The same reader as the counter's item sheet, so both show the options in the order the
+        // merchant arranged them. This copy sorted them by price, which shuffled a group whose
+        // options all cost the same. A failed read shows no options, as the inline query did.
+        void listItemModifierGroups(supabase, itemId).then(
+          (groupRows: ModifierGroup[]) => {
+            if (generation === cacheGeneration) groupsCache.set(itemId, groupRows);
+            if (!cancelled) showGroups(groupRows);
+          },
+          (err) => {
+            console.error('[menu-item-sheet] loading option groups failed', err);
+            if (!cancelled) showGroups([]);
+          },
+        );
+      }
+      // Co-purchase recommendations, in the same round trip as the option groups.
+      void supabase
+        .rpc('recommendations_for_item', { p_menu_item_id: itemId, p_limit: 4 })
+        .then(({ data: recs }) => {
+          if (cancelled) return;
+          setRecommended((recs ?? []) as RecommendationRow[]);
         });
-        if (cancelled) return;
-        setRecommended((recs ?? []) as RecommendationRow[]);
-      })();
       return () => {
         cancelled = true;
       };
@@ -452,13 +472,20 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
                   className="focus-ring mr-2 inline-flex w-32 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-shadow hover:shadow-warm"
                 >
                   <div
-                    className={`relative aspect-square w-full bg-muted bg-cover bg-center ${target.imageUrl ? '' : 'bg-gradient-sunset'}`}
-                    style={
-                      target.imageUrl ? { backgroundImage: cssUrl(target.imageUrl) } : undefined
-                    }
+                    className={`relative aspect-square w-full bg-muted ${target.imageUrl ? '' : 'bg-gradient-sunset'}`}
                     role="img"
                     aria-label={target.name}
                   >
+                    {target.imageUrl && (
+                      <Image
+                        src={target.imageUrl}
+                        alt=""
+                        fill
+                        sizes="128px"
+                        unoptimized={!canOptimizeImage(target.imageUrl)}
+                        className="object-cover"
+                      />
+                    )}
                     {target.outOfStock && (
                       <span className="absolute inset-0 grid place-items-center bg-background/60 px-1">
                         <Badge variant="muted" className="text-center text-xs">

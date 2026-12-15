@@ -236,7 +236,13 @@ export function SignupView() {
   React.useEffect(() => {
     const supabase = getBrowserClient();
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN') continueToOnboarding();
+      if (event !== 'SIGNED_IN') return;
+      // Same guard as the login page: a revoked session's cookie still fires SIGNED_IN.
+      setTimeout(() => {
+        void supabase.auth.getUser().then(({ data }) => {
+          if (data.user) continueToOnboarding();
+        });
+      }, 0);
     });
     return () => sub.subscription.unsubscribe();
   }, [continueToOnboarding]);

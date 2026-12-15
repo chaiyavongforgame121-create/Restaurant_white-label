@@ -16,7 +16,10 @@ export default async function DeliveriesPage({ params }: Props) {
   // The sidebar hides this entry without delivery.manage, but the URL is guessable and the
   // RLS policy on deliveries is plain branch membership — a cashier who typed it got the
   // whole board, riders' phone numbers included. Gate it like the Drivers page does.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/deliveries`);
+  const { supabase, branch, can, subscription } = await getBranchAccess(
+    branchId,
+    `/b/${branchId}/deliveries`,
+  );
   const t = await getTranslations('deliveries');
   if (!can('delivery.manage')) {
     return (
@@ -38,23 +41,18 @@ export default async function DeliveriesPage({ params }: Props) {
   // left with nobody watching. The board stays open, with a line saying why, until the last
   // one lands. hasRunsOut is the same question the sidebar entry and the dashboard ask, so
   // the link to this screen exists exactly while the screen does.
-  const [gate, runsOut] = await Promise.all([
-    resolveDeliveryGate(supabase, branchId),
+  //
+  // The map pin is read beside them; getBranchAccess brings the delivery settings. maybeSingle,
+  // not single: a branch the reader cannot see should not throw past the gate that just let them in.
+  const [gate, runsOut, { data: detail }] = await Promise.all([
+    resolveDeliveryGate(supabase, branchId, subscription.entitlements),
     hasRunsOut(supabase, branchId),
+    supabase.from('branches').select('geo_lat, geo_lng').eq('id', branchId).maybeSingle(),
   ]);
   if (!gate.delivers && !runsOut) {
     return <DeliveryLocked branchName={branch.name} gate={gate} canSwitch={can('branch.settings')} />;
   }
-
-  // getBranchAccess already read the branch for its name and access check; this second read
-  // is the map pin and the delivery settings. maybeSingle, not single: a branch the reader
-  // cannot see should not throw past the gate that just let them in.
-  const { data: detail } = await supabase
-    .from('branches')
-    .select('geo_lat, geo_lng, settings')
-    .eq('id', branchId)
-    .maybeSingle();
-  const settings = (detail?.settings ?? {}) as Record<string, unknown>;
+  const settings = (branch.settings ?? {}) as Record<string, unknown>;
 
   return (
     <>

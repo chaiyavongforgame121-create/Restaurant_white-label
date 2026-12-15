@@ -14,20 +14,18 @@ export default async function OrderDetailPage({ params }: Props) {
   const { restaurant, branch, orderNumber } = await params;
   const tenant = await resolveTenant(restaurant, branch);
   const supabase = await getServerClient();
-  const order = await getOrderByNumber(supabase, tenant.branch.id, orderNumber);
-  if (!order) notFound();
-
   // Read qr_transfer off the RAW branches.settings jsonb, exactly as the checkout page reads
   // sales_tax_rate directly. resolveTenant runs the settings through parseSettings(), which is
   // a seven-key whitelist — qr_transfer is not one of them, so tenant.branch.settings.qr_transfer
   // is ALWAYS undefined. Sourcing it from there rendered "Scan the code" above no code at all.
   // timezone rides along: a booked order's time is read back in the branch's zone, as checkout
   // offered it, not the phone's (branches.timezone, readable to anyone who can read the branch).
-  const { data: qrRow } = await supabase
-    .from('branches')
-    .select('settings, timezone')
-    .eq('id', tenant.branch.id)
-    .maybeSingle();
+  // Read alongside the order: it needs only the branch id. The order read stays scoped to this branch.
+  const [order, { data: qrRow }] = await Promise.all([
+    getOrderByNumber(supabase, tenant.branch.id, orderNumber),
+    supabase.from('branches').select('settings, timezone').eq('id', tenant.branch.id).maybeSingle(),
+  ]);
+  if (!order) notFound();
   const qrTransfer =
     (((qrRow?.settings as Record<string, unknown> | null)?.qr_transfer ?? null) as {
       image_url?: string;

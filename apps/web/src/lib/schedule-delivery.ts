@@ -132,6 +132,13 @@ export interface ScheduleDeliveryState {
    * read counts as off: nothing is offered that cannot be proven.
    */
   asapOffered: boolean;
+  /**
+   * branches.settings as read here, for the checkout to parse its payment methods, tip split, flat
+   * fee and QR transfer from on the first paint. null when the row could not be read.
+   */
+  settings?: Record<string, unknown> | null;
+  /** branch_schedule_policy's answer as read here, for the checkout's slot picker. null when it failed. */
+  policy?: unknown;
 }
 
 /** Read the way is_branch_open() reads it: `(settings->>'orders_paused')::boolean`. */
@@ -217,6 +224,8 @@ export async function resolveScheduleDelivery(
     paused,
     offered,
     asapOffered,
+    settings: settings as Record<string, unknown> | null,
+    policy: policy ?? null,
   });
   // Scheduling off ("Accept scheduled orders" unticked) takes away bookings only, of both kinds —
   // ASAP stays where it is offered. One switch on purpose (owner's decision, 2026-12-12): the

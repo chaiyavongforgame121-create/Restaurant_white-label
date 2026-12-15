@@ -13,7 +13,7 @@ interface Call {
 type Answer = { data?: unknown; count?: number | null; error?: { message: string } | null };
 
 /** Each query is answered by the first responder that recognises it. */
-function fakeClient(respond: (call: Call) => Answer) {
+function fakeClient(respond: (call: Call) => Answer, orderAnswer: Answer = { data: { id: 'o1', order_number: 'A-1' } }) {
   const calls: Call[] = [];
   const builder = (table: string) => {
     const call: Call = { table, head: false, filters: [] };
@@ -40,7 +40,7 @@ function fakeClient(respond: (call: Call) => Answer) {
   const client = {
     from: builder,
     rpc: async (fn: string) => {
-      if (fn === 'get_driver_order') return { data: { id: 'o1', order_number: 'A-1' }, error: null };
+      if (fn === 'get_driver_order') return { data: orderAnswer.data ?? null, error: orderAnswer.error ?? null };
       return { data: null, error: null };
     },
   };
@@ -76,6 +76,22 @@ describe('getActiveDelivery: an offer the server’s clock has ended', () => {
   it('comes back empty for it, so the phone neither rings nor shows Accept', async () => {
     const { client } = fakeClient((call) => (isLapsedCheck(call) ? { count: 1 } : { data: OFFER }));
     expect(await getActiveDelivery(client, 'r1')).toBeNull();
+  });
+
+  it('comes back empty even when the order read failed alongside it', async () => {
+    const { client } = fakeClient(
+      (call) => (isLapsedCheck(call) ? { count: 1 } : { data: OFFER }),
+      { error: { message: 'boom' } },
+    );
+    expect(await getActiveDelivery(client, 'r1')).toBeNull();
+  });
+
+  it('still throws a failed order read for a live offer', async () => {
+    const { client } = fakeClient(
+      (call) => (isLapsedCheck(call) ? { count: 0 } : isAssignmentRead(call) ? { data: null } : { data: OFFER }),
+      { error: { message: 'boom' } },
+    );
+    await expect(getActiveDelivery(client, 'r1')).rejects.toMatchObject({ message: 'boom' });
   });
 
   it('returns a live offer', async () => {

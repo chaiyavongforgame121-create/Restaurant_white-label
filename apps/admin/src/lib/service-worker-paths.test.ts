@@ -56,6 +56,7 @@ function loadServiceWorker() {
     location: { origin: ORIGIN },
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn(async () => undefined) },
+    registration: { navigationPreload: { enable: vi.fn(async () => undefined) } },
   };
   const exports = new Function('self', 'caches', 'fetch', `${source}\nreturn { strategyFor, isStorable, CACHE_VERSION };`)(
     self,
@@ -70,11 +71,16 @@ function loadServiceWorker() {
 }
 
 /** Runs the worker's fetch listener the way the browser would and waits for everything it started. */
-async function dispatchFetch(sw: ReturnType<typeof loadServiceWorker>, req: FakeRequest) {
+async function dispatchFetch(
+  sw: ReturnType<typeof loadServiceWorker>,
+  req: FakeRequest,
+  preloadResponse?: Promise<Response | undefined>,
+) {
   const answer: { promise: Promise<Response> | null } = { promise: null };
   const pending: Promise<unknown>[] = [];
   sw.listeners.get('fetch')!({
     request: req,
+    preloadResponse,
     respondWith: (p: Promise<Response>) => {
       answer.promise = p;
     },
@@ -138,12 +144,12 @@ describe('sw.js: private pages are never written down', () => {
       request('/kitchen/x', { headers: { RSC: '1' } }),
       request('/b/x/dashboard', { headers: { 'Next-Router-State-Tree': '%5B%5D' } }),
       request('/platform/reports', { headers: { 'Next-Router-Prefetch': '1' } }),
-      // Even dressed up as a navigation, an _rsc URL is data.
-      nav('/b/x/orders?_rsc=1a2b3'),
     ]) {
       expect(sw.strategyFor(req), req.url).toBe('pass');
       expect((await dispatchFetch(sw, req)).responded, req.url).toBe(false);
     }
+    // Even dressed up as a navigation, an _rsc URL is data.
+    expect(sw.strategyFor(nav('/b/x/orders?_rsc=1a2b3'))).toBe('pass');
     expect(sw.fetchStub).not.toHaveBeenCalled();
     expect(sw.cache.put).not.toHaveBeenCalled();
   });
@@ -153,13 +159,39 @@ describe('sw.js: private pages are never written down', () => {
       request('/api/branch-icon/3f2a/192?v=abc'),
       request('/api/branch-icon/3f2a/favicon-32'),
       request('/api/version'),
-      nav('/auth/callback?code=abc'),
-      nav('/auth/confirm/verify?token_hash=x&type=invite'),
       request('/api/test-sign-in'),
     ]) {
       expect(sw.strategyFor(req), req.url).toBe('pass');
       expect((await dispatchFetch(sw, req)).responded, req.url).toBe(false);
     }
+    for (const req of [nav('/auth/callback?code=abc'), nav('/auth/confirm/verify?token_hash=x&type=invite')]) {
+      expect(sw.strategyFor(req), req.url).toBe('pass');
+    }
+    expect(sw.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('answers a sign-in link with the request navigation preload already sent, never a second one', async () => {
+    for (const req of [nav('/auth/callback?code=abc'), nav('/auth/confirm/verify?token_hash=x&type=invite')]) {
+      const sent = basic('signed in');
+      const { responded, response } = await dispatchFetch(sw, req, Promise.resolve(sent));
+      expect(responded, req.url).toBe(true);
+      expect(response, req.url).toBe(sent);
+    }
+    expect(sw.fetchStub).not.toHaveBeenCalled();
+    // A browser without navigation preload: the worker sends it once itself.
+    await dispatchFetch(sw, nav('/auth/callback?code=abc'), Promise.resolve(undefined));
+    expect(sw.fetchStub).toHaveBeenCalledTimes(1);
+    expect(sw.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('answers a page load with the navigation preload response, and still stores nothing', async () => {
+    const sent = basic('page');
+    const { response } = await dispatchFetch(sw, nav('/b/x/orders'), Promise.resolve(sent));
+    expect(response).toBe(sent);
+    expect(sw.fetchStub).not.toHaveBeenCalled();
+    // The preload failing is being offline too.
+    const offline = await dispatchFetch(sw, nav('/b/x/orders'), Promise.reject(new TypeError('Failed to fetch')));
+    expect(await offline.response!.text()).toContain("You're offline");
     expect(sw.cache.put).not.toHaveBeenCalled();
   });
 
@@ -224,6 +256,14 @@ describe('sw.js: updates', () => {
   });
 
   it('is versioned for the admin app', () => {
-    expect(sw.CACHE_VERSION).toBe('favornoms-admin-v1');
+    expect(sw.CACHE_VERSION).toBe('favornoms-admin-v2');
+  });
+
+  it('turns navigation preload on when it takes over', async () => {
+    const pending: Promise<unknown>[] = [];
+    sw.listeners.get('activate')!({ waitUntil: (p: Promise<unknown>) => pending.push(p) });
+    await Promise.all(pending);
+    expect(sw.self.registration.navigationPreload.enable).toHaveBeenCalledTimes(1);
+    expect(sw.self.clients.claim).toHaveBeenCalledTimes(1);
   });
 });

@@ -69,6 +69,8 @@ describe('resolveScheduleDelivery', () => {
       paused: false,
       offered: true,
       asapOffered: false,
+      settings: {},
+      policy: null,
     });
   });
 
@@ -92,6 +94,25 @@ describe('resolveScheduleDelivery', () => {
       paused: true,
       offered: true,
       asapOffered: false,
+      settings: { orders_paused: true },
+      policy: null,
+    });
+  });
+
+  // The checkout parses its payment tiles, tip and time slots from these on the first paint.
+  describe('hands back what it read for the checkout', () => {
+    it('returns the settings row and the booking policy as read', async () => {
+      const policy = { schedule_hours_enabled: true, schedule_windows: [], closures: [] };
+      const settings = { ...ASAP, qr_transfer: { image_url: 'https://x.supabase.co/qr.png' } };
+      const r = await resolveScheduleDelivery(fakeClient(settings, policy), 'b', status(), SUNDAY_NOON_UTC);
+      expect(r.settings).toEqual(settings);
+      expect(r.policy).toBe(policy);
+    });
+
+    it('returns null for a read that failed, so the checkout reads it itself', async () => {
+      const r = await resolveScheduleDelivery(fakeClient(null, null), 'b', status(), SUNDAY_NOON_UTC);
+      expect(r.settings).toBeNull();
+      expect(r.policy).toBeNull();
     });
   });
 

@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { getBrowserClient } from '@favornoms/database/client';
+import { FUNCTION_REGION_QUERY } from '@favornoms/database/env';
 import {
   countryDialsFor,
   countryForIso,
@@ -80,7 +81,7 @@ export function LoginView() {
 
   const callAuth = async (body: Record<string, unknown>): Promise<AuthResult | null> => {
     const supabase = getBrowserClient();
-    const { data, error: fnErr } = await supabase.functions.invoke('driver-auth', { body });
+    const { data, error: fnErr } = await supabase.functions.invoke(`driver-auth?${FUNCTION_REGION_QUERY}`, { body });
     if (fnErr) {
       setError(tErrors('generic'));
       return null;

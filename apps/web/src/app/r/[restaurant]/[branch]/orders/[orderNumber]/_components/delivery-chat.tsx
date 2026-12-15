@@ -80,10 +80,13 @@ export function DeliveryChat({
 
   const inFlight = ACTIVE_STATUSES.includes(deliveryStatus);
 
+  // getSession, not getUser: getUser holds the auth lock over a network call and queues every
+  // other request on the page behind it. The id only marks whose bubbles are whose; RLS checks
+  // the token on every read and send.
   React.useEffect(() => {
     const supabase = getBrowserClient();
-    void supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id ?? null);
+    void supabase.auth.getSession().then(({ data }) => {
+      setUserId(data.session?.user.id ?? null);
       setAuthChecked(true);
     });
   }, []);

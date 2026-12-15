@@ -80,7 +80,7 @@ export default async function DriversPage({ params }: Props) {
   // Every other back-office page asks for its capability; this one only ever leaned on the
   // layout's backoffice.access gate, so a role that cannot manage riders still saw the
   // roster (and the sidebar link that hid it from them was the only thing saying otherwise).
-  const { supabase, branch, can, user } = await getBranchAccess(
+  const { supabase, branch, can, user, subscription } = await getBranchAccess(
     branchId,
     `/b/${branchId}/drivers`,
   );
@@ -97,7 +97,7 @@ export default async function DriversPage({ params }: Props) {
   // A rider roster for a branch that does not deliver is a roster nothing can dispatch:
   // find_dispatch_candidates only ever offers a run to riders approved at a delivering
   // branch. The entitlement was never asked here, so the screen worked regardless.
-  const gate = await resolveDeliveryGate(supabase, branchId);
+  const gate = await resolveDeliveryGate(supabase, branchId, subscription.entitlements);
   const driverAppUrl = configuredDriverAppUrl();
   if (!gate.delivers) {
     // The rider app's code stays reachable while delivery is off: a merchant can line up

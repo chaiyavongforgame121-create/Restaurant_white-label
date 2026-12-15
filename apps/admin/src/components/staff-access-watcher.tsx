@@ -27,6 +27,9 @@ const NOTICE_MS = 20_000;
  *  prompt (unsaved work somewhere on it). */
 const RELOAD_STUCK_MS = 5_000;
 
+/** Set once a watcher has mounted in this document; see skipFirstRecheck. */
+let watcherMountedOnThisPage = false;
+
 interface Props {
   userId: string;
   restaurantId: string;
@@ -170,7 +173,20 @@ export function StaffAccessWatcher({ userId, restaurantId, branchId, initialRows
     state.timer = window.setTimeout(attempt, nextReloadDelay(lastAt, requestedAt));
   };
 
+  // The first re-read comes with the first connect, moments after the server read these same rows
+  // for this render; without a server read (null) it is what sets the baseline, so it stays.
+  // Only on the page's first shell: a later mount (Back, a prefetched link) can be rendered from the
+  // router cache minutes ago, and that first re-read is its catch-up. Reconnects, wakes and the
+  // network coming back still re-read.
+  const skipFirstRecheck = React.useRef(initialRows !== null && !watcherMountedOnThisPage);
+  React.useEffect(() => {
+    watcherMountedOnThisPage = true;
+  }, []);
   const recheck = async () => {
+    if (skipFirstRecheck.current) {
+      skipFirstRecheck.current = false;
+      return;
+    }
     const supabase = getBrowserClient();
     // Signed out in another tab, or a token refresh that failed on wake: the read below then goes
     // out without a session and comes back empty with no error (both policies are for signed-in

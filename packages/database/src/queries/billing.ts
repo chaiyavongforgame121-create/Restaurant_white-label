@@ -25,7 +25,7 @@ import {
   type PackageSelection,
 } from '@favornoms/shared';
 import type { FavornomsClient } from '../client-type';
-import { getSupabaseEnv } from '../env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '../env';
 
 /** Branch seats are whole and never fewer than one, whatever a caller passes. */
 function seatsOf(selection: PackageSelection): number {
@@ -1361,7 +1361,7 @@ async function callStripeBilling(
   if (!accessToken) throw new Error('not_signed_in');
 
   const { url, publishableKey } = getSupabaseEnv();
-  const res = await fetch(`${url}/functions/v1/stripe-billing`, {
+  const res = await fetch(`${url}/functions/v1/stripe-billing?${FUNCTION_REGION_QUERY}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

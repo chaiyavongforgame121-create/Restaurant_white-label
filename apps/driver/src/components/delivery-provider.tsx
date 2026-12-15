@@ -467,6 +467,8 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
       void refreshFromServer();
     },
     refetch: refreshFromServer,
+    // Nothing renders this job server-side: read now, not after the socket has joined.
+    refetchOnMount: true,
     enabled: !!driverId,
   });
 

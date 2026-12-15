@@ -69,10 +69,8 @@ export async function updateSession(request: NextRequest, options: UpdateSession
 
   let response = respond();
 
-  // Skip the /auth/v1/user round-trip for anonymous visitors. getUser() exists here only to
-  // refresh an access token, and an anonymous visitor has no token to refresh — yet this call
-  // (~1.4s from Thailand, seconds on a cold instance) was on the critical path of EVERY menu
-  // page load, which is the bulk of the "everything spins" report. A signed-in visitor always
+  // Skip the session work for anonymous visitors. It exists here only to refresh an access
+  // token, and an anonymous visitor has no token to refresh. A signed-in visitor always
   // carries an `sb-<ref>-auth-token` cookie; only then is there anything to do.
   const hasAuthCookie = request.cookies
     .getAll()
@@ -96,8 +94,11 @@ export async function updateSession(request: NextRequest, options: UpdateSession
     },
   });
 
-  // Refreshes the access token if expired.
-  await supabase.auth.getUser();
+  // getSession reads the cookie and calls Auth only to refresh a token near expiry, writing the
+  // new cookies through setAll (Server Components cannot set cookies). getUser() cost an Auth
+  // round trip on every request (+0.3-1.3 s from Thailand). This authorizes nothing: pages call
+  // getUser() server-side and RLS validates the JWT. Do not read session.user here.
+  await supabase.auth.getSession();
 
   return response;
 }

@@ -32,6 +32,7 @@ export default async function CheckoutPage({ params }: Props) {
     resolveScheduleDelivery(supabase, tenant.branch.id, status),
   ]);
   const base = storefrontBase(tenant);
+  const geo = tenant.branch.geoLocation;
   // Deep links reach checkout without passing the menu — same gate, same rules.
   return (
     <>
@@ -107,6 +108,13 @@ export default async function CheckoutPage({ params }: Props) {
           deliveryWindows: status.delivery_hours_on ? status.delivery_windows : null,
           pickupWindows: scheduleDelivery.pickupHoursOn ? status.pickup_windows : null,
         }}
+        // What resolveScheduleDelivery already read, so the payment tiles, tip, QR transfer and
+        // time slots are right on the first paint instead of after three browser round trips. A
+        // failed read is null, and the browser then reads it itself.
+        branchSettings={scheduleDelivery.settings ?? null}
+        schedulePolicy={scheduleDelivery.policy ?? null}
+        // The tenant reads missing coordinates as 0,0; that is "unknown" here, not the Gulf of Guinea.
+        branchGeo={geo.lat || geo.lng ? { lat: Number(geo.lat), lng: Number(geo.lng) } : null}
       />
     </>
   );

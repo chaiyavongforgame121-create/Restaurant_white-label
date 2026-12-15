@@ -67,16 +67,24 @@ export function DriverSessionProvider({ children }: { children: React.ReactNode 
 
   const load = React.useCallback(async () => {
     const supabase = getBrowserClient();
-    // A live /auth/v1/user round trip, not a local read.
-    const { data: userData, error: userError } = await supabase.auth.getUser();
+    // The stored session (local, unless its token needs a refresh). None means signed out.
+    const { data: sessionData } = await supabase.auth.getSession();
+    const session = sessionData.session;
+    if (!session) {
+      router.replace('/login');
+      return;
+    }
+    // The rider read starts now, beside the live /auth/v1/user check rather than after it. The
+    // jwt form of getUser skips auth-js's lock, which would queue the read behind it.
+    const driverRead = getMyDriver(supabase, session.user.id);
+    void driverRead.catch(() => undefined); // awaited below only when the user checks out
+    const { data: userData, error: userError } = await supabase.auth.getUser(session.access_token);
     const userId = userData.user?.id ?? null;
 
     if (!userId) {
-      // getSession() reads the stored token without touching the network. Holding one and
-      // failing to reach the server means "no signal", never "signed out".
-      const { data: sessionData } = await supabase.auth.getSession();
+      // Holding a session and failing to reach the server means "no signal", never "signed out".
       const unreachable = !navigator.onLine || isRetryableAuthFailure(userError);
-      if (sessionData.session && unreachable) {
+      if (unreachable) {
         setProblem(navigator.onLine ? 'unreachable' : 'offline');
         setLoading(false);
         return;
@@ -86,7 +94,8 @@ export function DriverSessionProvider({ children }: { children: React.ReactNode 
     }
 
     try {
-      const d = await getMyDriver(supabase, userId);
+      // The early read counts only for the user the server just confirmed.
+      const d = userId === session.user.id ? await driverRead : await getMyDriver(supabase, userId);
       // Keep the object on screen when nothing changed. Every return to the app re-reads the
       // row now, and a new object each time re-rendered every screen keyed on it (and reset the
       // restaurant checklist on Home under the rider's thumb).

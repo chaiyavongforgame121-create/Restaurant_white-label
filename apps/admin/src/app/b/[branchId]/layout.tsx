@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { getMyStaffAccessRows } from '@favornoms/database/queries';
 import { hasFeature, type TenantTheme } from '@favornoms/shared';
 import { getBranchAccess, type BranchAccess } from '@/lib/capabilities';
@@ -15,6 +16,7 @@ import { AccessDenied } from '@/components/access-denied';
 import { PlatformAdminBanner } from '@/components/platform-admin-banner';
 import { SubscriptionUnknownBanner } from '@/components/suspension-screen';
 import { StaffAccessWatcher } from '@/components/staff-access-watcher';
+import { BACKOFFICE_NAMESPACES, pickMessages } from '@/i18n/sections';
 
 /** staff_role values with a translated name under shell.branchAccess.roles. */
 const STAFF_ROLES: readonly string[] = ['owner', 'admin', 'manager', 'cashier', 'server', 'kitchen', 'staff', 'driver'];
@@ -44,7 +46,7 @@ export async function generateMetadata({ params }: Pick<Props, 'params'>): Promi
  * storefront does not need: the restaurant-level theme. `restaurants` has no logo column, so
  * restaurants.brand_settings.logoUrl is the only restaurant-scoped place a logo can live.
  * Nothing writes that field yet, so the tier is inert until an editor for it exists — it
- * costs nothing here because the row is already being read in parallel.
+ * costs nothing here because the layout reads that row anyway.
  *
  * Deliberately uncached. Branding is saved inside this very app and the Branding card
  * calls router.refresh() afterwards, so pressing "Save branding" must show the new mark
@@ -53,16 +55,11 @@ export async function generateMetadata({ params }: Pick<Props, 'params'>): Promi
  */
 async function getBranchBrandMark(
   supabase: BranchAccess['supabase'],
-  branchId: string,
   restaurantId: string,
+  // Read by the layout's one parallel batch; the brand row is the only forced second hop.
+  branchRow: { brand_id: string | null; logo_url: string | null } | null,
+  restaurantRow: { brand_settings: unknown } | null,
 ): Promise<{ logoUrl: string | null; brandName: string | null }> {
-  // brand_id and the restaurant-level theme do not depend on each other, so they go
-  // together; the brand row is the only forced second hop.
-  const [{ data: branchRow }, { data: restaurantRow }] = await Promise.all([
-    supabase.from('branches').select('brand_id, logo_url').eq('id', branchId).maybeSingle(),
-    supabase.from('restaurants').select('brand_settings').eq('id', restaurantId).maybeSingle(),
-  ]);
-
   // Linking a branch to a brand is optional and nothing prompts for it, so brand_id is
   // routinely null — the same reason the storefront falls back for its assets.
   const brandQuery = branchRow?.brand_id
@@ -95,6 +92,9 @@ async function getBranchBrandMark(
  * a platform admin open every branch without a lookup. Anyone else is asked per candidate
  * branch through my_capabilities, the same answer the page itself gates on; the candidates
  * are the branches they have a row at, or all of them when they have a restaurant-wide row.
+ *
+ * `myRows` and `ownerUserId` are the layout's own reads; the rows are read again here only when
+ * that read failed (null).
  */
 async function openableBranches(
   supabase: BranchAccess['supabase'],
@@ -103,19 +103,21 @@ async function openableBranches(
   currentBranchId: string,
   all: Array<{ id: string; name: string }>,
   platformAdmin: boolean,
+  myRows: Array<{ role: string; status: string; branch_id: string | null }> | null,
+  ownerUserId: string | null,
 ): Promise<Array<{ id: string; name: string }>> {
   if (platformAdmin || all.length === 0) return all;
-  const [{ data: rows }, { data: restaurant }] = await Promise.all([
-    supabase
-      .from('staff_members')
-      .select('role, branch_id')
-      .eq('user_id', userId)
-      .eq('restaurant_id', restaurantId)
-      .eq('status', 'active'),
-    supabase.from('restaurants').select('owner_user_id').eq('id', restaurantId).maybeSingle(),
-  ]);
-  const mine = rows ?? [];
-  if (restaurant?.owner_user_id === userId || mine.some((r) => r.role === 'owner')) return all;
+  const mine = myRows
+    ? myRows.filter((r) => r.status === 'active')
+    : ((
+        await supabase
+          .from('staff_members')
+          .select('role, branch_id')
+          .eq('user_id', userId)
+          .eq('restaurant_id', restaurantId)
+          .eq('status', 'active')
+      ).data ?? []);
+  if (ownerUserId === userId || mine.some((r) => r.role === 'owner')) return all;
   const restaurantWide = mine.some((r) => r.branch_id === null);
   const candidates = all.filter(
     (b) => b.id === currentBranchId || restaurantWide || mine.some((r) => r.branch_id === b.id),
@@ -157,13 +159,18 @@ export default async function BranchLayout({ params, children }: Props) {
   // impersonation banner. The viewer's own staff rows are what this render was decided from, and
   // StaffAccessWatcher reloads the page when the restaurant changes them.
   const { platformAdmin, entitlements } = subscription;
-  const myRows = await getMyStaffAccessRows(supabase, user.id, branch.restaurant_id);
-  const watcher = (
+  const myRowsRead = getMyStaffAccessRows(supabase, user.id, branch.restaurant_id);
+  const watcherFor = (myRows: Awaited<typeof myRowsRead>) => (
     <StaffAccessWatcher userId={user.id} restaurantId={branch.restaurant_id} initialRows={myRows} />
   );
+  // The back office's own message sections only, for its client components (i18n/sections).
+  const messages = pickMessages(await getMessages(), BACKOFFICE_NAMESPACES);
+  const locale = await getLocale();
 
   if (!can('backoffice.access')) {
-    const t = await getTranslations('shell.branchAccess');
+    // The denied screen waits on the viewer's own rows only, never on the sidebar's reads below.
+    const [t, myRows] = await Promise.all([getTranslations('shell.branchAccess'), myRowsRead]);
+    const watcher = watcherFor(myRows);
     // The role is a stored staff_role value: only a known one has a name to show.
     const reason = !role
       ? t('notStaff', { branch: branch.name })
@@ -174,49 +181,62 @@ export default async function BranchLayout({ params, children }: Props) {
     // made manager again is let back in without having to think of reloading. (A cashier has
     // the back office since owner decision D1; each page then asks for its own capability.)
     return (
-      <>
+      <NextIntlClientProvider locale={locale} messages={messages}>
         <AccessDenied title={t('title')} reason={reason} />
         {watcher}
         <BranchTabIcons branchId={branchId} />
-      </>
+      </NextIntlClientProvider>
     );
   }
 
-  // Sibling branches (for the switcher). The entitlements for nav gating came with the
-  // subscription; a failed read of them (subscription.known false) fails the gated entries
-  // closed but locks nothing, and says so (D8).
-  const [{ data: allBranches }, mark] = await Promise.all([
-    supabase
-      .from('branches')
-      .select('id, name')
-      .eq('restaurant_id', branch.restaurant_id)
-      .eq('is_active', true)
-      .order('name'),
-    // The merchant's own logo, for the chrome they spend the day inside. It is uploaded
-    // two screens away on /b/[branchId]/branch and until now was only ever shown to
-    // customers. It joins the existing Promise.all rather than awaiting on its own,
-    // because this layout sits in front of every back-office page.
-    getBranchBrandMark(supabase, branchId, branch.restaurant_id),
+  // Everything the shell needs is read in one parallel batch, because this layout sits in front
+  // of every back-office page and runs again on every router.refresh().
+  const [myRows, { data: allBranches }, { data: branchRow }, { data: restaurantRow }, deliveryWindDown] =
+    await Promise.all([
+      myRowsRead,
+      // Sibling branches (for the switcher). The entitlements for nav gating came with the
+      // subscription; a failed read of them (subscription.known false) fails the gated entries
+      // closed but locks nothing, and says so (D8).
+      supabase
+        .from('branches')
+        .select('id, name')
+        .eq('restaurant_id', branch.restaurant_id)
+        .eq('is_active', true)
+        .order('name'),
+      // The merchant's own logo, for the chrome they spend the day inside (getBranchBrandMark).
+      supabase.from('branches').select('brand_id, logo_url').eq('id', branchId).maybeSingle(),
+      // One read of the restaurant for both the logo's last tier and the switcher's owner check.
+      supabase
+        .from('restaurants')
+        .select('owner_user_id, brand_settings')
+        .eq('id', branch.restaurant_id)
+        .maybeSingle(),
+      // Delivery switched off here, but riders still out or still owed. The Live deliveries board
+      // and Driver payouts deliberately stay open in that state; without this the nav dropped them
+      // the instant the switch moved and the merchant had no way in but the URL. Each flag is the
+      // exact rule its page locks on (resolveDeliveryWindDown), so an entry is shown precisely
+      // while its screen is open. Asked only when delivery is off, so the common path pays
+      // nothing. Not at all while locked: the menu then has Plan & billing alone.
+      subscription.locked
+        ? NO_WIND_DOWN
+        : resolveDeliveryWindDown(supabase, branchId, hasFeature(entitlements, 'delivery')),
+    ]);
+
+  const watcher = watcherFor(myRows);
+
+  const [mark, branches] = await Promise.all([
+    getBranchBrandMark(supabase, branch.restaurant_id, branchRow, restaurantRow),
+    openableBranches(
+      supabase,
+      user.id,
+      branch.restaurant_id,
+      branchId,
+      allBranches ?? [],
+      platformAdmin,
+      myRows,
+      restaurantRow?.owner_user_id ?? null,
+    ),
   ]);
-
-  const branches = await openableBranches(
-    supabase,
-    user.id,
-    branch.restaurant_id,
-    branchId,
-    allBranches ?? [],
-    platformAdmin,
-  );
-
-  // Delivery switched off here, but riders still out or still owed. The Live deliveries board
-  // and Driver payouts deliberately stay open in that state; without this the nav dropped them
-  // the instant the switch moved and the merchant had no way in but the URL. Each flag is the
-  // exact rule its page locks on (resolveDeliveryWindDown), so an entry is shown precisely
-  // while its screen is open. Asked only when delivery is off, so the common path pays nothing.
-  // Not at all while locked: the menu then has Plan & billing alone.
-  const deliveryWindDown = subscription.locked
-    ? NO_WIND_DOWN
-    : await resolveDeliveryWindDown(supabase, branchId, hasFeature(entitlements, 'delivery'));
 
   // Membership, not the claim, decides whether this is impersonation: a platform
   // admin who is also an owner here is just an owner, and banner-ing their own
@@ -230,33 +250,36 @@ export default async function BranchLayout({ params, children }: Props) {
   const caps = Array.from(capabilities);
 
   return (
-    <div className="flex min-h-dynamic-screen flex-col lg:flex-row">
-      <Sidebar
-        branchId={branchId}
-        branchName={branch.name}
-        branches={branches}
-        entitlements={entitlements}
-        deliveryWindDown={deliveryWindDown}
-        capabilities={caps}
-        logoUrl={mark.logoUrl}
-        brandName={mark.brandName}
-        locked={subscription.locked}
-      />
-      {/* Room for the phone tab bar, which is fixed over the bottom of the page: the offset is
-          its height while it is shown and 0 otherwise, and always 0 from lg (app/globals.css). */}
-      <main className="min-w-0 flex-1 pb-[var(--admin-tabbar-offset,0px)] pl-safe-left pr-safe-right lg:ml-0">
-        {(impersonating || platformSuspended) && (
-          <PlatformAdminBanner
-            branchName={branch.name}
-            impersonating={impersonating}
-            suspended={platformSuspended}
-          />
-        )}
-        {!subscription.known && <SubscriptionUnknownBanner className="lg:pl-5" />}
-        {children}
-      </main>
-      {watcher}
-      <BranchTabIcons branchId={branchId} />
-    </div>
+    <NextIntlClientProvider locale={locale} messages={messages}>
+      <div className="flex min-h-dynamic-screen flex-col lg:flex-row">
+        <Sidebar
+          branchId={branchId}
+          branchName={branch.name}
+          branches={branches}
+          entitlements={entitlements}
+          deliveryWindDown={deliveryWindDown}
+          capabilities={caps}
+          logoUrl={mark.logoUrl}
+          brandName={mark.brandName}
+          locked={subscription.locked}
+          platformAdmin={platformAdmin}
+        />
+        {/* Room for the phone tab bar, which is fixed over the bottom of the page: the offset is
+            its height while it is shown and 0 otherwise, and always 0 from lg (app/globals.css). */}
+        <main className="min-w-0 flex-1 pb-[var(--admin-tabbar-offset,0px)] pl-safe-left pr-safe-right lg:ml-0">
+          {(impersonating || platformSuspended) && (
+            <PlatformAdminBanner
+              branchName={branch.name}
+              impersonating={impersonating}
+              suspended={platformSuspended}
+            />
+          )}
+          {!subscription.known && <SubscriptionUnknownBanner className="lg:pl-5" />}
+          {children}
+        </main>
+        {watcher}
+        <BranchTabIcons branchId={branchId} />
+      </div>
+    </NextIntlClientProvider>
   );
 }

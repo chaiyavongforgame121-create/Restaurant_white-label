@@ -67,18 +67,50 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   // Failed deliveries are re-dispatched through requeue_failed_delivery, which is delivery.manage.
   const canHandleDeliveries = can('delivery.manage');
 
-  // getBranchAccess reads only id/name/restaurant_id. A receipt header needs the address a
-  // diner would recognise and the currency the branch actually charges in; the date range
-  // needs the timezone whose calendar days the merchant counts in.
-  const { data: branchDetail } = await supabase
-    .from('branches')
-    .select('address, settings, timezone')
-    .eq('id', branchId)
-    .maybeSingle();
-  const branchAddress = branchDetail?.address ?? null;
-  const branchSettings = (branchDetail?.settings ?? {}) as Record<string, unknown>;
+  // A receipt header needs the address a diner would recognise and the currency the branch
+  // actually charges in; the date range needs the timezone whose calendar days the merchant
+  // counts in. getBranchAccess brings all three.
+  const branchAddress = branch.address ?? null;
+  const branchSettings = (branch.settings ?? {}) as Record<string, unknown>;
   const currency = typeof branchSettings.currency === 'string' ? branchSettings.currency : 'USD';
-  const tz = branchDetail?.timezone ?? 'America/New_York';
+  const tz = branch.timezone ?? 'America/New_York';
+
+  // Failed deliveries that need staff attention (re-dispatch or refund). Only read for someone who
+  // can re-dispatch them; anyone else would get a panel whose one button is refused.
+  // Read beside the orders list below, as is the slip queue: neither depends on it.
+  const failedRead = canHandleDeliveries
+    ? supabase
+        .from('deliveries')
+        .select('id, order_id, failed_reason, failed_photo_url, orders!inner(order_number, customer_name, customer_phone)')
+        .eq('branch_id', branchId)
+        .eq('status', 'failed')
+        .limit(20)
+    : Promise.resolve({ data: null });
+
+  // QR-transfer slips awaiting a decision. The order cannot leave 'pending' until one is
+  // made (enforced by the orders_block_unpaid_transfer trigger), so this is surfaced above
+  // the table rather than buried in a row.
+  //
+  // Only once the CUSTOMER has confirmed. A slip on its own is not a claim of payment — the
+  // diner may still be swapping a screenshot for a clearer one — and an approval queue full
+  // of half-finished uploads is noise the merchant has to re-check every time it changes.
+  // customer_confirmed_at is stamped by confirm_payment_proof, i.e. by the diner pressing
+  // "I've paid".
+  //
+  // Read only for someone who may decide a slip (payments.verify or payments.decide). Reading
+  // payments alone (payments.view) used to be enough to see the queue and its Approve buttons.
+  const transferRead = canDecideSlips
+    ? supabase
+        .from('payments')
+        .select('id, order_id, amount, proof_image_url, gateway_metadata, orders!inner(order_number, customer_name, customer_phone)')
+        .eq('branch_id', branchId)
+        .eq('method', 'transfer')
+        .eq('status', 'pending')
+        .not('proof_image_url', 'is', null)
+        .not('gateway_metadata->customer_confirmed_at', 'is', null)
+        .order('created_at', { ascending: true })
+        .limit(50)
+    : Promise.resolve({ data: null });
 
   // The list used to carry totals only, so the owner had to open a receipt to learn what a
   // ticket was. Items, options and notes ride along on the same query now: order_items is
@@ -148,27 +180,51 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   if (rangeStart) query = query.gte(rangeColumn, rangeStart.toISOString());
   if (rangeEnd) query = query.lt(rangeColumn, rangeEnd.toISOString());
 
-  const { data: orders, count } = await (scheduledOnly || heldOnly
-    ? query.order('scheduled_for', { ascending: true })
-    : query.order('created_at', { ascending: false })
-  ).limit(100);
+  const [{ data: orders, count }, { data: failedRows }, { data: transferRows }] = await Promise.all([
+    (scheduledOnly || heldOnly
+      ? query.order('scheduled_for', { ascending: true })
+      : query.order('created_at', { ascending: false })
+    ).limit(100),
+    failedRead,
+    transferRead,
+  ]);
 
   // Card payments made through Stripe, and what has gone back on them, for the rows on screen.
   // Read apart from the orders query, not embedded in it: payments and payment_refunds need
   // payments.view, and a failed or refused read here must cost the refund pills, never the list.
+  //
+  // Which rows are paid goes beside it, asked only of someone who may cancel but not refund (the
+  // cashier): for them Cancel is offered on unpaid orders alone (D4). Paid means money taken by any
+  // method — a payment completed or refunded, for more than zero — the rule cancel_order applies.
   const orderIds = (orders ?? []).map((o) => o.id);
+  const [cardRes, paidRes] =
+    orderIds.length > 0
+      ? await Promise.all([
+          // The dispute status alone, not all of gateway_metadata: a charge a dispute has taken back
+          // has nothing left to refund, so it must not be flagged "Card not refunded" (card-refund.ts).
+          supabase
+            .from('payments')
+            .select(
+              'id, order_id, amount, status, method, gateway, gateway_charge_id, created_at, dispute_status:gateway_metadata->>dispute_status',
+            )
+            .eq('branch_id', branchId)
+            .eq('method', 'card')
+            .in('order_id', orderIds),
+          canCancelOrders && !canRefundOrders
+            ? supabase
+                .from('payments')
+                .select('order_id')
+                .eq('branch_id', branchId)
+                .in('status', ['completed', 'refunded'])
+                .gt('amount', 0)
+                .in('order_id', orderIds)
+            : null,
+        ])
+      : [null, null];
+
   let cardByOrder: Record<string, CardPaymentSummary> = {};
-  if (orderIds.length > 0) {
-    // The dispute status alone, not all of gateway_metadata: a charge a dispute has taken back has
-    // nothing left to refund, so it must not be flagged "Card not refunded" (card-refund.ts).
-    const { data: cardRows, error: cardErr } = await supabase
-      .from('payments')
-      .select(
-        'id, order_id, amount, status, method, gateway, gateway_charge_id, created_at, dispute_status:gateway_metadata->>dispute_status',
-      )
-      .eq('branch_id', branchId)
-      .eq('method', 'card')
-      .in('order_id', orderIds);
+  if (cardRes) {
+    const { data: cardRows, error: cardErr } = cardRes;
     if (cardErr) console.error('[orders] card payments read failed', cardErr.message);
     const stripeRows = ((cardRows ?? []) as CardPaymentRow[]).filter(isStripeCardPayment);
     if (stripeRows.length > 0) {
@@ -186,20 +242,12 @@ export default async function OrdersPage({ params, searchParams }: Props) {
     }
   }
 
-  // Which rows are paid, asked only of someone who may cancel but not refund (the cashier): for
-  // them Cancel is offered on unpaid orders alone (D4). Paid means money taken by any method — a
-  // payment completed or refunded, for more than zero — the rule cancel_order applies. A failed read leaves every row "maybe paid", so Cancel
-  // is hidden rather than offered on an order that may already hold the diner's money.
+  // A failed paid read leaves every row "maybe paid", so Cancel is hidden rather than offered on
+  // an order that may already hold the diner's money.
   let paidOrderIds: Set<string> | null = null;
   let paidReadFailed = false;
-  if (canCancelOrders && !canRefundOrders && orderIds.length > 0) {
-    const { data: paidRows, error: paidErr } = await supabase
-      .from('payments')
-      .select('order_id')
-      .eq('branch_id', branchId)
-      .in('status', ['completed', 'refunded'])
-      .gt('amount', 0)
-      .in('order_id', orderIds);
+  if (paidRes) {
+    const { data: paidRows, error: paidErr } = paidRes;
     if (paidErr) {
       console.error('[orders] paid read failed', paidErr.message);
       paidReadFailed = true;
@@ -256,16 +304,6 @@ export default async function OrdersPage({ params, searchParams }: Props) {
     canCancelOrders,
   };
 
-  // Failed deliveries that need staff attention (re-dispatch or refund). Only read for someone who
-  // can re-dispatch them; anyone else would get a panel whose one button is refused.
-  const { data: failedRows } = canHandleDeliveries
-    ? await supabase
-        .from('deliveries')
-        .select('id, order_id, failed_reason, failed_photo_url, orders!inner(order_number, customer_name, customer_phone)')
-        .eq('branch_id', branchId)
-        .eq('status', 'failed')
-        .limit(20)
-    : { data: null };
   const issues: DeliveryIssue[] = (failedRows ?? []).map((d) => {
     const o = (Array.isArray(d.orders) ? d.orders[0] : d.orders) as {
       order_number: string;
@@ -282,31 +320,6 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       customer_phone: o?.customer_phone ?? null,
     };
   });
-
-  // QR-transfer slips awaiting a decision. The order cannot leave 'pending' until one is
-  // made (enforced by the orders_block_unpaid_transfer trigger), so this is surfaced above
-  // the table rather than buried in a row.
-  //
-  // Only once the CUSTOMER has confirmed. A slip on its own is not a claim of payment — the
-  // diner may still be swapping a screenshot for a clearer one — and an approval queue full
-  // of half-finished uploads is noise the merchant has to re-check every time it changes.
-  // customer_confirmed_at is stamped by confirm_payment_proof, i.e. by the diner pressing
-  // "I've paid".
-  //
-  // Read only for someone who may decide a slip (payments.verify or payments.decide). Reading
-  // payments alone (payments.view) used to be enough to see the queue and its Approve buttons.
-  const { data: transferRows } = canDecideSlips
-    ? await supabase
-        .from('payments')
-        .select('id, order_id, amount, proof_image_url, gateway_metadata, orders!inner(order_number, customer_name, customer_phone)')
-        .eq('branch_id', branchId)
-        .eq('method', 'transfer')
-        .eq('status', 'pending')
-        .not('proof_image_url', 'is', null)
-        .not('gateway_metadata->customer_confirmed_at', 'is', null)
-        .order('created_at', { ascending: true })
-        .limit(50)
-    : { data: null };
 
   const pendingTransfers: PendingTransfer[] = (transferRows ?? []).map((p) => {
     const o = (Array.isArray(p.orders) ? p.orders[0] : p.orders) as {

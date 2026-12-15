@@ -28,46 +28,47 @@ export default async function CounterPage({ params }: Props) {
   const { supabase, can, subscription } = await getBranchAccess(branchId, `/counter/${branchId}`);
   const { entitlements } = subscription;
   const tr = await getTranslations('counter');
-  // sales_tax_rate and settings ride along because the till has to price the cart the way
-  // place-order will. Without them the Charge button quoted the food alone while the server
-  // charged tax and the card fee on top, and the drawer came up short by the difference.
-  // geo and timezone are for the delivery form: where the map opens, and which country a
-  // phone number typed without its +code belongs to.
-  const { data: branch } = await supabase
-    .from('branches')
-    .select('id, name, sales_tax_rate, settings, geo_lat, geo_lng, timezone')
-    .eq('id', branchId)
-    .maybeSingle();
+  const nowIso = new Date().toISOString();
+  const [{ data: branch }, categories, unsortedItems, floor, combos, effective, soldOut] =
+    await Promise.all([
+      // sales_tax_rate and settings ride along because the till has to price the cart the way
+      // place-order will. Without them the Charge button quoted the food alone while the server
+      // charged tax and the card fee on top, and the drawer came up short by the difference.
+      // geo and timezone are for the delivery form: where the map opens, and which country a
+      // phone number typed without its +code belongs to.
+      supabase
+        .from('branches')
+        .select('id, name, sales_tax_rate, settings, geo_lat, geo_lng, timezone')
+        .eq('id', branchId)
+        .maybeSingle(),
+      listCategories(supabase, branchId),
+      listMenuItems(supabase, branchId),
+      // The till used to take the table as free text, so a typo rang a dine-in order up
+      // against no table at all. Picking a real row is also what lets place-order attach the
+      // order to the sitting the diners' phones are already adding to.
+      listTableStates(supabase, branchId),
+      // The same view the storefront reads. A deal a diner can order from their phone was
+      // unsellable at the till, so a customer who walked in asking for it got it keyed as
+      // separate dishes at separate prices. Each combo and each dish in it carries is_available,
+      // worked out the way place-order will (on sale, not 86'd, enough stock for the combo's own
+      // quantity), which the till cannot tell from its menu alone.
+      listActiveCombos(supabase, branchId),
+      // Happy hour. place-order re-prices every dish through this function, so the till has to
+      // quote from it too, or the customer pays the list price for a dish the order records at
+      // half of it. Re-read every minute on the client, because happy hours start and end while
+      // the till is open.
+      supabase.rpc('get_effective_prices', { p_branch_id: branchId }),
+      // Dishes 86'd until a time that has not come yet. Nothing is written when an 86 expires,
+      // so the till schedules its own refresh for the earliest one, and says "until 5:00 PM".
+      supabase
+        .from('menu_items')
+        .select('id, sold_out_until')
+        .eq('branch_id', branchId)
+        .gt('sold_out_until', nowIso)
+        .order('sold_out_until', { ascending: true }),
+    ]);
   if (!branch) notFound();
   const settings = (branch.settings ?? {}) as Record<string, unknown>;
-  const nowIso = new Date().toISOString();
-  const [categories, unsortedItems, floor, combos, effective, soldOut] = await Promise.all([
-    listCategories(supabase, branchId),
-    listMenuItems(supabase, branchId),
-    // The till used to take the table as free text, so a typo rang a dine-in order up
-    // against no table at all. Picking a real row is also what lets place-order attach the
-    // order to the sitting the diners' phones are already adding to.
-    listTableStates(supabase, branchId),
-    // The same view the storefront reads. A deal a diner can order from their phone was
-    // unsellable at the till, so a customer who walked in asking for it got it keyed as
-    // separate dishes at separate prices. Each combo and each dish in it carries is_available,
-    // worked out the way place-order will (on sale, not 86'd, enough stock for the combo's own
-    // quantity), which the till cannot tell from its menu alone.
-    listActiveCombos(supabase, branchId),
-    // Happy hour. place-order re-prices every dish through this function, so the till has to
-    // quote from it too, or the customer pays the list price for a dish the order records at
-    // half of it. Re-read every minute on the client, because happy hours start and end while
-    // the till is open.
-    supabase.rpc('get_effective_prices', { p_branch_id: branchId }),
-    // Dishes 86'd until a time that has not come yet. Nothing is written when an 86 expires,
-    // so the till schedules its own refresh for the earliest one, and says "until 5:00 PM".
-    supabase
-      .from('menu_items')
-      .select('id, sold_out_until')
-      .eq('branch_id', branchId)
-      .gt('sold_out_until', nowIso)
-      .order('sold_out_until', { ascending: true }),
-  ]);
   // In the admin's order: category by category, then dish by dish. display_order is a position
   // inside a category, so listing by it alone interleaved every category's first dishes.
   const items = sortItemsInMenuOrder(unsortedItems, categories);

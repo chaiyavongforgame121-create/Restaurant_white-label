@@ -11,8 +11,6 @@ import {
   Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
-import { getBrowserClient } from '@favornoms/database/client';
-import { isPlatformAdmin } from '@favornoms/database/queries';
 import type { Entitlements, FeatureKey } from '@favornoms/shared';
 import { cn, RiderIcon } from '@favornoms/ui';
 import { AdminInstallRow } from '@/components/install-app-button';
@@ -62,6 +60,12 @@ interface Props {
    * led to screens that bounce straight back (D2).
    */
   locked?: boolean;
+  /**
+   * A platform admin, as the layout read it with the subscription: shows the way back to
+   * /platform. The only other link was the impersonation banner, which is not shown on a
+   * restaurant they are staff of. Defaults to false, so a missing prop never shows it.
+   */
+  platformAdmin?: boolean;
 }
 
 type NavItem = {
@@ -97,6 +101,7 @@ export function Sidebar({
   brandName = null,
   deliveryWindDown = NO_WIND_DOWN,
   locked = false,
+  platformAdmin = false,
 }: Props) {
   const t = useTranslations('shell');
   const pathname = usePathname();
@@ -106,25 +111,10 @@ export function Sidebar({
   const mobileOpen = drawer.open;
   const drawerId = React.useId();
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
-  const [platformAdmin, setPlatformAdmin] = React.useState(false);
   const base = `/b/${branchId}`;
   // Where the logo and the branch name lead: the dashboard, or the one screen a locked back office has.
   const planHref = `${base}/settings/plan`;
   const homeHref = locked ? planHref : `${base}/dashboard`;
-
-  // The platform owner had no way back to /platform from a back office but typing it: the
-  // only link was the impersonation banner, which is not shown on a restaurant they are
-  // staff of. Asked once per mount; isPlatformAdmin fails closed, so any error hides the
-  // entry rather than showing it to a merchant.
-  React.useEffect(() => {
-    let cancelled = false;
-    void isPlatformAdmin(getBrowserClient()).then((yes) => {
-      if (!cancelled) setPlatformAdmin(yes);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Fails CLOSED, unlike the tier ladder this replaced: hasFeature() requires an
   // explicit `true` on a live subscription, so an unknown plan hides the gated

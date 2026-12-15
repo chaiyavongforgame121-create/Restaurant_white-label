@@ -230,18 +230,15 @@ export async function getActiveDelivery(
     offer_expires_at: string | null;
   };
   // An offer: one more question, asked of the server's clock. Both stops of a stacked offer
-  // share one deadline, so the first stop answers for the pair.
-  if (
-    row.status === 'assigned' &&
-    !row.accepted_at &&
-    row.offer_expires_at &&
-    ((await lapsedOfferCount(supabase, driverId, row.id)) ?? 0) > 0
-  ) {
-    return null;
-  }
-  const { data: order, error: orderError } = await supabase.rpc('get_driver_order', {
-    p_delivery_id: row.id,
-  });
+  // share one deadline, so the first stop answers for the pair. The three reads need only
+  // row.id, so they go together: one round trip instead of three.
+  const isOffer = row.status === 'assigned' && !row.accepted_at && !!row.offer_expires_at;
+  const [lapsed, { data: order, error: orderError }, assignment] = await Promise.all([
+    isOffer ? lapsedOfferCount(supabase, driverId, row.id) : 0,
+    supabase.rpc('get_driver_order', { p_delivery_id: row.id }),
+    getLiveAssignment(supabase, row.id),
+  ]);
+  if ((lapsed ?? 0) > 0) return null;
   if (orderError) throw orderError;
   // Non-atomic gap: the delivery can be reassigned/expired between the select and
   // the RPC. A null order means it's no longer this driver's — treat as no active
@@ -262,14 +259,16 @@ export async function getActiveDelivery(
       .in('status', [...RIDER_HELD_STATUSES])
       .maybeSingle();
     if (mate) {
-      const { data: mateOrder } = await supabase.rpc('get_driver_order', {
-        p_delivery_id: (mate as { id: string }).id,
-      });
+      const mateId = (mate as { id: string }).id;
+      const [{ data: mateOrder }, mateAssignment] = await Promise.all([
+        supabase.rpc('get_driver_order', { p_delivery_id: mateId }),
+        getLiveAssignment(supabase, mateId),
+      ]);
       if (mateOrder) {
         batchMate = {
           ...(mate as Record<string, unknown>),
           order: mateOrder,
-          assignment: await getLiveAssignment(supabase, (mate as { id: string }).id),
+          assignment: mateAssignment,
         };
       }
     }
@@ -277,7 +276,7 @@ export async function getActiveDelivery(
   return {
     ...data,
     order,
-    assignment: await getLiveAssignment(supabase, row.id),
+    assignment,
     batch_mate: batchMate,
   };
 }

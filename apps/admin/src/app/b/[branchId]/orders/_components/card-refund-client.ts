@@ -2,7 +2,7 @@
 // payment. The rules both depend on are in card-refund.ts, where they are tested.
 
 import { getBrowserClient } from '@favornoms/database/client';
-import { getSupabaseEnv } from '@favornoms/database/env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '@favornoms/database/env';
 import {
   cancelOutcomeFromRefund,
   isStripeCardPayment,
@@ -51,7 +51,7 @@ async function postStripeRefund<T extends { ok: true }>(
     const accessToken = session.session?.access_token;
     if (!accessToken) return { ok: false, status: 401, body: { error: 'auth_required' } };
     const { url, publishableKey } = getSupabaseEnv();
-    const res = await fetch(`${url}/functions/v1/stripe-refund`, {
+    const res = await fetch(`${url}/functions/v1/stripe-refund?${FUNCTION_REGION_QUERY}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -85,13 +85,16 @@ async function landing(): Promise<string> {
   // The platform owner lands on the platform console, even when the account also holds a staff
   // row somewhere (owner@test.com owns the demo restaurant): the console is their home, and it
   // links to every restaurant. A deep link (/login?next=/b/…) still goes where it points.
-  if (await isPlatformAdmin(supabase)) return '/platform';
-
-  const { data: memberships } = await supabase
-    .from('staff_members')
-    .select('branch_id, restaurant_id, role')
-    .eq('user_id', userData.user.id)
-    .eq('status', 'active');
+  // The memberships are read beside the check; the check still wins.
+  const [platformAdmin, { data: memberships }] = await Promise.all([
+    isPlatformAdmin(supabase),
+    supabase
+      .from('staff_members')
+      .select('branch_id, restaurant_id, role')
+      .eq('user_id', userData.user.id)
+      .eq('status', 'active'),
+  ]);
+  if (platformAdmin) return '/platform';
 
   if (!memberships || memberships.length === 0) {
     // Someone invited to a restaurant who signed in without the link (it was used up, or they

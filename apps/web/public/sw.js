@@ -50,7 +50,10 @@
 // address, the one it is linked by. NO_STORE_NAV and tenantRoot() read both, so a short address's
 // /orders and /account pages are never written down, its offline fallback is its own menu, and a
 // notification tap finds its windows. The bump drops pages cached under the old rules.
-const CACHE_VERSION = 'favornoms-web-v7';
+//
+// v8 — navigation preload: the HTML request starts while this worker boots instead of after, so
+// a launch no longer waits for the worker thread first.
+const CACHE_VERSION = 'favornoms-web-v8';
 
 // Icons only. Deliberately no HTML: see (2) above.
 // The 512px and maskable icons are fetched on demand (install, the manifest): precaching them
@@ -121,14 +124,14 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
+    Promise.all([
+      caches.keys().then((keys) =>
         // Everything from an older CACHE_VERSION goes, which is how a device on v3 sheds the
         // precached platform landing page and the unbounded v3 asset cache in one step.
         Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))),
-      )
-      .then(() => self.clients.claim()),
+      ),
+      self.registration.navigationPreload && self.registration.navigationPreload.enable(),
+    ]).then(() => self.clients.claim()),
   );
 });
 
@@ -261,15 +264,26 @@ self.addEventListener('fetch', (event) => {
   // Returning without respondWith lets the browser perform the request normally.
   if (url.origin !== self.location.origin) return;
 
-  // Same-origin API and auth routes are live data — never serve them from cache.
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
+  // Same-origin API and auth routes are live data — never serve them from cache. A navigation to
+  // one (the sign-in callback) was already sent by navigation preload, so it is answered with that
+  // response rather than left to the browser to send again: a sign-in code is good only once.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) {
+    if (req.mode === 'navigate') {
+      event.respondWith(Promise.resolve(event.preloadResponse).then((r) => r || fetch(req)));
+    }
+    return;
+  }
 
   // Network-first for HTML navigation and the per-tenant manifest, so the shell is never stale:
   // prices, sold-out badges and opening hours are rendered on the server, and a cached shell is
   // a cached menu. The cache copy exists only to open offline.
   if (req.mode === 'navigate' || url.pathname.endsWith('.webmanifest')) {
+    const network =
+      req.mode === 'navigate'
+        ? Promise.resolve(event.preloadResponse).then((r) => r || fetch(req))
+        : fetch(req);
     event.respondWith(
-      fetch(req)
+      network
         .then((res) => {
           // Only successful, complete responses are worth keeping — a cached 404 or a redirect
           // to sign-in is a worse offline experience than the fallback below.

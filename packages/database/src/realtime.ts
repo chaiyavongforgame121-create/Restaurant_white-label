@@ -43,6 +43,11 @@ export interface UseRealtimeOptions {
   refetch?: () => void | Promise<void>;
   /** Set false to tear the subscription down (e.g. while a branch id is unknown). */
   enabled?: boolean;
+  /**
+   * Also read once on mount, alongside the socket join rather than after SUBSCRIBED. For
+   * screens with no server-rendered first read; the SUBSCRIBED catch-up read still runs.
+   */
+  refetchOnMount?: boolean;
 }
 
 const MAX_BACKOFF_MS = 30_000;
@@ -77,6 +82,7 @@ export function useRealtime({
   onChange,
   refetch,
   enabled = true,
+  refetchOnMount = false,
 }: UseRealtimeOptions): { healthy: boolean } {
   const [healthy, setHealthy] = React.useState(true);
 
@@ -222,6 +228,7 @@ export function useRealtime({
     };
 
     void connect();
+    if (refetchOnMount) scheduleRefetch(0);
 
     // A backgrounded tab's socket is usually dead by the time it comes back, and the
     // browser does not always tell us. Re-reading on focus is cheap and covers it.
@@ -241,7 +248,7 @@ export function useRealtime({
       window.removeEventListener('online', wake);
       if (current) void supabase.removeChannel(current);
     };
-  }, [channel, tablesKey, enabled, instanceId]);
+  }, [channel, tablesKey, enabled, instanceId, refetchOnMount]);
 
   return { healthy };
 }

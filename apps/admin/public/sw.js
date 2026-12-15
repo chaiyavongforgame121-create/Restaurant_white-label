@@ -23,13 +23,15 @@
 // only changes what FUTURE requests do. A till mid-sale or the kitchen board mid-rush is never
 // restarted under someone's hands; a new build is announced with a Reload button instead.
 //
-// No navigation preload, on purpose: with it on, the browser sends its preload request for EVERY
-// navigation, including the ones this worker lets pass (/auth/callback, /auth/confirm/verify),
-// and then requests them again itself. A one-time sign-in code spent by the discarded preload
-// leaves the real request with nothing to exchange.
+// Navigation preload is on, so a page load's request starts while this worker boots, not after.
+// The browser sends its preload for EVERY navigation, the ones this worker otherwise lets pass
+// (/auth/callback, /auth/confirm/verify) included, so those are answered with the preload's
+// response and never requested again: a one-time sign-in code spent by a discarded preload would
+// leave the real request with nothing to exchange. Nothing is stored either way.
 //
 // Bump CACHE_VERSION to drop everything an older worker stored (activate deletes other caches).
-const CACHE_VERSION = 'favornoms-admin-v1';
+// v2: navigation preload.
+const CACHE_VERSION = 'favornoms-admin-v2';
 
 // About one build's worth of chunks plus the icons. Cache.keys() is insertion order, so trimming
 // from the front drops the oldest entries: in practice the previous deploy's chunks.
@@ -38,7 +40,7 @@ const MAX_ENTRIES = 200;
 const IMMUTABLE_PREFIX = '/_next/static/';
 // Files in public/: icons and favicons at the root, the loading splash under /brand/.
 const PUBLIC_FILE = /^\/(?:brand\/)?[^/]+\.(?:png|jpe?g|gif|webp|avif|svg|ico)$/i;
-// Live data and sign-in. Never answered by this worker, offline page included.
+// Live data and sign-in. Never stored and never given the offline page.
 const PASS_PREFIXES = ['/api/', '/auth/'];
 
 /** The data request behind a client-side navigation (Next's React Server Components payload). */
@@ -54,7 +56,7 @@ function isRscRequest(url, headers) {
 
 /**
  * How a request is answered:
- *   'pass'      - not at all; the browser does exactly what it would do with no worker;
+ *   'pass'      - as if there were no worker (a GET page load gets its navigation preload's response);
  *   'navigate'  - from the network; the inline offline page if the network is gone; never stored;
  *   'immutable' - from the cache, else the network (and then stored);
  *   'public'    - from the network (and then stored), else the cache.
@@ -142,6 +144,8 @@ async function fromCache(request) {
 
 async function navigate(event) {
   try {
+    const pre = await event.preloadResponse;
+    if (pre) return pre;
     return await fetch(event.request);
   } catch {
     return offlineResponse();
@@ -177,17 +181,23 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    Promise.all([
+      caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))),
+      self.registration.navigationPreload && self.registration.navigationPreload.enable(),
+    ]).then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  const strategy = strategyFor(event.request);
+  const req = event.request;
+  const strategy = strategyFor(req);
   if (strategy === 'navigate') event.respondWith(navigate(event));
   else if (strategy === 'immutable') event.respondWith(cacheFirst(event));
   else if (strategy === 'public') event.respondWith(networkFirst(event));
+  // A page load that passes (a sign-in link) was already sent by navigation preload: answered with
+  // that response, not sent twice (see the top of this file).
+  else if (req.mode === 'navigate' && req.method === 'GET') {
+    event.respondWith(Promise.resolve(event.preloadResponse).then((pre) => pre || fetch(req)));
+  }
   // 'pass': no respondWith, so the browser handles it as if there were no worker.
 });

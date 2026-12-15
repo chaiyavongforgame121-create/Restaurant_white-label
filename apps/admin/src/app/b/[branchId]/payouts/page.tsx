@@ -33,7 +33,10 @@ export default async function PayoutsPage({ params }: Props) {
   // Riders' bank details and what they are owed: drivers.manage, the capability the sidebar
   // entry has always asked for. The page itself never checked one, so anyone past the
   // back-office gate could read it by URL.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/payouts`);
+  const { supabase, branch, can, subscription } = await getBranchAccess(
+    branchId,
+    `/b/${branchId}/payouts`,
+  );
   if (!can('drivers.manage')) return <PageAccessDenied area="payouts" branchName={branch.name} />;
   const [t, locale] = await Promise.all([getTranslations('payouts'), getLocale()]);
   const intlLocale = intlLocaleFor(isUiLocale(locale) ? locale : DEFAULT_UI_LOCALE);
@@ -43,7 +46,7 @@ export default async function PayoutsPage({ params }: Props) {
   // This screen never asked whether the branch delivers, so it worked for any branch by URL.
   // The question is asked for THIS branch, and the locked screen names the branch and says
   // why: its delivery switch is off, or the restaurant does not have delivery right now.
-  const gate = await resolveDeliveryGate(supabase, branchId);
+  const gate = await resolveDeliveryGate(supabase, branchId, subscription.entitlements);
   const branchName = branch.name;
 
   // Pending rows get their own unbounded query — they linger while newer requests

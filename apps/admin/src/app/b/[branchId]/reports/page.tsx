@@ -19,7 +19,10 @@ export default async function ReportsPage({ params, searchParams }: Props) {
   // and get_branch_reports only ever gated on branch membership — so a cook or cashier who
   // typed it in got the whole sales picture. The six section RPCs gate on the capability;
   // this check is what turns that into a card instead of a raw 42501.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/reports`);
+  const { supabase, branch, can, subscription } = await getBranchAccess(
+    branchId,
+    `/b/${branchId}/reports`,
+  );
   if (!can('reports.view')) {
     const t = await getTranslations('reports');
     return (
@@ -30,15 +33,10 @@ export default async function ReportsPage({ params, searchParams }: Props) {
     );
   }
 
-  // getBranchAccess reads only id/name/restaurant_id. Reports needs the branch's clock, so
-  // a day means the merchant's day, and the currency it actually charges in.
-  const { data: detail } = await supabase
-    .from('branches')
-    .select('timezone, settings')
-    .eq('id', branchId)
-    .maybeSingle();
-  const timezone = detail?.timezone ?? 'America/New_York';
-  const settings = (detail?.settings ?? {}) as Record<string, unknown>;
+  // Reports needs the branch's clock, so a day means the merchant's day, and the currency it
+  // actually charges in. getBranchAccess brings both.
+  const timezone = branch.timezone ?? 'America/New_York';
+  const settings = (branch.settings ?? {}) as Record<string, unknown>;
   const currency = typeof settings.currency === 'string' ? settings.currency : 'USD';
 
   const now = new Date();
@@ -47,7 +45,7 @@ export default async function ReportsPage({ params, searchParams }: Props) {
   // entitlement check — so a branch that does not deliver got a full delivery report. It is
   // the branch's own answer now, and the section says so, and why, rather than disappearing
   // without a word (a merchant whose other branches deliver would read that as a bug).
-  const gate = await resolveDeliveryGate(supabase, branchId);
+  const gate = await resolveDeliveryGate(supabase, branchId, subscription.entitlements);
   const sections = await getReportSections(supabase, branchId, range, gate.delivers);
 
   return (

@@ -1,6 +1,6 @@
 import type { FavornomsClient } from '../client-type';
 import type { Database } from '../types';
-import { getSupabaseEnv } from '../env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '../env';
 
 // Card payments through Stripe Connect (docs/PAYMENTS-STRIPE-CONNECT-2026-09-24.md): which
 // Stripe account each branch is paid into, and the calls the admin makes to connect one.
@@ -105,7 +105,7 @@ export async function callStripeConnect(
   const { url, publishableKey } = getSupabaseEnv();
   let res: Response;
   try {
-    res = await fetch(`${url}/functions/v1/stripe-connect-onboard`, {
+    res = await fetch(`${url}/functions/v1/stripe-connect-onboard?${FUNCTION_REGION_QUERY}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -1,5 +1,4 @@
 import { getTranslations } from 'next-intl/server';
-import { getEntitlementsForBranch, isPlatformAdmin } from '@favornoms/database/queries';
 import { getBranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { branchMenuLink } from '../qr/_lib/menu-url';
@@ -14,7 +13,13 @@ export default async function BrandsPage({ params }: Props) {
   // editor and the Add branch button, which opens a paid branch seat. Ask for the same
   // capability the sidebar and the brands RLS policies use. The Add branch button itself is the
   // owner's alone (canCreateBranch below).
-  const { supabase, user, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/brands`);
+  const {
+    supabase,
+    user,
+    branch,
+    can,
+    subscription: { entitlements, platformAdmin },
+  } = await getBranchAccess(branchId, `/b/${branchId}/brands`);
   if (!can('brand.edit')) {
     return (
       <AccessDenied
@@ -24,7 +29,7 @@ export default async function BrandsPage({ params }: Props) {
     );
   }
 
-  const [brandsRes, branchesRes, restaurantRes, entitlements, myRowsRes, platformAdmin] = await Promise.all([
+  const [brandsRes, branchesRes, restaurantRes, myRowsRes] = await Promise.all([
     supabase
       .from('brands')
       .select(
@@ -43,14 +48,12 @@ export default async function BrandsPage({ params }: Props) {
       .select('id, name, slug, storefront, brand_settings, owner_user_id')
       .eq('id', branch.restaurant_id)
       .maybeSingle(),
-    getEntitlementsForBranch(supabase, branchId),
     supabase
       .from('staff_members')
       .select('role, branch_id')
       .eq('user_id', user.id)
       .eq('restaurant_id', branch.restaurant_id)
       .eq('status', 'active'),
-    isPlatformAdmin(supabase),
   ]);
 
   // The restaurant row (storefront defaults) and the brand are shared by every branch, so their

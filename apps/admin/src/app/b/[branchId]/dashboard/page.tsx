@@ -12,7 +12,6 @@ import {
 import {
   branchDayKey,
   getBillingOverview,
-  getEntitlementsForBranch,
   loadBranchDashboard,
   shiftDayKey,
 } from '@favornoms/database/queries';
@@ -102,7 +101,7 @@ export default async function DashboardPage({ params }: Props) {
   // This page used to take a raw server client, so it had no capability set and no branch
   // name — it could neither hide a bucket a narrower role may not read nor say whose
   // branch it was reporting on.
-  const { supabase, branch, can, role } = await getBranchAccess(
+  const { supabase, branch, can, role, subscription } = await getBranchAccess(
     branchId,
     `/b/${branchId}/dashboard`,
   );
@@ -121,7 +120,8 @@ export default async function DashboardPage({ params }: Props) {
   // No item cap and no orders/month cap exist any more (owner decision
   // 2026-07-25), so the old "10/30 items used" nag is gone. What is worth
   // surfacing here is the trial clock — it is the only thing that expires.
-  const entitlements = await getEntitlementsForBranch(supabase, branchId);
+  // getBranchAccess already read them for this branch, this request; this page auto-refreshes.
+  const { entitlements } = subscription;
   const trialDays = trialDaysLeft(entitlements);
   // Resolved FOR this branch, so `delivery` is this branch's answer and not the
   // restaurant's: delivery is in the plan at every branch, behind a free switch in branch

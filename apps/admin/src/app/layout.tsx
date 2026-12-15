@@ -6,6 +6,7 @@ import { DialogProvider, ThemeProvider, UiLocaleProvider } from '@favornoms/ui';
 import { DEFAULT_UI_LOCALE, isUiLocale } from '@favornoms/shared';
 import { AdminInstallPrompt } from '@/components/install-prompt';
 import { ServiceWorkerRegistrar } from '@/components/service-worker';
+import { pickMessages, ROOT_NAMESPACES } from '@/i18n/sections';
 import './globals.css';
 
 // Vietnamese needs Inter's extended subset; Thai has no glyphs in Inter, so it gets its own family,
@@ -68,7 +69,8 @@ const CAPTURE_INSTALL_PROMPT = `!function(){var w=window;w.__bipEvent=null;w.add
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
-  const messages = await getMessages();
+  // Only what the pages outside the four sections use; each section layout sends its own.
+  const messages = pickMessages(await getMessages(), ROOT_NAMESPACES);
   // ThemeProvider's blocking script stamps `.dark` on <html> before first paint, so the
   // client sees a class the server never rendered; without suppressHydrationWarning React
   // logs a hydration mismatch on every dark-mode load.

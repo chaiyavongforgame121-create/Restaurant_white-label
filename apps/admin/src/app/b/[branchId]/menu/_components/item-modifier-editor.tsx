@@ -357,18 +357,17 @@ export const ItemModifierEditor = React.forwardRef<
   const persistDraft = React.useCallback(
     async (newItemId: string): Promise<{ error?: string }> => {
       const supabase = getBrowserClient();
-      let skipped: string | undefined;
-      for (const step of draftSteps(groups)) {
+      // The groups are independent, so they are saved at once; each keeps its own order inside.
+      const results = await Promise.allSettled(draftSteps(groups).map(async (step): Promise<{ error?: string; skipped?: string }> => {
         if (step.kind === 'link') {
           const { error: le } = await supabase
             .from('menu_item_modifiers')
             .insert({ menu_item_id: newItemId, modifier_group_id: step.groupId, display_order: step.position });
-          if (!le) continue;
+          if (!le) return {};
           // Deleted from Modifier groups since it was picked: the dish's other groups still go on.
           if (isGroupGone(le)) {
             console.error('[menu] link option group failed', le);
-            skipped ??= t('modifiers.library.goneNamed', { group: step.name || t('modifiers.library.unnamed') });
-            continue;
+            return { skipped: t('modifiers.library.goneNamed', { group: step.name || t('modifiers.library.unnamed') }) };
           }
           return { error: errorText('link option group', le) };
         }
@@ -404,7 +403,14 @@ export const ItemModifierEditor = React.forwardRef<
         const { error: le } = await supabase
           .from('menu_item_modifiers')
           .insert({ menu_item_id: newItemId, modifier_group_id: groupId, display_order: step.position });
-        if (le) return { error: errorText('link option group', le) };
+        return le ? { error: errorText('link option group', le) } : {};
+      }));
+      // Reported as the one-at-a-time loop did: the first failure in step order, else the first skip.
+      let skipped: string | undefined;
+      for (const r of results) {
+        if (r.status === 'rejected') throw r.reason;
+        if (r.value.error) return { error: r.value.error };
+        skipped ??= r.value.skipped;
       }
       return skipped ? { error: skipped } : {};
     },

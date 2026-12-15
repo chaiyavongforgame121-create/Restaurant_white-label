@@ -10,7 +10,7 @@ import { DriverInstallPrompt } from '@/components/install-prompt';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin', 'vietnamese'], variable: '--font-sans', display: 'swap' });
-const notoThai = Noto_Sans_Thai({ subsets: ['thai'], variable: '--font-thai', display: 'swap' });
+const notoThai = Noto_Sans_Thai({ subsets: ['thai'], variable: '--font-thai', display: 'swap', preload: false });
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('shell');

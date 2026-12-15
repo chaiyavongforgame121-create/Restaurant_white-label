@@ -22,3 +22,7 @@ export function getSupabaseEnv(): SupabaseEnv {
   }
   return { url, publishableKey };
 }
+
+// The DB is in us-east-1. A query param, not the x-region header or invoke's `region` option:
+// no function's Access-Control-Allow-Headers lists x-region, so the browser preflight would fail.
+export const FUNCTION_REGION_QUERY = 'forceFunctionRegion=us-east-1';

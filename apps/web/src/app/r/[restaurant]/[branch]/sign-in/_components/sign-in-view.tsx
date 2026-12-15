@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { motion } from 'framer-motion';
 import { ChefHat, Lock, Phone, ShieldCheck } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
+import { FUNCTION_REGION_QUERY } from '@favornoms/database/env';
 import { Button, Card, GoogleMark } from '@favornoms/ui';
 import {
   countryDialsFor,
@@ -135,7 +136,7 @@ export function SignInView({
     }
     setLoading(true);
     const supabase = getBrowserClient();
-    const { data, error: fnErr } = await supabase.functions.invoke('customer-auth', {
+    const { data, error: fnErr } = await supabase.functions.invoke(`customer-auth?${FUNCTION_REGION_QUERY}`, {
       body: {
         mode: phoneMode === 'register' ? 'signup' : 'login',
         phone: toE164(phone, country),

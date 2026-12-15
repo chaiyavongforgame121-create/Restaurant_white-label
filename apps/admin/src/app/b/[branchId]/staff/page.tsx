@@ -1,5 +1,4 @@
 import { getTranslations } from 'next-intl/server';
-import { isPlatformAdmin } from '@favornoms/database/queries';
 import { getBranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { StaffView } from './_components/staff-view';
@@ -13,7 +12,7 @@ export default async function StaffPage({ params }: Props) {
   // Handing out access is the one thing a day-to-day manager should not be able to do:
   // the page was previously reachable by anyone who cleared the back-office gate, so a
   // manager could invite themselves a second, higher-privileged account.
-  const { supabase, branch, can, role, user } = await getBranchAccess(
+  const { supabase, branch, can, role, user, subscription } = await getBranchAccess(
     branchId,
     `/b/${branchId}/staff`,
   );
@@ -33,7 +32,7 @@ export default async function StaffPage({ params }: Props) {
   // manages. It used to show everyone as "members at <this branch>", so Food Thai Thai listed
   // Hamburger's cashier and kitchen as its own. RLS still returns every branch's rows to anyone
   // with staff.manage somewhere in the restaurant, so the other teams are filtered below.
-  const [{ data: staff }, { data: branches }, { data: restaurant }, platformAdmin] =
+  const [{ data: staff }, { data: branches }, { data: restaurant }] =
     await Promise.all([
       supabase
         .from('staff_members')
@@ -50,10 +49,10 @@ export default async function StaffPage({ params }: Props) {
         .select('owner_user_id')
         .eq('id', branch.restaurant_id)
         .maybeSingle(),
-      // set_staff_role counts a platform admin working as support as the owner; invite-staff does
-      // not, so this only widens the role controls (roleChangeViewer), not the invite form.
-      isPlatformAdmin(supabase),
     ]);
+  // set_staff_role counts a platform admin working as support as the owner; invite-staff does
+  // not, so this only widens the role controls (roleChangeViewer), not the invite form.
+  const { platformAdmin } = subscription;
 
   // set_staff_branch_scope lets only an owner change an admin's branch access. The
   // restaurant's owner_user_id counts as the owner even without an owner staff row, the same

@@ -7,6 +7,7 @@ import {
   agingTierKey,
   batchGroups,
   boardHealth,
+  deliveryChangedForBoard,
   dishStationKeys,
   dueTimeLabel,
   eightySixTargets,
@@ -36,6 +37,7 @@ import {
   stationStats,
   withDishStation,
   workStartedMs,
+  type Delivery,
   type Order,
   type OrderItem,
 } from './kitchen-model';
@@ -458,6 +460,27 @@ describe('sold-out strip', () => {
     const one = mergeSoldOut([], { id: 'm1', name: 'Pad Thai', sold_out_until: later }, now);
     expect(mergeSoldOut(one, { id: 'm1', name: 'Pad Thai', sold_out_until: later, is_active: false }, now)).toEqual([]);
     expect(mergeSoldOut([], { id: 'm2', name: 'Soup', sold_out_until: later, is_active: false }, now)).toEqual([]);
+  });
+});
+
+describe('delivery realtime rows', () => {
+  const held: Delivery = {
+    id: 'd1', status: 'assigned', driver_id: 'r1', accepted_at: '2026-09-18T12:00:00+00:00',
+    dispatch_history: [{ type: 'offer', at: '2026-09-18T11:59:00+00:00' }],
+  };
+
+  it('ignores a GPS ping: only columns a card shows count', () => {
+    const ping = { ...held, dispatch_history: [{ type: 'offer', at: '2026-09-18T11:59:00+00:00' }], lat: 13.7, lng: 100.5 };
+    expect(deliveryChangedForBoard(held, ping as Partial<Delivery>)).toBe(false);
+    // Keys the payload leaves out are not a change either.
+    expect(deliveryChangedForBoard(held, { id: 'd1' })).toBe(false);
+  });
+
+  it('sees a change to a shown column, the dispatch log, or a first row', () => {
+    expect(deliveryChangedForBoard(held, { ...held, status: 'picked_up' })).toBe(true);
+    expect(deliveryChangedForBoard(held, { ...held, batch_seq: 2 })).toBe(true);
+    expect(deliveryChangedForBoard(held, { ...held, dispatch_history: [] })).toBe(true);
+    expect(deliveryChangedForBoard(undefined, { id: 'd1' })).toBe(true);
   });
 });
 

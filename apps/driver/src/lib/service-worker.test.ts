@@ -54,6 +54,7 @@ function loadWorker({ now = T0, caches = fakeCaches(), failShows = 0 }: WorkerOp
   const shown: Shown[] = [];
   const posted: unknown[] = [];
   let failuresLeft = failShows;
+  let preloadEnabled = 0;
   const self = {
     addEventListener: (type: string, fn: (event: unknown) => void) => handlers.set(type, fn),
     location: { origin: 'https://driver.example' },
@@ -85,6 +86,11 @@ function loadWorker({ now = T0, caches = fakeCaches(), failShows = 0 }: WorkerOp
         shown.push(n);
       },
       getNotifications: async () => shown.filter((n) => !n.closed),
+      navigationPreload: {
+        enable: async () => {
+          preloadEnabled += 1;
+        },
+      },
     },
     clients: {
       matchAll: async () => [{ postMessage: (message: unknown) => posted.push(message) }],
@@ -118,14 +124,14 @@ function loadWorker({ now = T0, caches = fakeCaches(), failShows = 0 }: WorkerOp
   const push = (payload: unknown) => dispatch('push', { data: { json: () => payload, text: () => JSON.stringify(payload) } });
   const message = (data: unknown) => dispatch('message', { data });
   const open = () => shown.filter((n) => !n.closed);
-  return { dispatch, push, message, shown, open, posted, now, clock, caches };
+  return { dispatch, push, message, shown, open, posted, now, clock, caches, preloadEnabled: () => preloadEnabled };
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe('driver service worker: offers', () => {
   it('bumps the cache version so installed phones take this worker', () => {
-    expect(SOURCE).toMatch(/const CACHE_VERSION = 'favornoms-driver-v6'/);
+    expect(SOURCE).toMatch(/const CACHE_VERSION = 'favornoms-driver-v7'/);
   });
 
   it('shows an offer that alerts, and tells the open app about it', async () => {
@@ -313,5 +319,34 @@ describe('driver service worker: an offer answered in the app before its push ar
     storage.stores.set('favornoms-driver-v5', new Map());
     await w.dispatch('activate', {});
     expect([...storage.stores.keys()]).toEqual(['favornoms-driver-offers-over']);
+  });
+});
+
+describe('driver service worker: navigation preload', () => {
+  /** A page load as the browser hands it over, with the response its preload already got. */
+  const navigate = async (w: ReturnType<typeof loadWorker>, p: string, sent: Response) => {
+    const answer: { promise: Promise<Response> | null } = { promise: null };
+    await w.dispatch('fetch', {
+      request: { method: 'GET', url: `https://driver.example${p}`, mode: 'navigate' },
+      preloadResponse: Promise.resolve(sent),
+      respondWith: (r: Promise<Response>) => {
+        answer.promise = r;
+      },
+    });
+    return answer.promise ? await answer.promise : null;
+  };
+
+  it('is turned on when the worker takes over', async () => {
+    const w = loadWorker();
+    await w.dispatch('activate', {});
+    expect(w.preloadEnabled()).toBe(1);
+  });
+
+  it('answers a page load, and an /api/ or /auth/ one, with the request the browser already sent', async () => {
+    const w = loadWorker();
+    for (const p of ['/app/home', '/auth/callback?code=x', '/api/x']) {
+      const sent = new Response('ok');
+      expect(await navigate(w, p, sent), p).toBe(sent);
+    }
   });
 });

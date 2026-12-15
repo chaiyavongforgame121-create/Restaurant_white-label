@@ -1,5 +1,6 @@
 import type { FavornomsClient } from '../client-type';
 import type { Database } from '../types';
+import { FUNCTION_REGION_QUERY } from '../env';
 
 type DeliveryStatus = Database['public']['Enums']['delivery_status'];
 type OrderStatus = Database['public']['Enums']['order_status'];
@@ -274,7 +275,7 @@ export async function invokeDispatchDriver(
 ): Promise<DispatchDriverReply> {
   const base = 'deliveryId' in target ? { delivery_id: target.deliveryId } : { order_id: target.orderId };
   try {
-    const result = await supabase.functions.invoke('dispatch-driver', {
+    const result = await supabase.functions.invoke(`dispatch-driver?${FUNCTION_REGION_QUERY}`, {
       body: restart ? { ...base, reset: true } : base,
     });
     const { data, error } = result;

@@ -3,7 +3,7 @@ import { getServerClient } from '@favornoms/database/server';
 import { resolveScheduleDelivery } from '@/lib/schedule-delivery';
 import { listCategories, listMenuItems } from '@favornoms/database/queries';
 import { sortItemsInMenuOrder } from '@favornoms/shared';
-import { resolveStorefrontStatus, resolveTenant, storefrontNames } from '@/lib/tenant';
+import { resolveStorefrontStatus, resolveStorefrontVersion, resolveTenant, storefrontNames } from '@/lib/tenant';
 import type { ComboRow } from './_components/combo-sheet';
 import { MenuView } from './_components/menu-view';
 import { SuspendedStorefront } from './_components/suspended-storefront';
@@ -62,6 +62,8 @@ export default async function MenuPage({ params, searchParams }: Props) {
     effectivePriceCheck,
     hhCheck,
     tableCheck,
+    scheduleDelivery,
+    version,
   ] = await Promise.all([
     listCategories(supabase, tenant.branch.id),
     listMenuItems(supabase, tenant.branch.id),
@@ -81,6 +83,10 @@ export default async function MenuPage({ params, searchParams }: Props) {
     tableToken
       ? rpcAny('resolve_table_qr', { p_token: tableToken })
       : Promise.resolve({ data: null }),
+    resolveScheduleDelivery(supabase, tenant.branch.id, status),
+    // React-cached: resolveTenant above already read it. The tenant's own slugs, as the browser
+    // asked with, so a renamed address still finds its counter.
+    resolveStorefrontVersion(tenant.restaurant.slug, tenant.branch.slug),
   ]);
   // In the admin's order: category by category, then dish by dish. display_order is a position
   // inside a category, so listing by it alone interleaved every category's first dishes.
@@ -159,7 +165,6 @@ export default async function MenuPage({ params, searchParams }: Props) {
     })
     .filter((hh) => hh.appliesToAll || hh.items.length > 0);
 
-  const scheduleDelivery = await resolveScheduleDelivery(supabase, tenant.branch.id, status);
   // is_branch_open, read once by resolveScheduleDelivery: inside opening hours. Pickup and delivery
   // may each keep their own hours (pickupOpenNow, canDeliverNow), so a branch closed here may still
   // be taking pickups or deliveries. A failed read counts as open there, as it did when this page
@@ -228,6 +233,12 @@ export default async function MenuPage({ params, searchParams }: Props) {
         heroUrl={tenant.storefront.heroUrl}
         heroTitle={tenant.storefront.heroTitle}
         heroSubtitle={tenant.storefront.heroSubtitle}
+        // The server already knows whether storefront_versions answers, so the menu listens to it
+        // alone without asking again from the browser.
+        versionsLive={version.known}
+        // branches.timezone for "Sold out until" times, so the browser does not read it again. An
+        // unread status carries a placeholder zone, so the browser still reads the real one then.
+        timeZone={status.known ? status.timezone : undefined}
       />
     </>
   );

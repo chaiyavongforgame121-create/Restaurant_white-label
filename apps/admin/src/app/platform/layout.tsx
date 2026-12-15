@@ -1,5 +1,8 @@
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages } from 'next-intl/server';
 import { getServerClient } from '@favornoms/database/server';
 import { listBillingRequests } from '@favornoms/database/queries';
+import { pickMessages, PLATFORM_NAMESPACES } from '@/i18n/sections';
 import { PendingRequestsProvider } from './_components/pending-requests';
 
 // A layout, not a per-page read: it renders once for every /platform route, and
@@ -15,5 +18,13 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   // confirms the payment — nobody here has to decide it, so it does not light the badge
   // or the dashboard's "waiting for a decision" line. It is still listed on Requests.
   const waiting = pending.filter((r) => r.rail !== 'stripe').length;
-  return <PendingRequestsProvider count={waiting}>{children}</PendingRequestsProvider>;
+  // The console's own message sections only, for its client components (i18n/sections).
+  return (
+    <NextIntlClientProvider
+      locale={await getLocale()}
+      messages={pickMessages(await getMessages(), PLATFORM_NAMESPACES)}
+    >
+      <PendingRequestsProvider count={waiting}>{children}</PendingRequestsProvider>
+    </NextIntlClientProvider>
+  );
 }

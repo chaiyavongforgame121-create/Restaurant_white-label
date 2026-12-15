@@ -1,6 +1,6 @@
 import { sortOrderLines } from '@favornoms/shared';
 import type { FavornomsClient } from '../client-type';
-import { getSupabaseEnv } from '../env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '../env';
 
 export interface PlaceOrderInput {
   branch_id: string;
@@ -123,7 +123,7 @@ export async function placeOrder(
   const accessToken = session?.session?.access_token;
 
   const { url, publishableKey } = getSupabaseEnv();
-  const res = await fetch(`${url}/functions/v1/place-order`, {
+  const res = await fetch(`${url}/functions/v1/place-order?${FUNCTION_REGION_QUERY}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

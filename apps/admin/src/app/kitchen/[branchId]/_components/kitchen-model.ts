@@ -49,6 +49,25 @@ export interface Delivery {
   dispatch_history?: unknown;
   driver?: { id: string; full_name: string | null } | null;
 }
+
+/** The delivery columns a card reads (Delivery above, minus the embed the payload never carries).
+ *  A column the board starts showing must be added here too, or it waits for the next read. */
+const BOARD_DELIVERY_FIELDS = [
+  'id', 'status', 'driver_id', 'accepted_at', 'batch_id', 'batch_seq', 'offer_expires_at',
+  'dispatch_state', 'dispatch_round_started_at',
+] as const;
+
+/** Does a deliveries realtime row change anything the board shows? A rider on a job rewrites the
+ *  row with GPS every 3 s, and no card shows those columns. Only the keys the payload carries
+ *  count; with no delivery held yet, any row is news. */
+export function deliveryChangedForBoard(held: Delivery | null | undefined, payload: Partial<Delivery>): boolean {
+  if (!held) return true;
+  const h = held as unknown as Record<string, unknown>;
+  const p = payload as Record<string, unknown>;
+  if (BOARD_DELIVERY_FIELDS.some((key) => key in p && p[key] !== h[key])) return true;
+  return 'dispatch_history' in p && JSON.stringify(p.dispatch_history) !== JSON.stringify(h.dispatch_history);
+}
+
 export interface Order {
   id: string;
   order_number: string;

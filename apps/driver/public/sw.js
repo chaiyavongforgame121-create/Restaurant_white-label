@@ -68,7 +68,11 @@
 //     and a push for one of them is shown silently and closed at once.
 //  3. An offer with under OFFER_MIN_LEFT_MS left by this phone's clock is shown quietly: nobody
 //     can unlock a phone and answer in that time.
-const CACHE_VERSION = 'favornoms-driver-v6';
+//
+// v7 — navigation preload: a page load's request starts while this worker boots, not after. The
+// browser sends it for every navigation, so an /api/ or /auth/ one is answered with that response
+// rather than sent again (a sign-in code is good only once).
+const CACHE_VERSION = 'favornoms-driver-v7';
 
 // The offline path, and only the offline path: the shell a signed-in rider lands on, the
 // screen an expired session lands on, and the icons their tab and the manifest point at.
@@ -164,17 +168,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
+    Promise.all([
+      caches.keys().then((keys) =>
         // Everything from an older CACHE_VERSION goes, which is how a device on v2 sheds the
         // precached redirect at '/' and any 502 it swallowed.
         // The list of offers that are over is state, not a cached copy of anything: it stays.
         Promise.all(
           keys.filter((k) => k !== CACHE_VERSION && k !== OFFERS_OVER_CACHE).map((k) => caches.delete(k)),
         ),
-      )
-      .then(() => self.clients.claim()),
+      ),
+      self.registration.navigationPreload && self.registration.navigationPreload.enable(),
+    ]).then(() => self.clients.claim()),
   );
 });
 
@@ -520,12 +524,20 @@ self.addEventListener('fetch', (event) => {
   // Cross-origin (Supabase REST/Auth/Realtime, Mapbox) — never intercept. Dispatch offers and
   // delivery state MUST come from the network every time; caching them is what froze the app.
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) {
+    // Navigation preload already sent a page load here: answered with that, not sent twice.
+    if (req.mode === 'navigate') {
+      event.respondWith(Promise.resolve(event.preloadResponse).then((r) => r || fetch(req)));
+    }
+    return;
+  }
 
   // Network-first for navigation + manifest, cache only as an offline fallback.
   if (req.mode === 'navigate' || url.pathname.endsWith('.webmanifest')) {
+    const network =
+      req.mode === 'navigate' ? Promise.resolve(event.preloadResponse).then((r) => r || fetch(req)) : fetch(req);
     event.respondWith(
-      fetch(req)
+      network
         .then((res) => {
           cacheIfServable(event, req, res);
           return res;

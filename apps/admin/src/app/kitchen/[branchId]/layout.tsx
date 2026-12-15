@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { getMyStaffAccessRows } from '@favornoms/database/queries';
 import { getBranchAccess } from '@/lib/capabilities';
 import { branchTabIconsMetadata } from '@/lib/branch-app-icon';
@@ -7,6 +8,7 @@ import { BranchTabIcons } from '@/components/branch-tab-icons';
 import { AccessDenied } from '@/components/access-denied';
 import { StaffAccessWatcher } from '@/components/staff-access-watcher';
 import { SubscriptionEndedBanner, SubscriptionUnknownBanner } from '@/components/suspension-screen';
+import { KITCHEN_NAMESPACES, pickMessages } from '@/i18n/sections';
 
 interface Props {
   params: Promise<{ branchId: string }>;
@@ -41,18 +43,21 @@ export default async function KitchenLayout({ params, children }: Props) {
       initialRows={myRows}
     />
   );
+  // The board's own message sections only, for this screen's client components (i18n/sections).
+  const messages = pickMessages(await getMessages(), KITCHEN_NAMESPACES);
+  const locale = await getLocale();
 
   if (!can('kitchen.access')) {
     const t = await getTranslations('kitchen');
     return (
-      <>
+      <NextIntlClientProvider locale={locale} messages={messages}>
         <AccessDenied
           title={t('accessDenied.title')}
           reason={t('accessDenied.reason', { branch: branch.name })}
         />
         {watcher}
         <BranchTabIcons branchId={branchId} />
-      </>
+      </NextIntlClientProvider>
     );
   }
 
@@ -60,12 +65,14 @@ export default async function KitchenLayout({ params, children }: Props) {
   // The board paints its own full-height surface; this cream backstop matches it
   // so any overscroll/safe-area shows the same warm tone (never the dark app shell).
   return (
-    <div className="min-h-dynamic-screen" style={{ background: '#FCF3EA' }}>
-      {subscription.locked && <SubscriptionEndedBanner />}
-      {!subscription.known && <SubscriptionUnknownBanner />}
-      {children}
-      {watcher}
-      <BranchTabIcons branchId={branchId} />
-    </div>
+    <NextIntlClientProvider locale={locale} messages={messages}>
+      <div className="min-h-dynamic-screen" style={{ background: '#FCF3EA' }}>
+        {subscription.locked && <SubscriptionEndedBanner />}
+        {!subscription.known && <SubscriptionUnknownBanner />}
+        {children}
+        {watcher}
+        <BranchTabIcons branchId={branchId} />
+      </div>
+    </NextIntlClientProvider>
   );
 }

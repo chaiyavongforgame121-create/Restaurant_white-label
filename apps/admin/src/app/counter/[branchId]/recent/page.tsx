@@ -16,12 +16,7 @@ export default async function RecentOrdersPage({ params }: Props) {
   const { supabase, branch, can } = await getBranchAccess(branchId, `/counter/${branchId}/recent`, {
     whileLocked: 'ordersInProgress',
   });
-  const { data: branchDetail } = await supabase
-    .from('branches')
-    .select('address, settings')
-    .eq('id', branchId)
-    .maybeSingle();
-  const branchSettings = (branchDetail?.settings ?? {}) as Record<string, unknown>;
+  const branchSettings = (branch.settings ?? {}) as Record<string, unknown>;
   const currency = typeof branchSettings.currency === 'string' ? branchSettings.currency : 'USD';
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -54,7 +49,7 @@ export default async function RecentOrdersPage({ params }: Props) {
       branchId={branchId}
       orders={sorted as never[]}
       branchName={branch.name}
-      branchAddress={branchDetail?.address ?? null}
+      branchAddress={branch.address ?? null}
       currency={currency}
       canPrintReceipt={can('receipt.reprint') || can('orders.view')}
       // refund_order checks orders.refund at this branch; a cashier does not hold it, and a

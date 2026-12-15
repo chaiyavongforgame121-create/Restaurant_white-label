@@ -44,11 +44,10 @@ import {
 import { useRealtime } from '@favornoms/database/realtime';
 import { dishQuantityInCart, useCart, type OrderChannel } from '@/store/cart';
 import { useRequireAuth } from '@/components/auth/require-auth';
-import { useStorefrontAddress, useStorefrontBase } from '@/components/storefront-base';
-import { cssUrl } from '@/lib/css-url';
+import { useStorefrontBase } from '@/components/storefront-base';
 import { closedBannerKeys } from '@/lib/pickup-hours-copy';
-import { ComboArt, ComboSheet, type ComboRow as ComboRowType } from './combo-sheet';
-import { MenuItemSheet } from './menu-item-sheet';
+import { canOptimizeImage, ComboArt, ComboSheet, type ComboRow as ComboRowType } from './combo-sheet';
+import { clearItemSheetCache, MenuItemSheet } from './menu-item-sheet';
 import { OrderTypeGate } from './order-type-gate';
 import { BranchTimeZoneContext, useSoldOutText } from './sold-out';
 import { earliestSoldOutUntil } from './sold-out-time';
@@ -73,14 +72,10 @@ const LIVE_WAKE_MIN_AGE_MS = 60_000;
  * selected category, the cart, the order-type gate all survive it, which is why this is a
  * refresh and not a reload.
  */
-function useLiveStorefront(branchId: string, restaurantSlug: string, branchSlug: string) {
+function useLiveStorefront(branchId: string, versionsLive: boolean) {
   const router = useRouter();
   const lastRefresh = React.useRef(Date.now());
   const timer = React.useRef<number | null>(null);
-  // storefront_versions only exists once its migration is applied. Subscribing to a table the
-  // database does not have puts the channel in a CHANNEL_ERROR/backoff loop, so ask first;
-  // menu_items alone still carries price and availability either way.
-  const [versionsLive, setVersionsLive] = React.useState(false);
 
   const refresh = React.useCallback(() => {
     if (timer.current !== null) return;
@@ -99,31 +94,6 @@ function useLiveStorefront(branchId: string, restaurantSlug: string, branchSlug:
     [],
   );
 
-  React.useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const { getBrowserClient } = await import('@favornoms/database/client');
-      const supabase = getBrowserClient();
-      // Newer than the last types.ts regeneration — same thin typed escape the menu page uses.
-      const rpcAny = supabase.rpc.bind(supabase) as unknown as (
-        fn: string,
-        args: Record<string, unknown>,
-      ) => Promise<{ data: unknown; error: unknown }>;
-      try {
-        const { data, error } = await rpcAny('storefront_version', {
-          p_restaurant_slug: restaurantSlug,
-          p_branch_slug: branchSlug,
-        });
-        if (!cancelled && !error && data != null) setVersionsLive(true);
-      } catch {
-        /* leave it off; menu_items still covers the menu itself */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [restaurantSlug, branchSlug]);
-
   // Desktop alt-tab never fires visibilitychange, and useRealtime only listens for that and
   // for `online`.
   React.useEffect(() => {
@@ -136,20 +106,13 @@ function useLiveStorefront(branchId: string, restaurantSlug: string, branchSlug:
 
   useRealtime({
     channel: `storefront:${branchId}`,
-    tables: [
-      ...(versionsLive
-        ? [
-            {
-              table: 'storefront_versions',
-              event: 'UPDATE' as const,
-              filter: `branch_id=eq.${branchId}`,
-            },
-          ]
-        : []),
-      // Belt and braces: the counter covers hours, categories, branding and combos too, but
-      // menu_items is the row that matters most and it is already published.
-      { table: 'menu_items', filter: `branch_id=eq.${branchId}` },
-    ],
+    // The counter covers hours, categories, branding, combos and every diner-visible menu_items
+    // column, and skips rating/review_count, so a diner rating a dish no longer re-renders every
+    // open menu. menu_items is only the fallback when the server could not read the version
+    // (storefront_versions may not exist, and subscribing to a missing table loops on CHANNEL_ERROR).
+    tables: versionsLive
+      ? [{ table: 'storefront_versions', event: 'UPDATE' as const, filter: `branch_id=eq.${branchId}` }]
+      : [{ table: 'menu_items', filter: `branch_id=eq.${branchId}` }],
     onChange: refresh,
     // useRealtime calls this on first connect, on reconnect, when the tab becomes visible and
     // when the network returns. Only the long sleeps are worth a full re-render.
@@ -304,14 +267,16 @@ interface MenuViewProps {
    *  is read in the browser, and only if a dish is 86'd until a time. Not branch.settings.timezone:
    *  that is a settings key nothing writes, so it is always the America/New_York default. */
   timeZone?: string;
+  /** The server read this storefront's version (resolveStorefrontVersion().known), so the
+   *  storefront_versions table exists and the live refresh listens to it alone. Defaults false:
+   *  menu_items, which every database has. */
+  versionsLive?: boolean;
 }
 
-export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone }: MenuViewProps) {
+export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone, versionsLive = false }: MenuViewProps) {
   const t = useTranslations();
   const canDeliver = canDeliverNow || canScheduleDelivery;
   const pickupNow = pickupOpenNow ?? isOpen;
-  // The long form's slugs, which storefront_version takes, from the branch layout.
-  const address = useStorefrontAddress();
   const [search, setSearch] = React.useState('');
   const [chosenCategory, setActiveCategory] = React.useState<string>('all');
   // The live storefront refresh keeps the chosen tab, but the merchant can delete that category
@@ -322,11 +287,17 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
   const [activeItem, setActiveItem] = React.useState<MenuItem | null>(null);
   const [activeCombo, setActiveCombo] = React.useState<ComboRow | null>(null);
   const [dietaryFilters, setDietaryFilters] = React.useState<Set<string>>(new Set());
-  const [usuals, setUsuals] = React.useState<MenuItem[]>([]);
+  const [usualIds, setUsualIds] = React.useState<string[]>([]);
 
-  const refreshMenu = useLiveStorefront(branch.id, address?.restaurantSlug ?? '', address?.branchSlug ?? '');
+  const refreshMenu = useLiveStorefront(branch.id, versionsLive);
   useRefreshWhenSoldOutLifts(items, refreshMenu);
   const branchTimeZone = useBranchTimeZone(branch.id, items, timeZone);
+
+  // The item sheet keeps each dish's option groups for an instant reopen; a refresh brings new
+  // prices and active flags, so they go with it.
+  React.useEffect(() => {
+    clearItemSheetCache();
+  }, [items]);
 
   // A refresh replaces `items`; an open item sheet was still rendering the object captured
   // when it opened, so the one screen a diner is actually reading was the last to hear that
@@ -350,24 +321,29 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
     });
   }, [combos]);
 
+  // Asked once per branch, not on every live refresh: the refreshed `items` are matched below.
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       const { getBrowserClient } = await import('@favornoms/database/client');
       const supabase = getBrowserClient();
-      const { data: user } = await supabase.auth.getUser();
-      if (!user.user) return;
+      // getSession, not getUser: getUser holds the auth lock over a network call and queues
+      // every other request in the tab behind it. The RPC checks the token itself.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return;
       const { data: top } = await supabase.rpc('get_my_top_items', {
         p_branch_id: branch.id,
         p_limit: 6,
       });
       if (cancelled || !top) return;
-      const ids = (top as Array<{ menu_item_id: string }>).map((r) => r.menu_item_id);
-      const top3 = items.filter((it) => ids.includes(it.id)).slice(0, 6);
-      setUsuals(top3);
+      setUsualIds((top as Array<{ menu_item_id: string }>).map((r) => r.menu_item_id));
     })();
     return () => { cancelled = true; };
-  }, [branch.id, items]);
+  }, [branch.id]);
+  const usuals = React.useMemo(
+    () => items.filter((it) => usualIds.includes(it.id)).slice(0, 6),
+    [items, usualIds],
+  );
   const channel = useCart((s) => s.channel);
   const setChannel = useCart((s) => s.setChannel);
   // Reconciling a stale persisted channel is OrderTypeGate's job — it is the
@@ -1201,7 +1177,7 @@ function CombosRow({
               className="mr-3 inline-block w-72 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-card shadow-soft"
             >
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
-                <ComboArt combo={c} className={cn(soldOut && 'opacity-40 grayscale')} />
+                <ComboArt combo={c} sizes="288px" className={cn(soldOut && 'opacity-40 grayscale')} />
                 {soldOut && (
                   <span className="absolute inset-0 grid place-items-center">
                     <span className="rounded-full bg-background/85 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
@@ -1369,11 +1345,21 @@ function HappyHourCard({ hh, onOpen }: { hh: HappyHourSection; onOpen: (i: MenuI
               className="focus-ring inline-block w-40 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-card text-left shadow-soft transition-shadow hover:shadow-warm"
             >
               <div
-                className={`aspect-square w-full bg-cover bg-center ${item.imageUrl ? '' : 'bg-gradient-sunset'}`}
-                style={item.imageUrl ? { backgroundImage: cssUrl(item.imageUrl) } : undefined}
+                className={`relative aspect-square w-full ${item.imageUrl ? '' : 'bg-gradient-sunset'}`}
                 role="img"
                 aria-label={item.name}
-              />
+              >
+                {item.imageUrl && (
+                  <Image
+                    src={item.imageUrl}
+                    alt=""
+                    fill
+                    sizes="160px"
+                    unoptimized={!canOptimizeImage(item.imageUrl)}
+                    className="object-cover"
+                  />
+                )}
+              </div>
               <div className="p-2.5">
                 <p className="line-clamp-1 text-sm font-semibold leading-tight">{item.name}</p>
                 <div className="mt-1 flex items-baseline gap-1.5">
@@ -1482,11 +1468,20 @@ function YourUsualsRow({ items, onOpen }: { items: MenuItem[]; onOpen: (item: Me
             className="focus-ring mr-3 inline-block w-44 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-card text-left shadow-soft transition-shadow hover:shadow-warm"
           >
             <div
-              className={`relative aspect-square w-full bg-cover bg-center ${item.imageUrl ? '' : 'bg-gradient-sunset'}`}
-              style={item.imageUrl ? { backgroundImage: cssUrl(item.imageUrl) } : undefined}
+              className={`relative aspect-square w-full ${item.imageUrl ? '' : 'bg-gradient-sunset'}`}
               role="img"
               aria-label={item.name}
             >
+              {item.imageUrl && (
+                <Image
+                  src={item.imageUrl}
+                  alt=""
+                  fill
+                  sizes="176px"
+                  unoptimized={!canOptimizeImage(item.imageUrl)}
+                  className="object-cover"
+                />
+              )}
               {item.outOfStock && (
                 <span className="absolute inset-0 grid place-items-center bg-background/60 px-1">
                   <Badge variant="muted" className="text-center text-xs">{soldOutText.label(item)}</Badge>

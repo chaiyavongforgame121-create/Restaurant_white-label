@@ -103,13 +103,15 @@ export function OrderActions({
   // checkout is real, and the tracking page is readable without a session — offering a
   // guest a Cancel button only to answer "auth_required" is worse than not offering it.
   // `null` while the session is still being read, so the button never flashes and vanishes.
+  // getSession, not getUser: getUser holds the auth lock over a network call and queues every
+  // other request on the page behind it; cancel_order checks the token itself.
   const [signedIn, setSignedIn] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     let cancelledEffect = false;
     void getBrowserClient()
-      .auth.getUser()
+      .auth.getSession()
       .then(({ data }) => {
-        if (!cancelledEffect) setSignedIn(!!data.user);
+        if (!cancelledEffect) setSignedIn(!!data.session?.user);
       });
     return () => {
       cancelledEffect = true;
@@ -174,8 +176,8 @@ export function OrderActions({
    *  own record of the diner, so one person owns a customers row per branch they use. */
   const resolveCustomerId = async (): Promise<string | null> => {
     const supabase = getBrowserClient();
-    const { data: user } = await supabase.auth.getUser();
-    if (!user.user) { setError(t('rating.errors.signIn')); return null; }
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) { setError(t('rating.errors.signIn')); return null; }
     const { data: orderRow } = await supabase
       .from('orders')
       .select('customer_id')
@@ -536,9 +538,9 @@ function IssueReportButton({ orderId, branchId }: { orderId: string; branchId: s
     setBusy(true);
     setErr(null);
     const supabase = getBrowserClient();
-    const { data: user } = await supabase.auth.getUser();
+    const { data: { session } } = await supabase.auth.getSession();
     let customerId: string | null = null;
-    if (user.user) {
+    if (session?.user) {
       // Through the ORDER, like the rating above: the ticket is about this order, so it is
       // filed under the customer row the order belongs to. A (user, branch) lookup found
       // nothing for orders filed under another row and the insert then failed RLS.

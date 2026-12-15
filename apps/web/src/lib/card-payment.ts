@@ -7,7 +7,7 @@
 // show the form and confirm the payment. Stripe.js itself is loaded in ./stripe-loader.ts, so this
 // file stays importable from tests and from pages that never show a card form.
 
-import { getSupabaseEnv } from '@favornoms/database/env';
+import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '@favornoms/database/env';
 import { getBrowserClient } from '@favornoms/database/client';
 
 /**
@@ -89,7 +89,7 @@ async function callPaymentFunction<T>(body: Record<string, unknown>): Promise<T>
   const { data: session } = await supabase.auth.getSession();
   const accessToken = session?.session?.access_token;
   const { url, publishableKey } = getSupabaseEnv();
-  const res = await fetch(`${url}/functions/v1/stripe-create-payment-intent`, {
+  const res = await fetch(`${url}/functions/v1/stripe-create-payment-intent?${FUNCTION_REGION_QUERY}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

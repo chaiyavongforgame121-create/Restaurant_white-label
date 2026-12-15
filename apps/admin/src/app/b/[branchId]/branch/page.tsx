@@ -4,7 +4,6 @@ import { Info } from 'lucide-react';
 import {
   getBranchDeliveryEnabled,
   getBranchPaymentAccount,
-  getEntitlementsForBranch,
   listRestaurantPaymentAccounts,
 } from '@favornoms/database/queries';
 import { hasFeature, type WeekdayWindow } from '@favornoms/shared';
@@ -19,7 +18,12 @@ interface Props { params: Promise<{ branchId: string }> }
 
 export default async function BranchPage({ params }: Props) {
   const { branchId } = await params;
-  const { supabase, branch: access, can } = await getBranchAccess(branchId, `/b/${branchId}/branch`);
+  const {
+    supabase,
+    branch: access,
+    can,
+    subscription: { entitlements },
+  } = await getBranchAccess(branchId, `/b/${branchId}/branch`);
 
   // Two doors (owner decision D8, 2026-10-16). The branch's identity, tax, active switch,
   // timezone, theme, payments and storefront are branch.settings: the owner's and the admin's.
@@ -30,12 +34,7 @@ export default async function BranchPage({ params }: Props) {
   // identity ones. Anyone else (a cashier) gets the card that says whose screen this is.
   if (!can('branch.settings')) {
     if (!can('menu.manage')) return <PageAccessDenied area="branch" branchName={access.name} />;
-    const { data: clock } = await supabase
-      .from('branches')
-      .select('timezone')
-      .eq('id', branchId)
-      .maybeSingle();
-    return <BranchHoursOnly branchId={branchId} timezone={clock?.timezone ?? 'America/New_York'} />;
+    return <BranchHoursOnly branchId={branchId} timezone={access.timezone ?? 'America/New_York'} />;
   }
 
   const { data: branch } = await supabase
@@ -67,7 +66,6 @@ export default async function BranchPage({ params }: Props) {
 
   const [
     { data: restaurant },
-    entitlements,
     deliverySwitch,
     { data: brand },
     t,
@@ -76,7 +74,6 @@ export default async function BranchPage({ params }: Props) {
     openingHoursRows,
   ] = await Promise.all([
     supabase.from('restaurants').select('name, storefront').eq('id', branch.restaurant_id).maybeSingle(),
-    getEntitlementsForBranch(supabase, branchId),
     // The "Delivery at this branch" switch. A failed read is null, not a guess: the card then
     // says it could not be read and stays put, rather than offering to switch on a branch
     // that may already deliver.

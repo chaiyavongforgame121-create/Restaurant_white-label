@@ -1,6 +1,8 @@
 import 'server-only';
+import { cache } from 'react';
 import { redirect, notFound } from 'next/navigation';
 import { getServerClient } from '@favornoms/database/server';
+import type { Json } from '@favornoms/database/types';
 import {
   branchHasOrdersInProgress,
   getSubscriptionGate,
@@ -59,7 +61,15 @@ export type Capability =
 export interface BranchAccess {
   supabase: Awaited<ReturnType<typeof getServerClient>>;
   user: { id: string; email?: string };
-  branch: { id: string; restaurant_id: string; name: string };
+  /** timezone, settings and address ride along so pages need no second branches read. */
+  branch: {
+    id: string;
+    restaurant_id: string;
+    name: string;
+    timezone: string;
+    settings: Json;
+    address: string | null;
+  };
   /** Everything this user may do at this branch. Empty for a signed-in stranger. */
   capabilities: Set<Capability>;
   /** staff_members.id — null for the restaurant's owner_user_id and platform admins,
@@ -79,6 +89,52 @@ export interface BranchAccessOptions {
 }
 
 /**
+ * The reads behind getBranchAccess, once per request: the layout and its page both ask.
+ * Data only; every redirect and 404 stays in getBranchAccess, outside the cache.
+ *
+ * Everything that needs only the cookie's JWT starts at once (RLS still applies, so a signed-out
+ * request reads nothing). Only the staff rows wait, for user.id and the restaurant.
+ */
+const loadBranchAccess = cache(async (branchId: string) => {
+  const supabase = await getServerClient();
+
+  const userRead = supabase.auth.getUser().then(({ data }) => data.user);
+  const branchRead = supabase
+    .from('branches')
+    .select('id, restaurant_id, name, timezone, settings, address')
+    .eq('id', branchId)
+    .maybeSingle()
+    .then(({ data }) => data as BranchAccess['branch'] | null);
+  // The membership rows give the person's id and role here (audit columns like
+  // driver_approvals.reviewed_by).
+  const membershipsRead = Promise.all([userRead, branchRead]).then(async ([user, branch]) => {
+    if (!user || !branch) return [];
+    // An owner row covers every branch of its restaurant, whichever branch it was created at —
+    // the same rule my_capabilities applies. Without the owner arm the owner of a second branch
+    // had no row here, and the denial read "isn't a member of staff" to the restaurant's owner.
+    // A list, not maybeSingle(): someone can hold an owner row and a branch row at once, and
+    // maybeSingle() errors on two rows, which used to read as "no membership at all".
+    const { data } = await supabase
+      .from('staff_members')
+      .select('id, role, branch_id')
+      .eq('user_id', user.id)
+      .eq('restaurant_id', branch.restaurant_id)
+      .eq('status', 'active')
+      .or(`branch_id.eq.${branchId},branch_id.is.null,role.eq.owner`);
+    return (data ?? []) as Array<{ id: string; role: string; branch_id: string | null }>;
+  });
+
+  const [user, branch, { data: caps }, memberships, subscription] = await Promise.all([
+    userRead,
+    branchRead,
+    supabase.rpc('my_capabilities', { p_branch_id: branchId }),
+    membershipsRead,
+    getSubscriptionGate(branchId),
+  ]);
+  return { supabase, user, branch, caps: (caps ?? []) as Capability[], memberships, subscription };
+});
+
+/**
  * Resolve what the signed-in user may do at a branch.
  *
  * Redirects to /login when unauthenticated and 404s an unknown branch. When the restaurant's
@@ -93,49 +149,23 @@ export async function getBranchAccess(
   nextPath: string,
   options: BranchAccessOptions = {},
 ): Promise<BranchAccess> {
-  const supabase = await getServerClient();
+  const { supabase, user, branch, caps, memberships, subscription } = await loadBranchAccess(branchId);
 
-  const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) {
+  // The login redirect comes first: a signed-out visitor must never see a 404.
+  if (!user) {
     redirect(`/login?next=${encodeURIComponent(nextPath)}`);
   }
-
-  const { data: branch } = await supabase
-    .from('branches')
-    .select('id, restaurant_id, name')
-    .eq('id', branchId)
-    .maybeSingle();
   if (!branch) notFound();
 
-  // One RPC for the capability set, plus the membership row for its id and role
-  // (needed for audit columns like driver_approvals.reviewed_by). Neither depends on
-  // the other, so they go together — this sits in front of every back-office page. The
-  // subscription goes with them, read once per request however many callers ask.
-  const [{ data: caps }, { data: memberships }, subscription] = await Promise.all([
-    supabase.rpc('my_capabilities', { p_branch_id: branchId }),
-    // An owner row covers every branch of its restaurant, whichever branch it was created at —
-    // the same rule my_capabilities applies. Without the owner arm the owner of a second branch
-    // had no row here, and the denial read "isn't a member of staff" to the restaurant's owner.
-    // A list, not maybeSingle(): someone can hold an owner row and a branch row at once, and
-    // maybeSingle() errors on two rows, which used to read as "no membership at all".
-    supabase
-      .from('staff_members')
-      .select('id, role, branch_id')
-      .eq('user_id', userData.user.id)
-      .eq('restaurant_id', branch.restaurant_id)
-      .eq('status', 'active')
-      .or(`branch_id.eq.${branchId},branch_id.is.null,role.eq.owner`),
-    getSubscriptionGate(branchId),
-  ]);
-  const rows = memberships ?? [];
   // The row that best describes this person HERE: owner first, then this branch, then every-branch.
   const membership =
-    rows.find((m) => m.role === 'owner') ??
-    rows.find((m) => m.branch_id === branchId) ??
-    rows.find((m) => m.branch_id === null) ??
+    memberships.find((m) => m.role === 'owner') ??
+    memberships.find((m) => m.branch_id === branchId) ??
+    memberships.find((m) => m.branch_id === null) ??
     null;
 
-  const capabilities = new Set((caps ?? []) as Capability[]);
+  // Its own Set per caller: the cached read is shared by the layout and the page.
+  const capabilities = new Set(caps);
 
   // Orders are asked about only when they decide something: a locked branch, someone who works
   // there, and a screen that stays open while orders are in progress.
@@ -154,7 +184,7 @@ export async function getBranchAccess(
 
   return {
     supabase,
-    user: { id: userData.user.id, email: userData.user.email },
+    user: { id: user.id, email: user.email },
     branch,
     capabilities,
     staffId: membership?.id ?? null,
