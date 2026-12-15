@@ -55,7 +55,7 @@
   },
   "delivery": {
     "title": "Giao hàng",
-    "description": "Giá theo khoảng cách, bán kính giao hàng và cách điều phối tài xế của chi nhánh này. Khoảng cách và giá theo khoảng cách tính bằng dặm.",
+    "description": "Giá theo khoảng cách, bán kính giao hàng và cách điều phối tài xế của chi nhánh này. Khoảng cách và giá theo khoảng cách dùng đơn vị đã chọn trong Đơn vị và tiền tệ.",
     "groups": {
       "fees": "Phí giao hàng của khách",
       "timing": "Bán kính và thời gian",
@@ -64,25 +64,25 @@
     },
     "fields": {
       "baseFee": {
-        "label": "Phí cơ bản ($)"
+        "label": "Phí cơ bản ({symbol})"
       },
       "perMile": {
-        "label": "Mỗi dặm ($)"
+        "label": "Mỗi {unit} ({symbol})"
       },
       "radius": {
-        "label": "Bán kính giao hàng (mi)",
-        "hint": "Đơn ở xa hơn khoảng cách này sẽ bị từ chối khi thanh toán. Trên ~50 mi, hãy tăng cả “Tiền công tối đa của tài xế”, nếu không tài xế chỉ nhận tối đa $50 dù chạy xa đến đâu."
+        "label": "Bán kính giao hàng ({unit})",
+        "hint": "Đơn ở xa hơn khoảng cách này sẽ bị từ chối khi thanh toán. Trên khoảng {farRadius}, hãy tăng cả “Tiền công tối đa của tài xế”, nếu không tài xế chỉ nhận tối đa {cap} dù chạy xa đến đâu."
       },
       "surgeFrom": {
-        "label": "Phụ phí bắt đầu từ (mi)",
-        "hint": "Dưới khoảng cách này, hệ số hoàn toàn không được áp dụng. Đặt 0 thì mọi đơn đều tính phụ phí, kể cả chuyến nửa dặm."
+        "label": "Phụ phí bắt đầu từ ({unit})",
+        "hint": "Dưới khoảng cách này, hệ số hoàn toàn không được áp dụng. Đặt 0 thì mọi đơn đều tính phụ phí, kể cả chuyến rất ngắn."
       },
       "prepTime": {
         "label": "Thời gian chuẩn bị (phút)",
         "hint": "Thời gian bếp dùng để tính thời gian giao hàng dự kiến cho khách, và cũng là số phút trước giờ hẹn mà đơn hẹn giờ vào bếp"
       },
       "searchRadius": {
-        "label": "Bán kính tìm tài xế (mi)",
+        "label": "Bán kính tìm tài xế ({unit})",
         "hint": "Tìm tài xế trong phạm vi bao xa tính từ chi nhánh. Đặt thật cao để tìm tới mọi tài xế (hữu ích khi thử điều phối)."
       },
       "maxAttempts": {
@@ -98,11 +98,11 @@
         "hint": "Thời gian tài xế có để nhận một lời mời"
       },
       "stackDetour": {
-        "label": "Quãng đi vòng tối đa khi ghép đơn (mi)",
+        "label": "Quãng đi vòng tối đa khi ghép đơn ({unit})",
         "hint": "Chỉ ghép hai đơn đã xong khi đơn thứ hai nằm trên đường đi — giới hạn quãng chạy thêm mà khách thứ hai phải chịu. Thấp hơn = chỉ ghép các cặp gần như cùng tuyến (cần bật ghép đơn bên dưới)"
       },
       "maxPay": {
-        "label": "Tiền công tối đa của tài xế ($)",
+        "label": "Tiền công tối đa của tài xế ({symbol})",
         "hint": "Mức trần một chuyến giao có thể trả cho tài xế, chưa tính tiền tip. Phải tăng cùng với bán kính giao hàng lớn, nếu không các chuyến xa sẽ bị cắt về mức này."
       }
     },
@@ -124,13 +124,13 @@
       "description": "Tính thêm cho các chuyến giao xa tốn nhiều chi phí hơn, không ảnh hưởng chuyến gần.",
       "multiplier": "Hệ số phụ phí",
       "multiplierHint": "1.00 = tắt, không tính thêm gì.",
-      "off": "Phụ phí đang tắt — mọi đơn tính phí cơ bản + theo dặm.",
-      "on": "Dưới {distance} mi: phí cơ bản + theo dặm. Từ {distance} mi: ×{multiplier} trên toàn bộ phí.",
-      "unreachable": "Hệ số này không bao giờ được áp dụng: nó bắt đầu từ {distance} mi, trong khi không thể đặt đơn xa hơn bán kính giao hàng {radius} mi của bạn. Hãy giảm khoảng cách phụ phí hoặc tăng bán kính."
+      "off": "Phụ phí đang tắt — mọi đơn tính phí cơ bản + phí theo khoảng cách.",
+      "on": "Dưới {distance}: phí cơ bản + theo {unit}. Từ {distance}: ×{multiplier} trên toàn bộ phí.",
+      "unreachable": "Hệ số này không bao giờ được áp dụng: nó bắt đầu từ {distance}, trong khi không thể đặt đơn xa hơn bán kính giao hàng {radius} của bạn. Hãy giảm khoảng cách phụ phí hoặc tăng bán kính."
     },
     "preview": {
       "title": "Xem trước phí",
-      "distance": "{distance} mi",
+      "distance": "{distance}",
       "eta": "~{minutes} phút",
       "surge": "phụ phí ×{multiplier}",
       "noSurge": "không phụ phí",
@@ -280,7 +280,7 @@
     "label": "Phí dịch vụ (%)",
     "hint": "0 – {max}%. Chỉ áp dụng khi thanh toán thẻ. Tính trên tạm tính — không bao giờ tính trên thuế, tiền tip hay phí giao hàng.",
     "previewTitle": "Xem trước phí (thanh toán thẻ)",
-    "previewOrder": "Đơn ${amount}",
+    "previewOrder": "Đơn {amount}",
     "cardLocked": "Thanh toán thẻ hiện đang tắt cho nhà hàng của bạn, nên phí này không bao giờ được thu.",
     "save": "Lưu phí dịch vụ",
     "capNote": "Tại Mỹ, quy định của các mạng thẻ giới hạn phụ phí thẻ ở mức {max}%, nên không thể đặt cao hơn. Phí chỉ cộng vào thanh toán bằng thẻ, không bao giờ áp dụng cho tiền mặt hay chuyển khoản QR. Một số bang hạn chế phụ phí thẻ và các mạng thẻ không cho phép thu trên thẻ ghi nợ, vì vậy hãy kiểm tra quy định áp dụng cho chi nhánh này.",
@@ -297,7 +297,7 @@
     },
     "share": "{worker, select, driver {Phần của tài xế} other {Phần của quỹ nhân viên}}",
     "split": "{worker, select, driver {{workerPct}% tài xế · {housePct}% nhà hàng} other {{workerPct}% quỹ nhân viên · {housePct}% nhà hàng}}",
-    "example": "{worker, select, driver {Với $10 tiền tip: tài xế ${workerCut}, nhà hàng ${houseCut}.} other {Với $10 tiền tip: nhân viên ${workerCut}, nhà hàng ${houseCut}.}}",
+    "example": "{worker, select, driver {Với {tip} tiền tip: tài xế {workerCut}, nhà hàng {houseCut}.} other {Với {tip} tiền tip: nhân viên {workerCut}, nhà hàng {houseCut}.}}",
     "save": "Lưu cài đặt tiền tip"
   }
 }

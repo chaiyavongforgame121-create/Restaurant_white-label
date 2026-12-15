@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
   Building2, ChevronRight, FileCheck2, Globe,
-  HeartHandshake, LogOut, Star,
+  HeartHandshake, LogOut, Ruler, Star,
 } from 'lucide-react';
-import { Badge, Button, Card, vehicleTypeIcon } from '@favornoms/ui';
+import { Badge, Button, Card, Segmented, vehicleTypeIcon } from '@favornoms/ui';
 import { getBrowserClient } from '@favornoms/database/client';
 import { useDriverSession } from '@/components/driver-session';
 import { AlertSettingRows } from '@/components/alert-settings';
@@ -16,7 +16,7 @@ import { LocaleSwitcher } from '@/components/locale-switcher';
 import { listDriverDocuments } from './document-storage';
 import { ShareAppRow } from './share-app-row';
 import { documentsStage, documentsSummary, type DocFile, type DocsStage } from './documents';
-import { formatPhone } from '@favornoms/shared';
+import { formatPhone, parseDistanceUnit, type DistanceUnit } from '@favornoms/shared';
 
 /** The hero pill used to print the raw enum ("0.0 · pending"), which is a column name,
  *  not a status a rider can act on. Labels are `kyc.{status}` in the `profile` catalogue. */
@@ -42,8 +42,36 @@ const SUMMARY_CLASS: Record<DocsStage, string> = {
 
 export function ProfileView() {
   const t = useTranslations('profile');
-  const { driver } = useDriverSession();
+  const { driver, refresh } = useDriverSession();
   const router = useRouter();
+
+  // drivers.distance_unit is not in the generated types until wave 1 closes.
+  const savedUnit = parseDistanceUnit((driver as { distance_unit?: string | null }).distance_unit);
+  // The tapped unit shows at once and stays until the refreshed session row agrees.
+  const [chosenUnit, setChosenUnit] = React.useState<DistanceUnit | null>(null);
+  const [savingUnit, setSavingUnit] = React.useState(false);
+  const [unitFailed, setUnitFailed] = React.useState(false);
+  React.useEffect(() => setChosenUnit(null), [savedUnit]);
+  const unit = chosenUnit ?? savedUnit;
+  const unitLabelId = React.useId();
+
+  const chooseUnit = async (next: DistanceUnit) => {
+    if (next === unit || savingUnit) return;
+    setChosenUnit(next);
+    setUnitFailed(false);
+    setSavingUnit(true);
+    const { error } = await getBrowserClient().rpc(
+      'set_my_distance_unit' as never,
+      { p_unit: next } as never,
+    );
+    setSavingUnit(false);
+    if (error) {
+      setChosenUnit(null);
+      setUnitFailed(true);
+      return;
+    }
+    await refresh();
+  };
 
   // Uploading and reviewing now live on their own screen; this page keeps only the
   // one-line state, so the folder is listed without asking for signed previews.
@@ -197,6 +225,35 @@ export function ProfileView() {
             </div>
             <p className="min-w-0 flex-1 font-semibold">{t('language')}</p>
             <LocaleSwitcher className="shrink-0" />
+          </div>
+        </li>
+        <li>
+          <div className="rounded-2xl border border-border/60 bg-card p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <Ruler className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p id={unitLabelId} className="font-semibold">{t('distanceUnit.label')}</p>
+                <p className="text-xs text-muted-foreground">{t('distanceUnit.hint')}</p>
+              </div>
+              <div role="group" aria-labelledby={unitLabelId} aria-busy={savingUnit} className="w-full sm:w-auto">
+                <Segmented<DistanceUnit>
+                  value={unit}
+                  onChange={(next) => void chooseUnit(next)}
+                  options={[
+                    { value: 'mi', label: t('distanceUnit.mi') },
+                    { value: 'km', label: t('distanceUnit.km') },
+                  ]}
+                  className="w-full sm:w-auto [&>button]:flex-1 [&>button]:justify-center"
+                />
+              </div>
+            </div>
+            {unitFailed && (
+              <p role="alert" className="mt-2 text-xs text-danger">
+                {t('distanceUnit.saveFailed')}
+              </p>
+            )}
           </div>
         </li>
         {/* Renders its own <li>, or nothing when already installed / no install path. */}

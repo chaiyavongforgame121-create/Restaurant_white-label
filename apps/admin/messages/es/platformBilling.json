@@ -59,6 +59,7 @@
     "withdrawnHint": "Ya no está a la venta. Los restaurantes que lo tienen lo conservan y su historial sigue siendo válido, pero nadie nuevo puede comprarlo. Márcalo activo para volver a venderlo.",
     "featureWithdrawn": "{feature} (retirada)",
     "featureWithdrawnHint": "Las funciones retiradas no se pueden añadir a un producto: ya nada las vende. Para una excepción deliberada, actívala para un solo restaurante en sus Interruptores de funciones, en la pestaña Suscripciones.",
+    "featurePreviewHint": "Las funciones en vista previa no se pueden añadir a un plan hasta su lanzamiento.",
     "withdrawnFeatureOn": "Este producto todavía concede una función retirada a todos los restaurantes que lo tienen. Desactívala y guarda: ya nada la vende."
   },
   "reports": {
@@ -209,6 +210,8 @@
     "hiddenNotInPackage": "Oculta para el comercio · no está en su paquete",
     "groupLabel": "Disponibilidad de {feature}",
     "withdrawnHint": "Retirada: ningún plan la incluye. Activado se la concede solo a este restaurante, como excepción deliberada.",
+    "previewBadge": "Vista previa",
+    "previewHint": "Vista previa: todavía no está en ningún plan. Activarla aquí la abre solo para este restaurante.",
     "grantWithdrawn": {
       "title": "¿Dar {feature} a {restaurant}?",
       "body": "Ningún plan incluye ya {feature}. Activarla se la da solo a este restaurante, hasta que vuelvas a ponerla en Según plan.",

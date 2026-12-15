@@ -12,8 +12,8 @@
   "loadingMap": "Loading map…",
   "inRangeSummary": "In range of <count>{inRange}</count> of {total, plural, one {# restaurant} other {# restaurants}}.",
   "noLocation": "No location set",
-  "withinRadius": "within {radius} mi to get orders",
-  "distanceAndRange": "{distance} mi away · range {radius} mi",
+  "withinRadius": "within {radius} to get orders",
+  "distanceAndRange": "{distance} away · range {radius}",
   "inRange": "In range",
   "outOfRange": "Out of range"
 }

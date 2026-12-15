@@ -5,15 +5,13 @@ import { Bike } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { getBrowserClient } from '@favornoms/database/client';
 import { listDriverJobHistory, type DriverJobHistoryRow } from '@favornoms/database/queries';
-import { branchSubtitle, intlLocaleFor, restaurantLabel, type UiLocale } from '@favornoms/shared';
+import { branchSubtitle, formatMoney, intlLocaleFor, restaurantLabel, type UiLocale } from '@favornoms/shared';
 import { Badge, Card } from '@favornoms/ui';
 import { useDriverSession } from '@/components/driver-session';
 
 const RANGE_DAYS = [1, 3, 5, 7] as const;
 
 const ALL_RESTAURANTS = 'all';
-
-const money = (n: number) => `$${Number(n).toFixed(2)}`;
 
 type OutcomeKind =
   | 'inProgress'
@@ -135,7 +133,7 @@ export default function HistoryPage() {
   const summaryValues = {
     jobs: visible.length,
     delivered: deliveredRows.length,
-    total: money(visibleTotal),
+    total: formatMoney(visibleTotal),
     restaurant: activeRestaurantName,
     amount: (chunks: React.ReactNode) => (
       <span className="font-semibold text-foreground">{chunks}</span>
@@ -231,7 +229,7 @@ export default function HistoryPage() {
                             paid ? 'text-primary' : 'text-muted-foreground'
                           }`}
                         >
-                          {paid ? money(Number(r.earned ?? 0)) : t('noPayment')}
+                          {paid ? formatMoney(Number(r.earned ?? 0)) : t('noPayment')}
                         </span>
                       </div>
                       <p className="mt-1 truncate font-semibold">{label.restaurantName}</p>

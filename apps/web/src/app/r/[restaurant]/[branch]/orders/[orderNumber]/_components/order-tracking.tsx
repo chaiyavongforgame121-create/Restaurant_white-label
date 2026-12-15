@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Bike, ChefHat, CheckCircle2, ChevronLeft, MapPin, Phone, Receipt, XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { formatCurrency, kmToMi } from '@favornoms/shared';
+import { formatCurrency, formatDistance, type DistanceUnit } from '@favornoms/shared';
 import { getBrowserClient } from '@favornoms/database/client';
 import { useRealtime } from '@favornoms/database/realtime';
 import {
@@ -126,6 +126,8 @@ interface Props {
   /** branches.timezone: a booked order's time is read back in the branch's zone, as checkout
    *  offered it. Missing falls back to the browser's zone (bookedTimeLabel). */
   branchTimeZone?: string | null;
+  /** branches.settings.distance_unit, for the rider's distance. Missing reads as miles. */
+  distanceUnit?: DistanceUnit;
 }
 
 /**
@@ -179,7 +181,9 @@ function pickTrackedFields(row: Record<string, unknown>): Partial<DeliveryRow> {
   return out as Partial<DeliveryRow>;
 }
 
-export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransfer, branchTimeZone }: Props) {
+export function OrderTracking({
+  initialOrder, branchId, branchLocation, qrTransfer, branchTimeZone, distanceUnit = 'mi',
+}: Props) {
   const t = useTranslations('tracking');
   const locale = useUiLocale();
   const router = useRouter();
@@ -653,7 +657,7 @@ export function OrderTracking({ initialOrder, branchId, branchLocation, qrTransf
                     {/* Independent facts separated by a middot; each one is a whole message. */}
                     {[
                       liveDelivery.distance_km != null
-                        ? t('driver.distance', { miles: kmToMi(liveDelivery.distance_km).toFixed(1) })
+                        ? t('driver.distance', { distance: formatDistance(liveDelivery.distance_km, distanceUnit) })
                         : null,
                       fixAge == null
                         ? t('driver.waitingForLocation')

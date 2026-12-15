@@ -19,6 +19,8 @@ export function formatCurrency(amount: number, currency = 'USD', locale: Locale 
   }
   return f.format(amount);
 }
+/** The canonical money name for new code; formatCurrency stays for its existing callers. */
+export { formatCurrency as formatMoney };
 
 const unitPriceFormatters = new Map<string, Intl.NumberFormat>();
 /**
@@ -120,3 +122,4 @@ export * from './zoned-time';
 export * from './install-platform';
 export * from './kitchen-lead';
 export * from './asap-delivery';
+export * from './format';

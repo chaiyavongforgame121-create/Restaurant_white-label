@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Battery, CalendarDays, ChevronRight, Coffee, MapPin, Power, Star, Store, Wallet, Zap } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { DEFAULT_UI_LOCALE, formatCurrency, isUiLocale, kmToMi } from '@favornoms/shared';
+import { DEFAULT_UI_LOCALE, formatCurrency, formatDistance, isUiLocale, parseDistanceUnit } from '@favornoms/shared';
 import { formatFixAge, GPS_DISPATCH_MAX_AGE_SEC } from '@favornoms/maps';
 import { getBrowserClient } from '@favornoms/database/client';
 import { setDriverAllBranchesOnline, setDriverBranchOnline } from '@favornoms/database/queries';
@@ -22,6 +22,8 @@ export function HomeView() {
   const localeValue = useLocale();
   const locale = isUiLocale(localeValue) ? localeValue : DEFAULT_UI_LOCALE;
   const { driver, refresh: refreshDriver } = useDriverSession();
+  // drivers.distance_unit is not in the generated types until wave 1 closes.
+  const unit = parseDistanceUnit((driver as { distance_unit?: string | null }).distance_unit);
   const status = useDriver((s) => s.status);
   const setStatus = useDriver((s) => s.setStatus);
   const scope = useDriver((s) => s.scope);
@@ -453,7 +455,7 @@ export function HomeView() {
                 {active
                   ? t('recent.summary', {
                       items: active.itemsSummary,
-                      distance: kmToMi(active.distanceKm).toFixed(1),
+                      distance: formatDistance(active.distanceKm, unit),
                       earnings: formatCurrency(active.driverEarnings),
                     })
                   : t('recent.empty')}

@@ -5,7 +5,15 @@
 //  - in_app: no-op (driver/staff query outbox directly)
 //  - sms: Twilio REST API
 //  - push: Web Push via VAPID (RFC 8291) — fans out to all push_subscriptions rows for recipient
-//  - email: Resend (RESEND_API_KEY); throws resend_not_configured without it
+//  - email: Brevo, only with EMAIL_PROVIDER=brevo AND BREVO_API_KEY. Otherwise email is off: the
+//    row ends `skipped` with last_error 'email_off' and is never retried, so rows queued while off
+//    cannot blast out when the owner switches it on.
+//
+// LANGUAGE AND UNITS. Every message is rendered from ../_shared/notify-catalog.ts in the
+// recipient's own language (customers / staff_members / drivers .preferred_language, else English),
+// with money and distance formatted by ../_shared/format.ts. A distance uses the driver's own unit,
+// else the branch's (settings.distance_unit), else miles. Push links stay relative (the service
+// worker opens them on its own origin); email links are absolute (WEB_/ADMIN_/DRIVER_ORIGIN).
 //
 // Invoke via pg_cron every minute (private.run_notify_worker_tick) or manually via HTTP with the
 // x-worker-secret header. A POST body of {"scope":"offers"} sends rider offers only: that is the
@@ -63,6 +71,17 @@ import {
   type OfferDelivery,
   type StaleReason,
 } from '../_shared/notify-staleness.ts';
+import { formatDistance, formatMoney, parseDistanceUnit, type DistanceUnit } from '../_shared/format.ts';
+import {
+  CATALOG,
+  COMMON,
+  fillTemplate,
+  isNotifyLocale,
+  renderNotification,
+  type NotifyLink,
+  type NotifyLocale,
+  type RenderedNotification,
+} from '../_shared/notify-catalog.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -73,8 +92,17 @@ const TWILIO_FROM = Deno.env.get('TWILIO_PHONE_NUMBER');
 const VAPID_PUBLIC = Deno.env.get('VAPID_PUBLIC_KEY');
 const VAPID_PRIVATE = Deno.env.get('VAPID_PRIVATE_KEY');
 const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:ops@favornoms.com';
-const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
-const RESEND_FROM = Deno.env.get('RESEND_FROM') ?? 'FavorNoms <orders@favornoms.com>';
+// Secrets the owner sets when ready: BREVO_API_KEY, then EMAIL_PROVIDER=brevo.
+const EMAIL_PROVIDER = Deno.env.get('EMAIL_PROVIDER');
+/** Brevo's key while email is switched on; null means email is off. */
+const BREVO_KEY = EMAIL_PROVIDER === 'brevo' ? Deno.env.get('BREVO_API_KEY') || null : null;
+const EMAIL_FROM_ADDRESS = Deno.env.get('EMAIL_FROM_ADDRESS') || 'noreply@mail.favornoms.com';
+/** The origin of each app, for absolute email links. */
+const ORIGIN: Record<NotifyLink['app'], string> = {
+  web: origin(Deno.env.get('WEB_ORIGIN'), 'https://app.favornoms.com'),
+  admin: origin(Deno.env.get('ADMIN_ORIGIN'), 'https://admin.favornoms.com'),
+  driver: origin(Deno.env.get('DRIVER_ORIGIN'), 'https://go.favornoms.com'),
+};
 
 if (VAPID_PUBLIC && VAPID_PRIVATE) {
   webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE);
@@ -85,7 +113,7 @@ const MAX_ATTEMPTS = 5;
 /** The statuses a row can be claimed from. */
 const CLAIMABLE = ['pending', 'failed'];
 /**
- * A send that hangs (a push service, Twilio, Resend) fails after this, so a run stays far inside
+ * A send that hangs (a push service, Twilio, Brevo) fails after this, so a run stays far inside
  * its claims' lease and a stuck provider costs one retry rather than the whole run.
  */
 const SEND_TIMEOUT_MS = 15_000;
@@ -114,9 +142,6 @@ type Db = SupabaseClient;
 const OUTBOX_COLUMNS =
   'id, branch_id, channel, recipient_type, recipient_id, template, variables, attempts, created_at, scheduled_for';
 
-/** 1 mile, in km: distances are stored in km and shown to US riders in miles. */
-const KM_PER_MILE = 1.609344;
-
 /** Where an order lives on the storefront, and which branch it belongs to. */
 interface OrderRoute {
   path: string | null;
@@ -134,6 +159,8 @@ interface StorefrontIdentity {
    * brand's. Only ever an https URL.
    */
   icon: string | null;
+  /** settings.distance_unit: how this branch shows distances (absent = miles). */
+  distanceUnit: DistanceUnit;
 }
 
 /** The parts of a brand row a notification wears. */
@@ -147,7 +174,35 @@ interface BrandIdentityRow {
  * Variables only this worker derives. Whoever can queue a row controls `variables`, so a row that
  * arrives carrying one of these is not believed: they are dropped and resolved from the database.
  */
-const DERIVED_VARS = ['order_path', 'storefront_name', 'storefront_path', 'storefront_icon'] as const;
+const DERIVED_VARS = [
+  'order_path',
+  'storefront_name',
+  'storefront_path',
+  'storefront_icon',
+  'storefront',
+  'distance',
+] as const;
+
+/** Variables holding an amount of money, shown formatted ("$12.50") when positive. */
+const MONEY_VARS = ['earnings', 'subtotal', 'total'] as const;
+
+/**
+ * Who a row goes to, read once per recipient per run: their login, addresses, language and (for
+ * a driver) distance unit. Columns per table in RECIPIENT_SOURCE.
+ */
+interface RecipientProfile {
+  userId: string | null;
+  /** customers.email or drivers.email. Staff mail is looked up by userId when it is sent. */
+  email: string | null;
+  /** customers.phone / drivers.phone. */
+  phone: string | null;
+  /** customers.branch_id (the abandoned-cart address check). */
+  branchId: string | null;
+  /** The row's preferred_language when it is one of the four, else English. */
+  language: NotifyLocale;
+  /** drivers.distance_unit; null for customers and staff (they follow the branch). */
+  unit: DistanceUnit | null;
+}
 
 /**
  * Lookups shared by the rows of ONE invocation: a batch is usually many notifications about a
@@ -158,7 +213,12 @@ const DERIVED_VARS = ['order_path', 'storefront_name', 'storefront_path', 'store
 interface Lookups {
   orders: Map<string, Promise<OrderRoute | null>>;
   branches: Map<string, Promise<StorefrontIdentity | null>>;
+  /** Keyed `${recipient_type}:${recipient_id}`. */
+  recipients: Map<string, Promise<RecipientProfile | null>>;
 }
+
+/** A row that must not go out and must not be retried: finished `skipped` with this message. */
+class SkipError extends Error {}
 
 interface PushSub {
   id: string;
@@ -173,7 +233,7 @@ interface RunTally {
   processed: number;
   success: number;
   failed: number;
-  /** Rows marked skipped: past their use, or an offer already over. */
+  /** Rows marked skipped: past their use, an offer already over, or email while email is off. */
   skipped: number;
   /** Rows another run claimed first (that run sends them). */
   contended: number;
@@ -191,7 +251,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
   const tally: RunTally = { processed: 0, success: 0, failed: 0, skipped: 0, contended: 0, released: 0 };
-  const lookups: Lookups = { orders: new Map(), branches: new Map() };
+  const lookups: Lookups = { orders: new Map(), branches: new Map(), recipients: new Map() };
 
   // Offers before anything else, housekeeping included: an offer lives 75 seconds, and this run may
   // be the kick that was made for it.
@@ -286,8 +346,9 @@ async function runBatch(
 
   const results = await Promise.all(mine.map((row) => sendClaimed(supabase, row, lookups)));
   tally.processed += results.length;
-  tally.success += results.filter((ok) => ok).length;
-  tally.failed += results.filter((ok) => !ok).length;
+  tally.success += results.filter((r) => r === 'sent').length;
+  tally.failed += results.filter((r) => r === 'failed').length;
+  tally.skipped += results.filter((r) => r === 'skipped').length;
   return null;
 }
 
@@ -319,17 +380,25 @@ async function claim(supabase: Db, rows: OutboxRow[]): Promise<OutboxRow[]> {
   return claimedInPlanOrder(rows, won.flat());
 }
 
-/** Sends one claimed row and finishes it as sent or failed. True when it went out. */
-async function sendClaimed(supabase: Db, row: OutboxRow, lookups: Lookups): Promise<boolean> {
+/** Sends one claimed row and finishes it as sent, failed or skipped (never retried). */
+async function sendClaimed(
+  supabase: Db,
+  row: OutboxRow,
+  lookups: Lookups,
+): Promise<'sent' | 'failed' | 'skipped'> {
   try {
     await dispatch(supabase, row, lookups);
     await finish(supabase, row, { status: 'sent', sent_at: new Date().toISOString() });
-    return true;
+    return 'sent';
   } catch (err) {
+    if (err instanceof SkipError) {
+      await finish(supabase, row, { status: 'skipped', sent_at: null, last_error: err.message });
+      return 'skipped';
+    }
     const msg = err instanceof Error ? err.message : String(err);
     // The claim already counted this try: attempts is not raised again here.
     await finish(supabase, row, { status: 'failed', sent_at: null, last_error: msg.slice(0, 500) });
-    return false;
+    return 'failed';
   }
 }
 
@@ -420,6 +489,8 @@ async function dispatch(
   // Nothing is delivered for in_app (staff and drivers read the outbox themselves), so there is
   // nothing to render and no reason to look anything up for it.
   if (row.channel === 'in_app') return;
+  // Email off: skipped before any lookup, and never retried.
+  if (row.channel === 'email' && !BREVO_KEY) throw new SkipError('email_off');
 
   // Every order notification used to deep-link to `/orders/{uuid}`, which does not exist:
   // the customer app serves orders at /r/{restaurant}/{branch}/orders/{order_number} —
@@ -428,65 +499,148 @@ async function dispatch(
   // resolved here, once per row, before anything is rendered. Doing it here rather than in
   // the triggers also repairs rows already sitting in the queue. The storefront's name and
   // icon are resolved the same way, for the same reasons.
-  row = { ...row, variables: await enrichVars(supabase, row, lookups) };
+  const [enriched, profile] = await Promise.all([
+    enrichVars(supabase, row, lookups),
+    cached(lookups.recipients, `${row.recipient_type}:${row.recipient_id}`, () =>
+      loadRecipient(supabase, row.recipient_type, row.recipient_id),
+    ),
+  ]);
+  row = { ...row, variables: enriched.vars };
+
+  const locale = profile?.language ?? 'en';
+  // A driver's own unit, else the branch's; customers and staff have no unit of their own.
+  const unit = profile?.unit ?? enriched.branchUnit ?? 'mi';
+  if (!Object.hasOwn(CATALOG, row.template) && !warnedTemplates.has(row.template)) {
+    warnedTemplates.add(row.template);
+    console.warn('notify-worker: no catalog entry, sending English fallback', row.template);
+  }
+  const message = renderNotification(row.template, messageVars(row.variables, unit), locale, enriched.branchId);
 
   switch (row.channel) {
     case 'sms':
-      await sendSms(supabase, row);
+      await sendSms(profile, message);
       return;
     case 'push':
-      await sendPush(supabase, row);
+      await sendPush(supabase, row, profile, message);
       return;
     case 'email':
-      await sendEmail(supabase, row);
+      await sendEmail(supabase, row, profile, message, locale);
       return;
     default:
       throw new Error(`unknown_channel:${row.channel}`);
   }
 }
 
+/** Templates already reported as missing from the catalog by this isolate. */
+const warnedTemplates = new Set<string>();
+
+/**
+ * The variables as a message shows them: distance in `unit`, money as "$12.50" (dropped when not
+ * a positive amount, so a body variant without it is chosen), and the storefront's name.
+ */
+function messageVars(vars: Record<string, unknown>, unit: DistanceUnit): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...vars };
+  if (vars.distance_km != null && vars.distance_km !== '') {
+    out.distance = formatDistance(Number(vars.distance_km), unit);
+  }
+  for (const key of MONEY_VARS) {
+    const n = Number(vars[key]);
+    out[key] = vars[key] != null && vars[key] !== '' && Number.isFinite(n) && n > 0 ? formatMoney(n) : undefined;
+  }
+  out.storefront = storefrontLabel(vars) ?? undefined;
+  return out;
+}
+
+/** The columns a recipient's profile is read from, per recipient type. */
+const RECIPIENT_SOURCE: Record<string, { table: string; columns: string }> = {
+  customer: { table: 'customers', columns: 'user_id, email, phone, branch_id, preferred_language' },
+  driver: { table: 'drivers', columns: 'user_id, email, phone, preferred_language, distance_unit' },
+  staff: { table: 'staff_members', columns: 'user_id, preferred_language' },
+};
+
+/** One recipient's profile, or null for a row that is gone or a type with no table. */
+async function loadRecipient(supabase: Db, type: string, id: string): Promise<RecipientProfile | null> {
+  const source = RECIPIENT_SOURCE[type];
+  if (!source) return null;
+  const { data, error } = await supabase.from(source.table).select(source.columns).eq('id', id).maybeSingle();
+  if (error) throw new Error(`recipient_lookup_${error.code ?? 'err'}`);
+  const r = data as {
+    user_id?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    branch_id?: string | null;
+    preferred_language?: string | null;
+    distance_unit?: string | null;
+  } | null;
+  if (!r) return null;
+  return {
+    userId: r.user_id ?? null,
+    email: r.email ?? null,
+    phone: r.phone ?? null,
+    branchId: r.branch_id ?? null,
+    language: isNotifyLocale(r.preferred_language) ? r.preferred_language : 'en',
+    unit: r.distance_unit ? parseDistanceUnit(r.distance_unit) : null,
+  };
+}
+
 async function sendEmail(
   supabase: Db,
   row: OutboxRow,
+  profile: RecipientProfile | null,
+  message: RenderedNotification,
+  locale: NotifyLocale,
 ) {
-  if (!RESEND_API_KEY) throw new Error('resend_not_configured');
+  if (!BREVO_KEY) throw new SkipError('email_off');
   let email: string | null = null;
   if (row.recipient_type === 'customer') {
-    email = await customerEmail(supabase, row);
+    email = await customerEmail(supabase, row, profile);
   } else if (row.recipient_type === 'driver') {
-    const { data } = await supabase.from('drivers').select('email').eq('id', row.recipient_id).maybeSingle();
-    email = data?.email ?? null;
-  } else if (row.recipient_type === 'staff') {
+    email = profile?.email ?? null;
+  } else if (row.recipient_type === 'staff' && profile?.userId) {
     // staff_members.user_id → auth.users.email (requires service role, which we have)
-    const { data: staff } = await supabase.from('staff_members').select('user_id').eq('id', row.recipient_id).maybeSingle();
-    if (staff?.user_id) {
-      const adminClient = supabase as unknown as { auth: { admin: { getUserById: (id: string) => Promise<{ data: { user?: { email?: string } } }> } } };
-      const { data: u } = await adminClient.auth.admin.getUserById(staff.user_id);
-      email = u.user?.email ?? null;
-    }
+    const adminClient = supabase as unknown as { auth: { admin: { getUserById: (id: string) => Promise<{ data: { user?: { email?: string } } }> } } };
+    const { data: u } = await adminClient.auth.admin.getUserById(profile.userId);
+    email = u.user?.email ?? null;
   }
   if (!email) throw new Error('recipient_no_email');
 
-  const subject = renderTitle(row.template, row.variables);
-  const html = renderEmailHtml(row.template, row.variables);
+  const customer = row.recipient_type === 'customer';
+  const storefront = storefrontLabel(row.variables);
+  const storefrontPath = typeof row.variables.storefront_path === 'string' ? row.variables.storefront_path : '';
+  const links: EmailLinks = {
+    cta: absoluteUrl(message.link),
+    privacy: `${ORIGIN.web}/privacy`,
+    account: customer ? `${ORIGIN.web}${storefrontPath}/account` : null,
+    why: customer ? fillTemplate(COMMON.footer.why[locale], { storefront }, locale) : null,
+  };
 
-  const res = await fetch('https://api.resend.com/emails', {
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
+    headers: { 'api-key': BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
-      from: RESEND_FROM,
-      to: [email],
-      subject,
-      html,
+      sender: { name: (customer && storefront) || 'FavorNoms', email: EMAIL_FROM_ADDRESS },
+      to: [{ email }],
+      subject: message.title,
+      htmlContent: renderEmailHtml(message, locale, storefront ?? 'FavorNoms', links),
+      textContent: [message.title, message.body, links.cta].join('\n\n'),
+      tags: [row.template],
     }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
+  // Brevo answers 201; any 2xx means it took the mail, so a retry can never send it twice.
   if (!res.ok) {
-    throw new Error(`resend_${res.status}:${(await res.text()).slice(0, 200)}`);
+    throw new Error(`brevo_${res.status}:${(await res.text()).slice(0, 200)}`);
   }
+}
+
+/** An env origin without its trailing slash, else the default. */
+function origin(value: string | undefined, fallback: string): string {
+  return (value?.trim() || fallback).replace(/\/+$/, '');
+}
+
+/** A link as an email needs it: the owning app's origin before a local path. */
+function absoluteUrl(link: NotifyLink): string {
+  return link.path.startsWith('/') ? `${ORIGIN[link.app]}${link.path}` : link.path;
 }
 
 const SYNTHETIC_EMAIL = /@([a-z0-9-]+\.)*favornoms\.local$/i;
@@ -515,14 +669,8 @@ function sendableEmail(value: unknown): string | null {
 async function customerEmail(
   supabase: Db,
   row: OutboxRow,
+  customer: RecipientProfile | null,
 ): Promise<string | null> {
-  const { data, error } = await supabase
-    .from('customers')
-    .select('email, user_id, branch_id')
-    .eq('id', row.recipient_id)
-    .maybeSingle();
-  if (error) throw new Error(`recipient_lookup_${error.code ?? 'err'}`);
-  const customer = data as { email: string | null; user_id: string | null; branch_id: string | null } | null;
   if (!customer) return null;
   if (row.template === 'abandoned_cart') {
     const fromCart = await abandonedCartEmail(supabase, row, customer);
@@ -535,11 +683,11 @@ async function customerEmail(
 async function abandonedCartEmail(
   supabase: Db,
   row: OutboxRow,
-  customer: { user_id: string | null; branch_id: string | null },
+  customer: RecipientProfile,
 ): Promise<string | null> {
   const wanted = sendableEmail(row.variables.email);
   const cartId = typeof row.variables.cart_id === 'string' ? row.variables.cart_id : null;
-  if (!wanted || !cartId || !UUID.test(cartId) || !customer.user_id) return null;
+  if (!wanted || !cartId || !UUID.test(cartId) || !customer.userId) return null;
   const { data, error } = await supabase
     .from('abandoned_carts')
     .select('customer_email, user_id, branch_id')
@@ -547,128 +695,59 @@ async function abandonedCartEmail(
     .maybeSingle();
   if (error) throw new Error(`cart_lookup_${error.code ?? 'err'}`);
   const cart = data as { customer_email: string | null; user_id: string | null; branch_id: string | null } | null;
-  if (!cart || cart.user_id !== customer.user_id || cart.branch_id !== customer.branch_id) return null;
+  if (!cart || cart.user_id !== customer.userId || cart.branch_id !== customer.branchId) return null;
   if (row.branch_id && cart.branch_id !== row.branch_id) return null;
   return sendableEmail(cart.customer_email)?.toLowerCase() === wanted.toLowerCase() ? wanted : null;
 }
 
-/** "$12.50", or null when there is no positive amount to show. */
-function money(value: unknown): string | null {
-  const n = Number(value);
-  return value != null && value !== '' && Number.isFinite(n) && n > 0 ? `$${n.toFixed(2)}` : null;
+/** The absolute links one email carries. */
+interface EmailLinks {
+  cta: string;
+  privacy: string;
+  /** Customers only: their account page on the storefront. */
+  account: string | null;
+  /** Customers only: why they get this email. */
+  why: string | null;
 }
 
-function renderEmailHtml(template: string, vars: Record<string, unknown>): string {
-  const title = renderTitle(template, vars);
-  const url = renderUrl(template, vars);
-  const ctaLabel =
-    template.startsWith('order_') ? 'View order' :
-    template === 'new_dispatch' ? 'Open driver app' :
-    template === 'promo' ? 'View offer' :
-    template === 'abandoned_cart' ? 'Finish your order' : 'Open FavorNoms';
-
-  // Per-template body. Falls back to renderTemplate() if no rich template.
-  const orderNum = escapeHtml(String(vars.order_number ?? ''));
-  // "Coastal Grill - Hamburger", as the storefront names itself: a diner who orders from two
-  // branches of one restaurant cannot tell the emails apart by the branch name alone, and the
-  // platform's name in the header was never the restaurant they ordered from.
-  const storefront = storefrontLabel(vars);
-  const branchName = escapeHtml(storefront ?? 'your restaurant');
-  const headerName = escapeHtml(storefront ?? 'FavorNoms');
-  const eta = String(vars.eta_minutes ?? 30);
-  const total = vars.total ? `$${Number(vars.total).toFixed(2)}` : null;
-  // distance_km is in km; the line says "mi".
-  const distanceMi = vars.distance_km ? (Number(vars.distance_km) / KM_PER_MILE).toFixed(1) : null;
-  const earningsUsd = vars.earnings ? `$${Number(vars.earnings).toFixed(2)}` : null;
-
-  let hero = '';
-  let lede = '';
-  let pillEmoji = '';
-  let pillText = '';
-
-  switch (template) {
-    case 'order_confirmed':
-      pillEmoji = '✅'; pillText = 'Order confirmed';
-      hero = `We&rsquo;ve received your order <strong>${orderNum}</strong>.`;
-      lede = `${branchName} is getting it ready. Estimated arrival in <strong>${eta} min</strong>.`;
-      break;
-    case 'order_ready_pickup':
-      pillEmoji = '🍱'; pillText = 'Ready for pickup';
-      hero = `Your order <strong>${orderNum}</strong> is ready!`;
-      lede = `Pick it up at ${branchName} whenever you&rsquo;re ready.`;
-      break;
-    case 'order_out_for_delivery':
-      pillEmoji = '🛵'; pillText = 'On the way';
-      hero = `Your driver is heading your way with <strong>${orderNum}</strong>.`;
-      lede = `Track them in real time from the order page.`;
-      break;
-    case 'driver_assigned':
-      pillEmoji = '🤝'; pillText = 'Driver assigned';
-      hero = `A driver has taken your order <strong>${orderNum}</strong>.`;
-      lede = `They're heading to ${branchName} to pick it up — track them live from the order page.`;
-      break;
-    case 'order_arriving':
-      pillEmoji = '📍'; pillText = 'Arriving now';
-      hero = `Your driver is arriving with <strong>${orderNum}</strong>!`;
-      lede = `They're less than a few hundred meters away — time to meet them.`;
-      break;
-    case 'order_delivered':
-      pillEmoji = '🎉'; pillText = 'Delivered';
-      hero = `Order <strong>${orderNum}</strong> delivered. Enjoy!`;
-      lede = total
-        ? `Total: <strong>${total}</strong>. Tap below to view your receipt or rate the order.`
-        : `Tap below to view your receipt or rate the order.`;
-      break;
-    case 'new_dispatch':
-      pillEmoji = '🛎'; pillText = 'New delivery offer';
-      hero = `${distanceMi ?? '?'} mi away · ${earningsUsd ?? ''}`;
-      lede = `Open the driver app to accept within 45 seconds.`;
-      break;
-    case 'low_stock':
-      pillEmoji = '⚠️'; pillText = 'Low stock';
-      hero = `<strong>${escapeHtml(String(vars.name ?? 'Item'))}</strong> is running low.`;
-      lede = `${escapeHtml(String(vars.remaining ?? 0))} left · threshold ${escapeHtml(String(vars.threshold ?? 0))}. Restock to avoid disappointing customers.`;
-      break;
-    case 'abandoned_cart': {
-      // The button opens the storefront, not the checkout: the cart lives in the browser it was
-      // filled in, and the diner may read this on another device.
-      const subtotal = money(vars.subtotal);
-      pillEmoji = '🛒'; pillText = 'Still in your cart';
-      hero = `Your cart at ${branchName} is still waiting.`;
-      lede = subtotal
-        ? `You left <strong>${escapeHtml(subtotal)}</strong> of food in your cart. Come back and finish your order whenever you&rsquo;re ready.`
-        : `Come back and finish your order whenever you&rsquo;re ready.`;
-      break;
-    }
-    default:
-      hero = escapeHtml(title);
-      lede = escapeHtml(renderTemplate(template, vars));
-  }
+/**
+ * One layout for every template. `header` is the storefront's name ("Coastal Grill - Hamburger",
+ * as the storefront names itself: a diner who orders from two branches of one restaurant cannot
+ * tell the emails apart by the branch name alone), else "FavorNoms". Every text is escaped: the
+ * body can carry merchant and diner text.
+ */
+function renderEmailHtml(
+  message: RenderedNotification,
+  locale: NotifyLocale,
+  header: string,
+  links: EmailLinks,
+): string {
+  const footer = [
+    links.account
+      ? `<a href="${escapeHtml(links.account)}" style="color:#999">${escapeHtml(COMMON.footer.account[locale])}</a>`
+      : null,
+    `<a href="${escapeHtml(links.privacy)}" style="color:#999">${escapeHtml(COMMON.footer.privacy[locale])}</a>`,
+  ]
+    .filter(Boolean)
+    .join(' &middot; ');
 
   return `<!DOCTYPE html>
-<html><head><meta charset="utf-8">
-  <title>${escapeHtml(title)}</title>
+<html lang="${locale}"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${escapeHtml(message.title)}</title>
 </head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,sans-serif;background:#faf6f2;margin:0;padding:24px;color:#1a1a1a">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:20px;padding:0;box-shadow:0 4px 24px rgba(0,0,0,0.06);overflow:hidden">
     <div style="background:linear-gradient(135deg,#FF6B35,#F7B538);padding:28px 32px;color:#fff">
-      <p style="margin:0;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;opacity:0.9">${headerName}</p>
-      <h1 style="margin:8px 0 0;font-size:24px;font-weight:800;line-height:1.25">${escapeHtml(title)}</h1>
+      <p style="margin:0;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;opacity:0.9">${escapeHtml(header)}</p>
+      <h1 style="margin:8px 0 0;font-size:24px;font-weight:800;line-height:1.25">${escapeHtml(message.title)}</h1>
     </div>
     <div style="padding:32px">
-      <p style="display:inline-block;margin:0 0 16px;padding:4px 12px;background:#FFF1E6;color:#C73E1D;border-radius:999px;font-size:12px;font-weight:600">
-        ${pillEmoji} ${escapeHtml(pillText)}
-      </p>
-      <p style="margin:0 0 12px;font-size:18px;line-height:1.5;font-weight:600">${hero}</p>
-      <p style="margin:0 0 24px;font-size:15px;line-height:1.55;color:#444">${lede}</p>
-      <a href="${escapeHtml(url)}" style="display:inline-block;background:linear-gradient(135deg,#FF6B35,#F7B538);color:#fff;text-decoration:none;padding:14px 28px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(255,107,53,0.3)">${ctaLabel} &rarr;</a>
+      <p style="margin:0 0 24px;font-size:16px;line-height:1.55;color:#1a1a1a">${escapeHtml(message.body)}</p>
+      <a href="${escapeHtml(links.cta)}" style="display:inline-block;background:linear-gradient(135deg,#FF6B35,#F7B538);color:#fff;text-decoration:none;padding:14px 28px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(255,107,53,0.3)">${escapeHtml(message.cta)} &rarr;</a>
       <hr style="margin:32px 0 16px;border:0;border-top:1px dashed #e5e7ec">
       <p style="margin:0;color:#888;font-size:12px;line-height:1.5">
-        ${template === 'abandoned_cart'
-          ? 'You&rsquo;re getting this because you started an order and did not finish it.'
-          : 'You&rsquo;re getting this because you opted in to order notifications.'}
-        <br><a href="/account" style="color:#999">Manage email preferences</a>
-        &middot; <a href="/privacy" style="color:#999">Privacy policy</a>
+        ${links.why ? `${escapeHtml(links.why)}<br>` : ''}${footer}
       </p>
     </div>
   </div>
@@ -679,24 +758,14 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-async function sendSms(
-  supabase: Db,
-  row: OutboxRow,
-) {
+async function sendSms(profile: RecipientProfile | null, message: RenderedNotification) {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) throw new Error('twilio_not_configured');
-  let phone: string | null = null;
-  if (row.recipient_type === 'customer') {
-    const { data } = await supabase.from('customers').select('phone').eq('id', row.recipient_id).maybeSingle();
-    phone = data?.phone ?? null;
-  } else if (row.recipient_type === 'driver') {
-    const { data } = await supabase.from('drivers').select('phone').eq('id', row.recipient_id).maybeSingle();
-    phone = data?.phone ?? null;
-  }
+  // Customers and drivers have a phone on their row; staff do not.
+  const phone = profile?.phone ?? null;
   if (!phone) throw new Error('recipient_no_phone');
 
-  const body = renderTemplate(row.template, row.variables);
   const auth = btoa(`${TWILIO_SID}:${TWILIO_TOKEN}`);
-  const form = new URLSearchParams({ From: TWILIO_FROM, To: phone, Body: body });
+  const form = new URLSearchParams({ From: TWILIO_FROM, To: phone, Body: message.body });
   const res = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`,
     {
@@ -713,13 +782,6 @@ async function sendSms(
     throw new Error(`twilio_${res.status}:${(await res.text()).slice(0, 200)}`);
   }
 }
-
-/** The table each recipient type's id points into. */
-const RECIPIENT_TABLE: Record<string, string> = {
-  customer: 'customers',
-  driver: 'drivers',
-  staff: 'staff_members',
-};
 
 /**
  * The devices a push goes to.
@@ -746,18 +808,12 @@ const RECIPIENT_TABLE: Record<string, string> = {
 async function pushSubscriptionsFor(
   supabase: Db,
   row: OutboxRow,
+  recipient: RecipientProfile | null,
 ): Promise<PushSub[]> {
-  const table = RECIPIENT_TABLE[row.recipient_type];
-  if (!table) return [];
-  const { data: recipient, error: recipientErr } = await supabase
-    .from(table)
-    .select('user_id')
-    .eq('id', row.recipient_id)
-    .maybeSingle();
-  if (recipientErr) throw new Error(`sub_lookup_${recipientErr.code ?? 'err'}`);
-  const owner = recipient as { user_id: string | null } | null;
-  // A guest row, or one since deleted: no login owns it, so no device may receive it.
-  if (!owner?.user_id) return [];
+  // A guest row, one since deleted, or a type with no table: no login owns it, so no device may
+  // receive it.
+  const userId = recipient?.userId;
+  if (!userId) return [];
 
   if (row.recipient_type !== 'customer') {
     const { data: direct, error: directErr } = await supabase
@@ -765,7 +821,7 @@ async function pushSubscriptionsFor(
       .select('id, endpoint, p256dh, auth')
       .eq('recipient_type', row.recipient_type)
       .eq('recipient_id', row.recipient_id)
-      .eq('user_id', owner.user_id);
+      .eq('user_id', userId);
     if (directErr) throw new Error(`sub_lookup_${directErr.code ?? 'err'}`);
     return (direct ?? []) as PushSub[];
   }
@@ -774,7 +830,7 @@ async function pushSubscriptionsFor(
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth')
     .eq('recipient_type', 'customer')
-    .eq('user_id', owner.user_id);
+    .eq('user_id', userId);
   if (ownedErr) throw new Error(`sub_lookup_${ownedErr.code ?? 'err'}`);
   return (owned ?? []) as PushSub[];
 }
@@ -782,9 +838,11 @@ async function pushSubscriptionsFor(
 async function sendPush(
   supabase: Db,
   row: OutboxRow,
+  profile: RecipientProfile | null,
+  message: RenderedNotification,
 ) {
   if (!VAPID_PUBLIC || !VAPID_PRIVATE) throw new Error('vapid_not_configured');
-  const subs = await pushSubscriptionsFor(supabase, row);
+  const subs = await pushSubscriptionsFor(supabase, row, profile);
   if (subs.length === 0) throw new Error('no_subscriptions');
 
   // A diner's notifications speak as the storefront. Every branch of a restaurant on one host
@@ -792,8 +850,9 @@ async function sendPush(
   // the diner's customers row at every branch on that host, see pushSubscriptionsFor): the platform's name and icon could
   // not say whether this update came from the Hamburger branch or the Food Thai Thai one. The title is the
   // storefront's name and the body says what happened (every order body already stands on its
-  // own). Drivers and staff are not diners of a storefront: their titles are unchanged, and the
-  // driver app's worker ignores the icon anyway.
+  // own); a promotion's body does not (its headline was the title), so the headline leads it.
+  // Drivers and staff are not diners of a storefront: their titles are unchanged, and the driver
+  // app's worker ignores the icon anyway.
   const storefront = row.recipient_type === 'customer' ? cleanName(row.variables.storefront_name) : null;
   const icon =
     row.recipient_type === 'customer' && typeof row.variables.storefront_icon === 'string'
@@ -805,11 +864,13 @@ async function sendPush(
     // template (+ delivery_id, batch_id, expires_at on an offer): lets the rider app's service
     // worker tell an open app that an offer arrived, and close the notification once it is over.
     ...pushData(row),
-    title: storefront ?? renderTitle(row.template, row.variables),
-    body: storefront
-      ? renderStorefrontPushBody(row.template, row.variables)
-      : renderTemplate(row.template, row.variables),
-    url: renderUrl(row.template, row.variables),
+    title: storefront ?? message.title,
+    body:
+      storefront && row.template === 'promo'
+        ? [cleanName(row.variables.title), cleanName(row.variables.body)].filter(Boolean).join(': ')
+        : message.body,
+    // Relative: the service worker opens it on its own origin.
+    url: message.link.path,
     ...(icon ? { icon } : {}),
     // One tag per template meant every dispatch offer carried the constant tag 'new_dispatch',
     // and a notification whose tag is already on the shade REPLACES it in silence — no sound,
@@ -854,31 +915,11 @@ async function sendPush(
   if (okCount === 0) throw new Error(`all_failed:${lastErr ?? 'unknown'}`);
 }
 
-function renderTitle(template: string, vars: Record<string, unknown>) {
-  const dict: Record<string, string> = {
-    order_confirmed: 'Order confirmed',
-    order_ready_pickup: 'Order ready for pickup',
-    order_out_for_delivery: 'On the way',
-    order_delivered: 'Delivered',
-    driver_assigned: 'Driver assigned',
-    order_arriving: 'Arriving now',
-    new_dispatch: 'New delivery offer',
-    new_message: (vars.sender as string) === 'driver' ? 'Message from your driver' : 'Message from the customer',
-    delivery_failed_at_door: 'Delivery failed at the door',
-    delivery_returned: 'Delivery cancelled after pickup',
-    order_released: 'Scheduled order due',
-    dispatch_failed: 'No driver found',
-    low_stock: 'Low stock alert',
-    promo: (vars.title as string) ?? 'New promotion',
-    abandoned_cart: 'You left something in your cart',
-  };
-  return dict[template] ?? template;
-}
-
 /**
  * Adds what the rendered message needs and the queued row does not carry:
  *  - order_path: the order's page on its storefront (see dispatch()).
  *  - storefront_name / storefront_path / storefront_icon: the branch's identity.
+ * and says which branch the row is about and how that branch shows distances.
  *
  * The identity comes from the row's branch_id column whenever it has one. `variables.order_id`
  * is whatever the enqueuer wrote, so it only lends the message a link when the order really
@@ -893,7 +934,7 @@ async function enrichVars(
   supabase: Db,
   row: OutboxRow,
   lookups: Lookups,
-): Promise<Record<string, unknown>> {
+): Promise<{ vars: Record<string, unknown>; branchId: string | null; branchUnit: DistanceUnit | null }> {
   const vars: Record<string, unknown> = { ...(row.variables ?? {}) };
   for (const key of DERIVED_VARS) delete vars[key];
 
@@ -906,15 +947,17 @@ async function enrichVars(
 
   if (orderRoute?.path) vars.order_path = orderRoute.path;
 
+  let branchUnit: DistanceUnit | null = null;
   if (branchId) {
     const identity = await cached(lookups.branches, branchId, () => loadStorefrontIdentity(supabase, branchId));
     if (identity) {
       vars.storefront_name = identity.name;
       if (identity.path) vars.storefront_path = identity.path;
       if (identity.icon) vars.storefront_icon = identity.icon;
+      branchUnit = identity.distanceUnit;
     }
   }
-  return vars;
+  return { vars, branchId, branchUnit };
 }
 
 function cached<T>(map: Map<string, Promise<T>>, key: string, load: () => Promise<T>): Promise<T> {
@@ -961,7 +1004,7 @@ async function loadOrderRoute(
 }
 
 /**
- * The branch's storefront name and icon, resolved the way the storefront resolves them.
+ * The branch's storefront name, icon and distance unit, resolved the way the storefront resolves them.
  *  - Name: the branch's own App name (branches.settings.app_name) when it has one, as on every
  *    storefront surface. Otherwise "<brand> - <branch>", the brand being the one the branch is
  *    linked to, else the restaurant's default brand (the one-brand-per-restaurant invariant makes
@@ -1029,6 +1072,9 @@ async function loadStorefrontIdentity(
       name,
       path: storefrontBase(restaurant?.slug, b.slug, b.public_slug),
       icon,
+      distanceUnit: parseDistanceUnit(
+        b.settings && typeof b.settings === 'object' ? (b.settings as Record<string, unknown>).distance_unit : null,
+      ),
     };
   } catch {
     return null;
@@ -1093,74 +1139,6 @@ function httpsUrl(value: unknown): string | null {
 /** The storefront's name for a message, falling back to the branch name a trigger wrote. */
 function storefrontLabel(vars: Record<string, unknown>): string | null {
   return cleanName(vars.storefront_name) ?? cleanName(vars.branch_name);
-}
-
-function renderUrl(template: string, vars: Record<string, unknown>) {
-  // order_path is set by enrichVars(). When the order could not be resolved, the storefront's
-  // own root keeps the diner inside the branch the message is about; '/' is the last resort,
-  // and is at least a page that exists.
-  const orderPath = typeof vars.order_path === 'string' ? vars.order_path : null;
-  const storefrontPath = typeof vars.storefront_path === 'string' ? vars.storefront_path : null;
-  const customerFallback = storefrontPath ?? '/';
-  if (template.startsWith('order_')) return orderPath ?? customerFallback;
-  if (template === 'driver_assigned') return orderPath ?? customerFallback;
-  if (template === 'new_message') {
-    return (vars.sender as string) === 'driver' ? (orderPath ?? customerFallback) : '/app/active';
-  }
-  // The driver app has no page at /app — only /app/home and its siblings — so the most
-  // time-critical notification in the product opened a 404.
-  if (template === 'new_dispatch') return '/app/home';
-  if (template === 'promo' && vars.url) return vars.url as string;
-  // The storefront of the branch the cart was left at.
-  if (template === 'abandoned_cart') return customerFallback;
-  return '/';
-}
-
-function renderTemplate(template: string, vars: Record<string, unknown>) {
-  // `?? 'New message'` only caught null, so an empty preview rendered as "Driver: " on a
-  // lock screen. A photo sent without a caption already carries "📷 Photo" as its body, so
-  // has_attachment is only the belt to that braces.
-  const messagePreview =
-    typeof vars.preview === 'string' && vars.preview.trim() !== ''
-      ? vars.preview.trim()
-      : vars.has_attachment === true
-        ? '📷 Photo'
-        : 'New message';
-  const dict: Record<string, string> = {
-    order_confirmed: `Order ${vars.order_number} confirmed. ETA ${vars.eta_minutes ?? 30} min.`,
-    order_ready_pickup: `Order ${vars.order_number} is ready for pickup at ${storefrontLabel(vars) ?? 'the restaurant'}.`,
-    order_out_for_delivery: `Order ${vars.order_number} is on the way!`,
-    order_delivered: `Order ${vars.order_number} delivered. Enjoy!`,
-    driver_assigned: `A driver has taken your order ${vars.order_number}${vars.eta_minutes ? ` — about ${vars.eta_minutes} min away` : ''}.`,
-    order_arriving: `Your driver is arriving with order ${vars.order_number} — time to meet them!`,
-    new_message: `${(vars.sender as string) === 'driver' ? 'Driver' : 'Customer'}: ${messagePreview}`,
-    delivery_failed_at_door: `Delivery for order failed: ${vars.reason ?? 'unknown reason'}. Open Orders to resolve.`,
-    delivery_returned: `Driver cancelled after pickup: ${vars.reason ?? 'unknown reason'}. The order needs attention.`,
-    order_released: `Scheduled order ${vars.order_number} is due — start preparing.`,
-    dispatch_failed: `No driver found for a delivery — open Orders to re-dispatch.`,
-    // distance_km is in km; the line says "mi" (it printed the km figure as miles).
-    new_dispatch: `New delivery offer: ${(Number(vars.distance_km ?? 0) / KM_PER_MILE).toFixed(1)} mi · $${Number(vars.earnings ?? 0).toFixed(2)}. Open the Driver app.`,
-    low_stock: `Low stock: ${vars.name} — ${vars.remaining} left (threshold ${vars.threshold}).`,
-    promo: (vars.body as string) ?? '',
-    abandoned_cart: `Your cart at ${storefrontLabel(vars) ?? 'the restaurant'} is still waiting${
-      money(vars.subtotal) ? ` (${money(vars.subtotal)})` : ''
-    }. Come back and finish your order.`,
-  };
-  return dict[template] ?? `${template}: ${JSON.stringify(vars).slice(0, 200)}`;
-}
-
-/**
- * The body of a diner's push when the title is the storefront's name. Every order template's
- * body already says what happened; a promotion's does not — its headline was the title — so it
- * leads the body instead of being lost.
- */
-function renderStorefrontPushBody(template: string, vars: Record<string, unknown>) {
-  if (template === 'promo') {
-    const headline = cleanName(vars.title);
-    const text = cleanName(vars.body);
-    return headline && text ? `${headline}: ${text}` : (headline ?? text ?? '');
-  }
-  return renderTemplate(template, vars);
 }
 
 function json(body: unknown, status = 200) {

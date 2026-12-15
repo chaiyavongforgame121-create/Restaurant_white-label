@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FEATURE_KEYS, branchSwitchOn } from '@favornoms/shared';
 import {
   DENIED,
+  EDGE_FEATURE_KEYS,
+  edgeBranchSwitchOn,
   edgeHasFeature,
   edgeOwnsFeature,
   loadEntitlements,
@@ -244,5 +247,43 @@ describe('the plan grants exactly card_payment and delivery (§2)', () => {
     });
     expect(edgeHasFeature(ent, 'card_payment')).toBe(false);
     expect(edgeOwnsFeature(ent, 'card_payment')).toBe(true);
+  });
+});
+
+// docs/phase2/wave0-foundation.md §2.1, §2.4: the edge's key list and per-branch switch are copies
+// of the shared ones (a Deno file cannot import the workspace package), so they are pinned here.
+describe('the edge feature registry matches the shared one', () => {
+  it('lists the same keys in the same order', () => {
+    expect([...EDGE_FEATURE_KEYS]).toEqual([...FEATURE_KEYS]);
+  });
+
+  it('answers every branch switch the way branchSwitchOn does', () => {
+    const SETTINGS: unknown[] = [
+      null,
+      undefined,
+      'x',
+      [],
+      {},
+      { group_orders_enabled: false },
+      { group_orders_enabled: true },
+      { group_orders_enabled: 'false' },
+      { catering_enabled: true, meal_plans_enabled: true, corporate_enabled: true },
+      { catering_enabled: 'true', meal_plans_enabled: 1, corporate_enabled: false },
+      { pos_integration_enabled: true, signage_enabled: true },
+      { pos_integration_enabled: false, signage_enabled: null },
+      { courier_mode: 'off' },
+      { courier_mode: 'own_first' },
+      { courier_mode: 'courier_only' },
+      { courier_mode: 'manual' },
+      { courier_mode: null },
+      { courier_mode: true },
+    ];
+    for (const settings of SETTINGS) {
+      for (const key of FEATURE_KEYS) {
+        expect(edgeBranchSwitchOn(settings, key), `${key} ${JSON.stringify(settings)}`).toBe(
+          branchSwitchOn(settings, key),
+        );
+      }
+    }
   });
 });

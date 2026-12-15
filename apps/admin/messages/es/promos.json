@@ -22,9 +22,9 @@
   },
   "describe": {
     "percentOff": "{value}% de descuento",
-    "fixedOff": "${value} de descuento",
+    "fixedOff": "{value} de descuento",
     "freeDelivery": "Envío gratis",
-    "minimum": "mín. ${amount}",
+    "minimum": "mín. {amount}",
     "used": "usos: {used}",
     "usedOf": "usos: {used}/{max}",
     "ends": "termina {date}"

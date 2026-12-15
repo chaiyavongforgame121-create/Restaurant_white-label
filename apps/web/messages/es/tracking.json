@@ -44,7 +44,7 @@
     "finishingOtherDelivery": "Tu repartidor termina primero otra entrega cercana",
     "collecting": "Tu repartidor está recogiendo tu pedido",
     "onTheWay": "Tu repartidor va en camino",
-    "distance": "{miles} mi",
+    "distance": "{distance}",
     "waitingForLocation": "Esperando la ubicación de tu repartidor…",
     "locationStale": "Ubicación actualizada {age}: el mapa y el tiempo estimado pueden estar atrasados",
     "etaUpdated": "A {minutes} min de ti · actualizado {age}",

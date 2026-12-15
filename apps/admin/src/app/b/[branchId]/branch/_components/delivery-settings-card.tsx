@@ -7,12 +7,19 @@ import { Save } from 'lucide-react';
 import {
   DELIVERY_SETTING_DEFAULTS,
   KM_PER_MILE,
+  currencySymbol,
+  formatDistance,
+  formatMoney,
   kmToMi,
+  kmToUnit,
   miToKm,
   parseDeliverySettings,
-  previewDistancesMi,
+  parseDistanceUnit,
+  previewDistances,
   quoteDeliveryLocal,
   surgeIsUnreachable,
+  unitToKm,
+  type DistanceUnit,
 } from '@favornoms/shared';
 import { Button, Card, RiderIcon } from '@favornoms/ui';
 import { useSettingsPatch } from './patch-settings';
@@ -24,10 +31,11 @@ import { useSettingsPatch } from './patch-settings';
 // un-paused a kitchen that had paused in the meantime.
 //
 // "Changed" is decided on the numbers Save would write, not on the stored ones: distances and
-// rates are shown in miles and $/mi rounded to 2 decimals and converted back, so an untouched
-// 8 km radius comes back as 7.9984 km. Compared with the row, every converted key looked changed
-// on every save and a stale tab still overwrote them. The card's own starting point is put
-// through the same rounding and conversion (shownPatch) and compared with that instead.
+// rates are shown in the branch's unit (Units & currency) rounded to 2 decimals and converted
+// back, so an untouched 8 km radius shown in miles comes back as 7.9984 km. Compared with the
+// row, every converted key looked changed on every save and a stale tab still overwrote them.
+// The card's own starting point is put through the same rounding and conversion (shownPatch)
+// and compared with that instead.
 
 interface Props {
   branchId: string;
@@ -50,6 +58,10 @@ type NumericKey =
   | 'batch_max_detour_mi'
   | 'driver_max_pay';
 
+/** How a stored number is shown in the branch's unit: 'dist' is stored in km, 'rate' in $/km,
+ *  'distMi' in miles (two keys the SQL reads as miles). */
+type Convert = 'dist' | 'rate' | 'distMi';
+
 const FIELDS: Array<{
   key: NumericKey;
   /** Message key under branchOps delivery.fields.<msg> — `.label`, and `.hint` when `hint` is set. */
@@ -60,15 +72,14 @@ const FIELDS: Array<{
   group: 'fees' | 'timing' | 'dispatch' | 'pay' | 'surge';
   fallback: number;
   /**
-   * Upper bound, in the DISPLAY unit (miles / dollars), enforced on the input AND clamped
-   * again on save. Without it these were unbounded: production had a driver search radius of
-   * 1,000,000,000 mi and 999,999,999,999,999 dispatch attempts saved on a live branch, which
-   * makes find_dispatch_candidates match every driver on earth and stops staff ever being
-   * alerted that dispatch failed. A typo of one extra zero must not be able to do that.
+   * Upper bound in miles / dollars (displayMax gives it in the branch's unit), enforced on the
+   * input AND clamped again on save. Without it these were unbounded: production had a driver
+   * search radius of 1,000,000,000 mi and 999,999,999,999,999 dispatch attempts saved on a live
+   * branch, which makes find_dispatch_candidates match every driver on earth and stops staff
+   * ever being alerted that dispatch failed. A typo of one extra zero must not be able to do that.
    */
   max: number;
-  /** Field is shown/entered in miles ('dist') or $/mile ('rate'); stored as km / $-per-km. */
-  convert?: 'dist' | 'rate';
+  convert?: Convert;
   /**
    * Whole numbers only. Postgres reads prep_time_min, busy_extra_prep_min, offer_ttl_seconds
    * and dispatch_max_gps_age_min with an `::int` cast, and a cast does not round — it
@@ -104,7 +115,7 @@ const FIELDS: Array<{
     // group 'surge', not 'fees': this and the multiplier are one setting, and they were two
   // sections apart — the merchant read "Surge multiplier" with no distance beside it and
   // reported the distance field as missing. They now sit together.
-  { key: 'delivery_surge_from_mi', msg: 'surgeFrom', hint: true, group: 'surge', step: '0.5', fallback: 0, max: 500 },
+  { key: 'delivery_surge_from_mi', msg: 'surgeFrom', hint: true, group: 'surge', step: '0.5', fallback: 0, convert: 'distMi', max: 500 },
   { key: 'prep_time_min', msg: 'prepTime', hint: true, group: 'timing', step: '1', fallback: DELIVERY_SETTING_DEFAULTS.prepTimeMin, max: 240, integer: true },
   // These two are deliberately loose (owner's call): a huge search radius and a huge attempt
   // count are how you force every driver to be a candidate while testing dispatch. They are
@@ -121,7 +132,7 @@ const FIELDS: Array<{
   { key: 'offer_ttl_seconds', msg: 'offerTimeout', hint: true, group: 'dispatch', step: '5', fallback: DELIVERY_SETTING_DEFAULTS.offerTtlSeconds, max: 300, integer: true },
   // Stored directly in miles (unlike the km-stored keys above) — the SQL pairing fn
   // claim_batch_sibling reads settings->>'batch_max_detour_mi' as miles.
-  { key: 'batch_max_detour_mi', msg: 'stackDetour', hint: true, group: 'dispatch', step: '0.25', fallback: 1.0, max: 10 },
+  { key: 'batch_max_detour_mi', msg: 'stackDetour', hint: true, group: 'dispatch', step: '0.25', fallback: 1.0, convert: 'distMi', max: 10 },
   // branch_driver_pay_cap reads this key and falls back to $50. It had no editor, so the
   // ceiling that silently truncates a long delivery's pay could not be seen or moved from
   // the back office — which only became reachable once the radius above was opened.
@@ -143,21 +154,34 @@ function saveErrorKey(err: { message: string; code?: string }): string {
   return 'errors.generic';
 }
 
-// US market shows/enters distances in MILES and rates in $/mile, but everything is
-// stored in km / $-per-km so the SQL quote_delivery() and find_dispatch_candidates
+// Distances and rates are shown and entered in the branch's unit (miles unless Units & currency
+// says km), but stored in km / $-per-km so the SQL quote_delivery() and find_dispatch_candidates
 // formulas stay unchanged. A "$ per mile" value is stored as its $-per-km equivalent
-// (÷ KM_PER_MILE) so base + perKm×distanceKm == base + perMile×distanceMi.
-function toDisplayUnit(convert: 'dist' | 'rate' | undefined, km: number): number {
-  if (convert === 'dist') return kmToMi(km);
-  if (convert === 'rate') return km * KM_PER_MILE;
-  return km;
+// (÷ km per unit) so base + perKm×distanceKm == base + perUnit×distanceInUnit.
+function toDisplayUnit(convert: Convert | undefined, stored: number, unit: DistanceUnit): number {
+  if (convert === 'dist') return kmToUnit(stored, unit);
+  if (convert === 'rate') return stored * unitToKm(1, unit);
+  if (convert === 'distMi') return unit === 'km' ? miToKm(stored) : stored;
+  return stored;
 }
-function toStoredUnit(convert: 'dist' | 'rate' | undefined, display: number): number {
-  if (convert === 'dist') return miToKm(display);
-  if (convert === 'rate') return display / KM_PER_MILE;
+function toStoredUnit(convert: Convert | undefined, display: number, unit: DistanceUnit): number {
+  if (convert === 'dist') return unitToKm(display, unit);
+  if (convert === 'rate') return display / unitToKm(1, unit);
+  if (convert === 'distMi') return unit === 'km' ? kmToMi(display) : display;
   return display;
 }
+/** A field's `max` (miles / dollars) in the branch's unit, so km does not tighten the bound. */
+function displayMax(f: (typeof FIELDS)[number], unit: DistanceUnit): number {
+  return unit === 'mi' ? f.max : toDisplayUnit(f.convert, toStoredUnit(f.convert, f.max, 'mi'), unit);
+}
 const round2disp = (n: number) => Math.round(n * 100) / 100;
+
+/** "5 mi", "2.5 mi", "4.99 km": as many decimals as the 2 dp value has. One fixed decimal would
+ *  print the 4.99 mi preview sample (the last deliverable one) as the 5 mi that is out of range. */
+function exactDistance(km: number, unit: DistanceUnit): string {
+  const digits = (String(round2disp(kmToUnit(km, unit))).split('.')[1] ?? '').length;
+  return formatDistance(km, unit, { digits: Math.min(2, digits) });
+}
 
 /**
  * The exact branches.settings patch this form will write. save() sends it and the preview
@@ -170,16 +194,17 @@ function buildPatch(
   values: Record<NumericKey, string>,
   surge: number,
   busyExtra: string,
+  unit: DistanceUnit,
 ): Record<string, number> {
   const patch: Record<string, number> = {};
   for (const f of FIELDS) {
     const n = Number(values[f.key]);
-    const raw = Number.isFinite(n) && n >= 0 ? n : toDisplayUnit(f.convert, f.fallback);
+    const raw = Number.isFinite(n) && n >= 0 ? n : toDisplayUnit(f.convert, f.fallback, unit);
     // Clamp here as well as on the input: `max` on a number input is advisory (typing past
     // it, pasting, or a scripted change all bypass it), and these values drive dispatch
     // radius and retry counts.
-    const display = Math.min(raw, f.max);
-    const stored = toStoredUnit(f.convert, display); // km / $-per-km equivalent
+    const display = Math.min(raw, displayMax(f, unit));
+    const stored = toStoredUnit(f.convert, display, unit); // km / $-per-km / mi as stored
     patch[f.key] = f.integer ? Math.round(stored) : stored;
   }
   patch.busy_extra_prep_min = Math.round(Math.min(BUSY_MAX_MIN, Math.max(0, Number(busyExtra) || 0)));
@@ -188,13 +213,16 @@ function buildPatch(
 }
 
 /** The inputs' starting text for each numeric field: the stored value in the display unit. */
-function initialValues(settings: Record<string, unknown> | undefined): Record<NumericKey, string> {
+function initialValues(
+  settings: Record<string, unknown> | undefined,
+  unit: DistanceUnit,
+): Record<NumericKey, string> {
   const out = {} as Record<NumericKey, string>;
   for (const f of FIELDS) {
     const raw = settings?.[f.key];
     const n = typeof raw === 'string' ? Number(raw) : (raw as number | undefined);
-    const storedKm = typeof n === 'number' && Number.isFinite(n) ? n : f.fallback;
-    out[f.key] = String(round2disp(toDisplayUnit(f.convert, storedKm)));
+    const stored = typeof n === 'number' && Number.isFinite(n) ? n : f.fallback;
+    out[f.key] = String(round2disp(toDisplayUnit(f.convert, stored, unit)));
   }
   return out;
 }
@@ -215,9 +243,12 @@ function initialSurge(settings: Record<string, unknown> | undefined): number {
  * the row does not have yet (no pause ever set) counts as what the card shows for it (off / 0);
  * re-sending that would clear a pause the kitchen set after this page loaded.
  */
-function shownPatch(settings: Record<string, unknown> | undefined): Record<string, number | boolean> {
+function shownPatch(
+  settings: Record<string, unknown> | undefined,
+  unit: DistanceUnit,
+): Record<string, number | boolean> {
   return {
-    ...buildPatch(initialValues(settings), initialSurge(settings), initialBusy(settings)),
+    ...buildPatch(initialValues(settings, unit), initialSurge(settings), initialBusy(settings), unit),
     orders_paused: Boolean(settings?.orders_paused),
     batch_enabled: Boolean(settings?.batch_enabled),
   };
@@ -227,8 +258,11 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
   const t = useTranslations('branchOps');
   const tb = useTranslations('branch');
   const router = useRouter();
-  const savePatch = useSettingsPatch(branchId, () => shownPatch(settings));
-  const [values, setValues] = React.useState<Record<NumericKey, string>>(() => initialValues(settings));
+  // Fixed for the card's life like every other starting value; branch-settings remounts the card
+  // (key) when Units & currency saves another unit.
+  const [unit] = React.useState<DistanceUnit>(() => parseDistanceUnit(settings?.distance_unit));
+  const savePatch = useSettingsPatch(branchId, () => shownPatch(settings, unit));
+  const [values, setValues] = React.useState<Record<NumericKey, string>>(() => initialValues(settings, unit));
   const [paused, setPaused] = React.useState<boolean>(Boolean(settings?.orders_paused));
   const [batching, setBatching] = React.useState<boolean>(Boolean(settings?.batch_enabled));
   const [busyExtra, setBusyExtra] = React.useState<string>(() => initialBusy(settings));
@@ -242,13 +276,13 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
   // Echoed back under the two surge inputs in words, because "×1.50" and "3" sitting in
   // separate boxes do not say what a customer will actually be charged.
   const parsed = React.useMemo(
-    () => parseDeliverySettings(buildPatch(values, surge, busyExtra)),
-    [values, surge, busyExtra],
+    () => parseDeliverySettings(buildPatch(values, surge, busyExtra, unit)),
+    [values, surge, busyExtra, unit],
   );
   // Read back off the patch rather than off the keystrokes, so the prose quotes the clamped
   // value Save will store.
-  const surgeFromMi = round2disp(kmToMi(parsed.deliverySurgeFromKm));
-  const radiusMi = round2disp(kmToMi(parsed.deliveryRadiusKm));
+  const surgeFrom = exactDistance(parsed.deliverySurgeFromKm, unit);
+  const radius = exactDistance(parsed.deliveryRadiusKm, unit);
   const surgeDead = surgeIsUnreachable(parsed);
   // The sample distances come from THIS branch's surge threshold and radius. Fixed 1/3/5 mi
   // rows could not show a surge that starts at 8 mi and wasted a column on "Out of range"
@@ -256,16 +290,23 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
   // example restaurant.
   const preview = React.useMemo(
     () =>
-      previewDistancesMi(parsed).map((mi) => ({ mi, ...quoteDeliveryLocal(parsed, miToKm(mi)) })),
-    [parsed],
+      previewDistances(parsed, unit).map((d) => {
+        const km = unitToKm(d, unit);
+        return { label: exactDistance(km, unit), ...quoteDeliveryLocal(parsed, km) };
+      }),
+    [parsed, unit],
   );
+  // Label and hint values; a message that names none of them ignores them.
+  const labelValues = { unit, symbol: currencySymbol() };
+  // private.branch_driver_pay_cap's $50 default is $2 base + $1/mi out to 50 mi.
+  const hintValues = { farRadius: formatDistance(miToKm(50), unit, { digits: 0 }), cap: formatMoney(50) };
 
   const save = async () => {
     setSaving(true);
     setError(null);
     // Compared with shownPatch(settings), then with what the last save wrote (useSettingsPatch).
     const { error: updateError } = await savePatch({
-      ...buildPatch(values, surge, busyExtra),
+      ...buildPatch(values, surge, busyExtra, unit),
       orders_paused: paused,
       batch_enabled: batching,
     });
@@ -296,12 +337,12 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
             {FIELDS.filter((f) => f.group === group).map((f) => (
               <label key={f.key} className="block">
                 <span className="mb-1.5 block text-sm font-medium">
-                  {t(`delivery.fields.${f.msg}.label`)}
+                  {t(`delivery.fields.${f.msg}.label`, labelValues)}
                 </span>
                 <input
                   type="number"
                   min={0}
-                  max={f.max}
+                  max={displayMax(f, unit)}
                   step={f.step}
                   inputMode="decimal"
                   value={values[f.key]}
@@ -310,7 +351,7 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
                 />
                 {f.hint && (
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {t(`delivery.fields.${f.msg}.hint`)}
+                    {t(`delivery.fields.${f.msg}.hint`, hintValues)}
                   </span>
                 )}
               </label>
@@ -393,12 +434,12 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
             {SURGE_FIELDS.map((f) => (
               <label key={f.key} className="mt-3 block">
                 <span className="mb-1.5 block text-sm font-medium">
-                  {t(`delivery.fields.${f.msg}.label`)}
+                  {t(`delivery.fields.${f.msg}.label`, labelValues)}
                 </span>
                 <input
                   type="number"
                   min={0}
-                  max={f.max}
+                  max={displayMax(f, unit)}
                   step={f.step}
                   inputMode="decimal"
                   value={values[f.key]}
@@ -407,7 +448,7 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
                 />
                 {f.hint && (
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {t(`delivery.fields.${f.msg}.hint`)}
+                    {t(`delivery.fields.${f.msg}.hint`, hintValues)}
                   </span>
                 )}
               </label>
@@ -416,11 +457,11 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
             <p className="mt-3 text-xs text-muted-foreground">
               {surge <= 1
                 ? t('delivery.surge.off')
-                : t('delivery.surge.on', { distance: surgeFromMi, multiplier: surge.toFixed(2) })}
+                : t('delivery.surge.on', { distance: surgeFrom, unit, multiplier: surge.toFixed(2) })}
             </p>
             {surgeDead && (
               <p className="mt-2 text-xs font-medium text-warning" role="status">
-                {t('delivery.surge.unreachable', { distance: surgeFromMi, radius: radiusMi })}
+                {t('delivery.surge.unreachable', { distance: surgeFrom, radius })}
               </p>
             )}
           </div>
@@ -441,13 +482,13 @@ export function DeliverySettingsCard({ branchId, settings }: Props) {
           }`}
         >
           {preview.map((p) => (
-            <div key={p.mi} className="rounded-lg bg-card p-2">
+            <div key={p.label} className="rounded-lg bg-card p-2">
               <p className="text-xs text-muted-foreground">
-                {t('delivery.preview.distance', { distance: p.mi })}
+                {t('delivery.preview.distance', { distance: p.label })}
               </p>
               {p.deliverable ? (
                 <>
-                  <p className="font-display text-base font-bold text-primary">${p.fee.toFixed(2)}</p>
+                  <p className="font-display text-base font-bold text-primary">{formatMoney(p.fee)}</p>
                   <p className="text-xs text-muted-foreground">
                     {t('delivery.preview.eta', { minutes: p.etaMin })}
                   </p>

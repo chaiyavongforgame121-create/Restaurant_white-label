@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Lock, Percent, Save } from 'lucide-react';
-import { SERVICE_FEE_MAX_PERCENT, storedServiceFeePercent } from '@favornoms/shared';
+import { SERVICE_FEE_MAX_PERCENT, formatMoney, storedServiceFeePercent } from '@favornoms/shared';
 import { Button, Card } from '@favornoms/ui';
 import { useSettingsPatch } from './patch-settings';
 
@@ -142,9 +142,9 @@ export function ServiceFeeCard({ branchId, settings, canUseCard }: Props) {
         <div className="mt-2 grid grid-cols-3 gap-2 text-center text-sm">
           {PREVIEW_SUBTOTALS.map((s) => (
             <div key={s} className="rounded-lg bg-card p-2">
-              <p className="text-xs text-muted-foreground">{t('serviceFee.previewOrder', { amount: s })}</p>
+              <p className="text-xs text-muted-foreground">{t('serviceFee.previewOrder', { amount: formatMoney(s) })}</p>
               <p className="font-display text-base font-bold text-primary">
-                ${(Math.round(s * parsed) / 100).toFixed(2)}
+                {formatMoney(Math.round(s * parsed) / 100)}
               </p>
             </div>
           ))}

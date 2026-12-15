@@ -22,9 +22,9 @@
   },
   "describe": {
     "percentOff": "ลด {value}%",
-    "fixedOff": "ลด ${value}",
+    "fixedOff": "ลด {value}",
     "freeDelivery": "จัดส่งฟรี",
-    "minimum": "ขั้นต่ำ ${amount}",
+    "minimum": "ขั้นต่ำ {amount}",
     "used": "ใช้แล้ว {used}",
     "usedOf": "ใช้แล้ว {used}/{max}",
     "ends": "สิ้นสุด {date}"

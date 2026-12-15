@@ -25,6 +25,7 @@ import {
   openingStation,
   overlaySnapshot,
   parseComboContents,
+  parseMods,
   parseTimestamp,
   partMatchesStation,
   readyClockStartMs,
@@ -630,5 +631,12 @@ describe('what the board says about itself', () => {
         expect(header[key], `${locale} kitchen.header.${key}`).toMatch(/\{count[,}]/);
       }
     }
+  });
+});
+
+describe('option labels', () => {
+  it('prices an option with the shared money format', () => {
+    expect(parseMods([{ name: 'Extra cheese', price: 1.5 }, { name: 'Big tray', price: 1234 }, 'No onion']).map((m) => m.label))
+      .toEqual(['Extra cheese (+$1.50)', 'Big tray (+$1,234.00)', 'No onion']);
   });
 });

@@ -11,6 +11,7 @@ import {
   billingErrorMessage,
   describeBillingError,
   isUiLocale,
+  parseDistanceUnit,
   type WeekdayWindow,
 } from '@favornoms/shared';
 import { Badge, Button, Card } from '@favornoms/ui';
@@ -28,6 +29,7 @@ import { ScheduledOrdersCard } from './scheduled-orders-card';
 import { BrandingCard, type BrandingCardData } from './branding-card';
 import { ServiceFeeCard } from './service-fee-card';
 import { TipSettingsCard } from './tip-settings-card';
+import { UnitsCard } from './units-card';
 import { useSettingsPatch } from './patch-settings';
 import { StorefrontOverrideCard } from './storefront-override-card';
 
@@ -223,6 +225,11 @@ export function BranchSettings({
           }}
         />
 
+        {/* Saves through patch_branch_settings like the locked cards further down. */}
+        <fieldset disabled={!canEditSettings} className="m-0 min-w-0 border-0 p-0">
+          <UnitsCard branchId={branch.id} settings={branch.settings} />
+        </fieldset>
+
         {/* Next to Brand theme on purpose: colours, logo and icon are one decision, and the
             merchant looks for all three in the same place. The saved branch name, not the input
             above: the storefront name only changes once Save changes has run. */}
@@ -359,7 +366,13 @@ export function BranchSettings({
             restaurantOff={delivery.restaurantOff}
             canEdit={canEditSettings}
           />
-          <DeliverySettingsCard branchId={branch.id} settings={branch.settings} />
+          {/* Keyed by the unit: its inputs hold values in that unit, so a unit saved in Units &
+              currency remounts it rather than leaving miles in boxes now labelled km. */}
+          <DeliverySettingsCard
+            key={parseDistanceUnit(branch.settings?.distance_unit)}
+            branchId={branch.id}
+            settings={branch.settings}
+          />
           {/* Grouped with the other delivery settings; it shared a card with the delivery hours
               until those moved up beside the other time settings. */}
           <DeliveryModeCard branchId={branch.id} settings={branch.settings} />

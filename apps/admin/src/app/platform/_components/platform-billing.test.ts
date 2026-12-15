@@ -4,11 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from 'next-intl';
 import { FEATURE_KEYS, type BillingProduct } from '@favornoms/shared';
 import {
+  PREVIEW_FEATURES,
   SOLD_FEATURES,
   WITHDRAWN_FEATURES,
   billingErrorOf,
   decisionErrorKey,
   formatMoney,
+  isPreviewFeature,
   isWithdrawnFeature,
   requestMonthly,
   requestOneTime,
@@ -107,17 +109,43 @@ describe('requestSeats', () => {
   });
 });
 
-describe('withdrawn features', () => {
-  it('are exactly the four the contract withdraws', () => {
-    // docs/PACKAGING-2026-10-24.md §2: no product grants these.
-    expect([...WITHDRAWN_FEATURES].sort()).toEqual(['ai_menu_import', 'ai_suite', 'ai_voice', 'digital_signage']);
+describe('withdrawn and preview features', () => {
+  it('withdrawn are exactly the two AI keys nothing sells', () => {
+    // docs/PACKAGING-2026-10-24.md §2; AI menu import and digital signage moved to preview
+    // (docs/phase2/wave0-foundation.md F2).
+    expect([...WITHDRAWN_FEATURES]).toEqual(['ai_suite', 'ai_voice']);
     for (const key of WITHDRAWN_FEATURES) expect(isWithdrawnFeature(key)).toBe(true);
   });
 
-  it('leave the plan its two features, and classify every key there is', () => {
+  it('preview are the ten Phase 2 keys plus AI menu import and digital signage', () => {
+    expect([...PREVIEW_FEATURES].sort()).toEqual(
+      [
+        'ai_analyst',
+        'ai_menu_import',
+        'catering',
+        'corporate',
+        'courier_delivery',
+        'customer_map',
+        'digital_signage',
+        'group_ordering',
+        'link_tracking',
+        'meal_plans',
+        'pos_integration',
+        'saved_cards',
+      ].sort(),
+    );
+    for (const key of PREVIEW_FEATURES) expect(isPreviewFeature(key)).toBe(true);
+    expect(isPreviewFeature('card_payment')).toBe(false);
+    expect(isPreviewFeature('ai_suite')).toBe(false);
+    expect(isPreviewFeature('no_such_key')).toBe(false);
+  });
+
+  it('leave the plan its two features, and classify every key exactly once', () => {
     expect([...SOLD_FEATURES].sort()).toEqual(['card_payment', 'delivery']);
-    // A new FEATURE_KEY must be decided one way or the other, not slip through as sellable.
-    expect([...SOLD_FEATURES, ...WITHDRAWN_FEATURES].sort()).toEqual([...FEATURE_KEYS].sort());
+    // A new FEATURE_KEY must be decided one way or another, not slip through as sellable.
+    const all = [...SOLD_FEATURES, ...WITHDRAWN_FEATURES, ...PREVIEW_FEATURES];
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.sort()).toEqual([...FEATURE_KEYS].sort());
     expect(isWithdrawnFeature('card_payment')).toBe(false);
     expect(isWithdrawnFeature('delivery')).toBe(false);
     expect(isWithdrawnFeature('no_such_key')).toBe(false);
@@ -309,6 +337,9 @@ describe('the one-plan console messages', () => {
     ['platformBilling', 'plans.featureWithdrawnHint', {}],
     ['platformBilling', 'plans.withdrawnFeatureOn', {}],
     ['platformBilling', 'switches.withdrawnHint', {}],
+    ['platformBilling', 'switches.previewBadge', {}],
+    ['platformBilling', 'switches.previewHint', {}],
+    ['platformBilling', 'plans.featurePreviewHint', {}],
     ['platformBilling', 'switches.grantWithdrawn.title', { feature: 'AI Suite', restaurant: 'Pho Corner' }],
     ['platformBilling', 'switches.grantWithdrawn.body', { feature: 'AI Suite' }],
     ['platformBilling', 'switches.grantWithdrawn.confirm', {}],

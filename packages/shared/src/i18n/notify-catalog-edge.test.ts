@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest';
+import { UI_LOCALES } from './index';
+import {
+  CATALOG,
+  COMMON,
+  NOTIFY_LOCALES,
+  fillTemplate,
+  isNotifyLocale,
+  notifyLink,
+  renderNotification,
+  type Text,
+} from '../../../../supabase/functions/_shared/notify-catalog';
+
+// notify-worker renders every push, email and SMS from this Deno catalog. A missing translation
+// falls back to nothing at all, and a renamed placeholder prints "{eta_minutes}" on a lock screen,
+// so the catalog is held to the same rules as the apps' message files (catalog.test.ts).
+
+const placeholders = (text: string) =>
+  [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(' ');
+
+/** Every Text in the catalog and COMMON, named for the failure message. */
+function allTexts(): Array<[string, Text]> {
+  const out: Array<[string, Text]> = [];
+  for (const [key, entry] of Object.entries(CATALOG)) {
+    out.push([`${key}.title`, entry.title], [`${key}.body`, entry.body]);
+    for (const [name, text] of Object.entries(entry.variants ?? {})) out.push([`${key}.${name}`, text]);
+  }
+  for (const [name, text] of Object.entries(COMMON.cta)) out.push([`cta.${name}`, text]);
+  for (const [name, text] of Object.entries(COMMON.footer)) out.push([`footer.${name}`, text]);
+  for (const [name, text] of Object.entries(COMMON.fallback)) out.push([`fallback.${name}`, text]);
+  return out;
+}
+
+const STAFF = Object.keys(CATALOG).filter((k) => CATALOG[k]?.audience === 'staff');
+const CUSTOMER_ORDER = ['order_confirmed', 'order_ready_pickup', 'order_out_for_delivery', 'order_delivered', 'order_arriving', 'driver_assigned'];
+const BRANCH = '11111111-1111-1111-1111-111111111111';
+
+describe('notify catalog', () => {
+  it('speaks the same four languages as the apps', () => {
+    expect([...NOTIFY_LOCALES]).toEqual([...UI_LOCALES]);
+    expect(isNotifyLocale('th')).toBe(true);
+    expect(isNotifyLocale('fr')).toBe(false);
+    expect(isNotifyLocale(null)).toBe(false);
+  });
+
+  it('has the 16 wave 0 templates', () => {
+    // Contains, not equals: later waves spread their own entries into CATALOG.
+    expect(Object.keys(CATALOG)).toEqual(
+      expect.arrayContaining([
+        'abandoned_cart', 'birthday_reward', 'delivery_failed_at_door', 'delivery_returned', 'dispatch_failed',
+        'driver_assigned', 'low_stock', 'new_dispatch', 'new_message', 'order_arriving', 'order_confirmed',
+        'order_delivered', 'order_out_for_delivery', 'order_ready_pickup', 'order_released', 'promo',
+      ]),
+    );
+  });
+
+  it.each(allTexts())('%s is filled in every language with the same placeholders as English', (_, text) => {
+    for (const locale of NOTIFY_LOCALES) {
+      expect(text[locale].trim(), locale).not.toBe('');
+      expect(placeholders(text[locale]), locale).toBe(placeholders(text.en));
+    }
+  });
+
+  it('never renders "undefined" or a left-over placeholder, even with no variables', () => {
+    for (const template of Object.keys(CATALOG)) {
+      for (const locale of NOTIFY_LOCALES) {
+        for (const vars of [{}, { sender: 'driver' }, { eta_minutes: null, reason: undefined, storefront: '  ' }]) {
+          const m = renderNotification(template, vars, locale);
+          for (const part of [m.title, m.body, m.cta]) {
+            expect(part, `${template} ${locale}`).not.toMatch(/undefined|null|NaN|\{\w+\}/);
+          }
+          expect(m.title.trim(), `${template} ${locale}`).not.toBe('');
+          expect(m.cta.trim(), `${template} ${locale}`).not.toBe('');
+        }
+      }
+    }
+  });
+
+  it('fills the fallback text for a missing reason or storefront', () => {
+    expect(renderNotification('delivery_returned', {}, 'es').body).toContain('motivo desconocido');
+    expect(renderNotification('order_ready_pickup', { order_number: 'A1' }, 'th').body).toBe(
+      'คำสั่งซื้อ A1 พร้อมให้รับที่ ร้าน แล้ว',
+    );
+    expect(renderNotification('abandoned_cart', { storefront: 'Coastal Grill' }, 'en').body).toBe(
+      'Your cart at Coastal Grill is still waiting. Come back and finish your order.',
+    );
+  });
+
+  it('picks the variant that has its variable', () => {
+    expect(renderNotification('driver_assigned', { order_number: 'A1' }, 'en').body).toBe(
+      'A driver has taken your order A1.',
+    );
+    expect(renderNotification('driver_assigned', { order_number: 'A1', eta_minutes: 12 }, 'vi').body).toBe(
+      'Đã có tài xế nhận đơn A1 — còn khoảng 12 phút.',
+    );
+    expect(renderNotification('order_confirmed', { order_number: 'A1', eta_minutes: 0 }, 'en').body).toBe(
+      'Order A1 confirmed.',
+    );
+    expect(
+      renderNotification('abandoned_cart', { storefront: 'Grill', subtotal: '$12.50' }, 'en').body,
+    ).toBe('Your cart at Grill is still waiting ($12.50). Come back and finish your order.');
+  });
+
+  it('new_message: title, sender, preview and button follow who wrote', () => {
+    const toDiner = renderNotification('new_message', { sender: 'driver', preview: ' At the gate ' }, 'th');
+    expect(toDiner).toMatchObject({ title: 'ข้อความจากคนขับ', body: 'คนขับ: At the gate', cta: 'ดูคำสั่งซื้อ' });
+    const toDriver = renderNotification('new_message', { sender: 'customer', has_attachment: true }, 'es');
+    expect(toDriver).toMatchObject({ title: 'Mensaje del cliente', body: 'Cliente: 📷 Foto', cta: 'Abrir app de repartidor' });
+    expect(renderNotification('new_message', { sender: 'customer', preview: '' }, 'en').body).toBe('Customer: New message');
+  });
+
+  it('new_dispatch shows the distance and pay the worker formatted', () => {
+    expect(renderNotification('new_dispatch', { distance: '2.3 mi', earnings: '$7.25' }, 'en').body).toBe(
+      'New delivery offer: 2.3 mi · $7.25. Open the Driver app.',
+    );
+  });
+
+  it('promo: the merchant headline as typed, else the catalog title', () => {
+    expect(renderNotification('promo', { title: 'Taco {Tuesday}', body: 'Half off' }, 'vi')).toMatchObject({
+      title: 'Taco {Tuesday}',
+      body: 'Half off',
+    });
+    expect(renderNotification('promo', { body: 'x' }, 'th').title).toBe('โปรโมชันใหม่');
+  });
+
+  it('fills a value once: text inside a value is never read as a placeholder', () => {
+    expect(fillTemplate('{a} {b}', { a: '{b}', b: 'x$&y' }, 'en')).toBe('{b} x$&y');
+  });
+
+  it('an unknown template stays English with its key as the title', () => {
+    const m = renderNotification('mystery', { a: 1 }, 'th');
+    expect(m).toMatchObject({ title: 'mystery', body: 'mystery: {"a":1}', cta: 'Open FavorNoms' });
+    for (const inherited of ['constructor', '__proto__', 'toString']) {
+      expect(renderNotification(inherited, {}, 'vi').title).toBe(inherited);
+    }
+  });
+});
+
+describe('notifyLink', () => {
+  it('staff templates open the branch in admin (inventory for low stock)', () => {
+    expect(STAFF).toEqual(
+      expect.arrayContaining(['delivery_failed_at_door', 'delivery_returned', 'dispatch_failed', 'low_stock', 'order_released']),
+    );
+    for (const template of STAFF) {
+      const link = notifyLink(template, { order_path: '/r/x/orders/1' }, BRANCH);
+      expect(link.app).toBe('admin');
+      expect(link.path).toBe(`/b/${BRANCH}/${template === 'low_stock' ? 'inventory' : 'orders'}`);
+      expect(notifyLink(template, {}, null)).toEqual({ app: 'admin', path: '/' });
+    }
+  });
+
+  it('customer order templates open the order on the storefront', () => {
+    for (const template of CUSTOMER_ORDER) {
+      expect(notifyLink(template, { order_path: '/r/grill/orders/A1', storefront_path: '/r/grill' }, BRANCH)).toEqual({
+        app: 'web',
+        path: '/r/grill/orders/A1',
+      });
+      expect(notifyLink(template, { storefront_path: '/r/grill' }, null)).toEqual({ app: 'web', path: '/r/grill' });
+      expect(notifyLink(template, {}, null)).toEqual({ app: 'web', path: '/' });
+    }
+  });
+
+  it('keeps the push routes the worker had', () => {
+    expect(notifyLink('new_dispatch', {}, BRANCH)).toEqual({ app: 'driver', path: '/app/home' });
+    expect(notifyLink('new_message', { sender: 'customer', order_path: '/r/g/orders/1' }, BRANCH)).toEqual({
+      app: 'driver',
+      path: '/app/active',
+    });
+    expect(notifyLink('new_message', { sender: 'driver', order_path: '/r/g/orders/1' }, BRANCH)).toEqual({
+      app: 'web',
+      path: '/r/g/orders/1',
+    });
+    expect(notifyLink('abandoned_cart', { storefront_path: '/r/g' }, BRANCH)).toEqual({ app: 'web', path: '/r/g' });
+    expect(notifyLink('birthday_reward', { storefront_path: '/r/g' }, BRANCH)).toEqual({ app: 'web', path: '/r/g/account' });
+    expect(notifyLink('birthday_reward', {}, BRANCH)).toEqual({ app: 'web', path: '/' });
+  });
+
+  it('a promo link is a local path or https, never another origin by a back door', () => {
+    const at = (url: unknown) => notifyLink('promo', { url, storefront_path: '/r/g' }, null).path;
+    expect(at('/r/g/menu')).toBe('/r/g/menu');
+    expect(at('https://example.com/deal')).toBe('https://example.com/deal');
+    expect(at('//evil.example')).toBe('/r/g');
+    expect(at('/\\evil.example')).toBe('/r/g');
+    expect(at('javascript:alert(1)')).toBe('/r/g');
+    expect(at('http://example.com')).toBe('/r/g');
+    expect(at(undefined)).toBe('/r/g');
+  });
+
+  it('every path is local (starts with "/") outside a promo https link', () => {
+    const vars = { order_path: '/r/g/orders/1', storefront_path: '/r/g', sender: 'driver' };
+    for (const template of [...Object.keys(CATALOG), 'mystery']) {
+      for (const branch of [BRANCH, null]) {
+        expect(notifyLink(template, vars, branch).path, template).toMatch(/^\/(?![/\\])/);
+      }
+    }
+  });
+});

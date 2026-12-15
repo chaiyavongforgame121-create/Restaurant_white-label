@@ -26,7 +26,7 @@
   "map": {
     "liveUnavailable": "Không có bản đồ trực tiếp cho đơn này.",
     "unavailable": "Không có bản đồ",
-    "tripSummary": "{miles} mi · {minutes} phút"
+    "tripSummary": "{distance} · {minutes} phút"
   },
   "headerWithStop": "{orderNumber} · điểm {seq}/2",
   "location": {
@@ -56,8 +56,8 @@
       "dropoff": "Đang chờ vị trí của bạn để xác nhận bạn đã ở nơi giao…"
     },
     "tooFar": {
-      "restaurant": "Bạn còn cách {miles} mi — hãy đến trong phạm vi {radius} mi quanh nhà hàng để tiếp tục.",
-      "dropoff": "Bạn còn cách {miles} mi — hãy đến trong phạm vi {radius} mi quanh nơi giao để tiếp tục."
+      "restaurant": "Bạn còn cách {distance} — hãy đến trong phạm vi {radius} quanh nhà hàng để tiếp tục.",
+      "dropoff": "Bạn còn cách {distance} — hãy đến trong phạm vi {radius} quanh nơi giao để tiếp tục."
     },
     "override": {
       "restaurant": "GPS bị sai — tôi đang ở nhà hàng",

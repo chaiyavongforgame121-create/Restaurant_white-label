@@ -91,6 +91,18 @@
       "invalidTimezone": "Elige una zona horaria de la lista."
     }
   },
+  "units": {
+    "title": "Unidades y moneda",
+    "description": "Cómo se muestran las distancias y los precios en esta sucursal. Las distancias se guardan en kilómetros, así que cambiar la unidad solo cambia cómo se ven.",
+    "distance": "Distancia",
+    "mi": "Millas (mi)",
+    "km": "Kilómetros (km)",
+    "radiusExample": "Radio de entrega: {distance}",
+    "currency": "Moneda",
+    "usd": "Dólar estadounidense (USD)",
+    "currencyLocked": "Fijada en dólares estadounidenses: los pagos con tarjeta usan Stripe EE. UU.",
+    "save": "Guardar unidades"
+  },
   "hours": {
     "title": "Horario de atención",
     "description": "Los pedidos se abren y cierran automáticamente. Sin horario = siempre abierto. Un horario que termina a la misma hora o antes de empezar cruza la medianoche (servicio nocturno). La recogida y la entrega siguen este horario, salvo que la sucursal tenga su propio horario para recoger o de entrega.",

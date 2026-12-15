@@ -22,9 +22,9 @@
   },
   "describe": {
     "percentOff": "Giảm {value}%",
-    "fixedOff": "Giảm ${value}",
+    "fixedOff": "Giảm {value}",
     "freeDelivery": "Miễn phí giao hàng",
-    "minimum": "tối thiểu ${amount}",
+    "minimum": "tối thiểu {amount}",
     "used": "đã dùng {used}",
     "usedOf": "đã dùng {used}/{max}",
     "ends": "kết thúc {date}"

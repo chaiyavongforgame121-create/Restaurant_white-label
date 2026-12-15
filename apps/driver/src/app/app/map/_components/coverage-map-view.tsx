@@ -13,7 +13,7 @@ import {
   type MapboxMap,
   type MapboxMarker,
 } from '@favornoms/maps';
-import { kmToMi } from '@favornoms/shared';
+import { formatDistance, parseDistanceUnit } from '@favornoms/shared';
 import { getBrowserClient } from '@favornoms/database/client';
 import { getBranchLocations, type BranchLocation } from '@favornoms/database/queries';
 import { Button, Card, EmptyState, cn } from '@favornoms/ui';
@@ -86,6 +86,8 @@ interface MapLike {
 export function CoverageMapView() {
   const t = useTranslations('coverage');
   const { driver } = useDriverSession();
+  // drivers.distance_unit is not in the generated types until wave 1 closes.
+  const unit = parseDistanceUnit((driver as { distance_unit?: string | null }).distance_unit);
   const approvedIds = React.useMemo(
     () => (driver.approvals ?? []).filter((a) => a.status === 'approved').map((a) => a.branch_id),
     [driver.approvals],
@@ -312,10 +314,10 @@ export function CoverageMapView() {
                       {!r.hasCoords
                         ? t('noLocation')
                         : r.distanceKm == null
-                          ? t('withinRadius', { radius: kmToMi(r.dispatchRadiusKm).toFixed(1) })
+                          ? t('withinRadius', { radius: formatDistance(r.dispatchRadiusKm, unit) })
                           : t('distanceAndRange', {
-                              distance: kmToMi(r.distanceKm).toFixed(1),
-                              radius: kmToMi(r.dispatchRadiusKm).toFixed(1),
+                              distance: formatDistance(r.distanceKm, unit),
+                              radius: formatDistance(r.dispatchRadiusKm, unit),
                             })}
                     </p>
                   </div>

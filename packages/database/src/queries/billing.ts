@@ -15,12 +15,14 @@
 
 import {
   DENIED_ENTITLEMENTS,
+  FEATURE_KEYS,
   NOTHING_PAID,
   parseEntitlements,
   parseFeatureOverrides,
   type BillingPaidState,
   type BillingProduct,
   type Entitlements,
+  type FeatureKey,
   type FeatureOverrideState,
   type PackageSelection,
 } from '@favornoms/shared';
@@ -161,6 +163,18 @@ export interface StorefrontStatus {
   schedule_max_days: number;
   /** Granularity of the offered time slots, in minutes. */
   schedule_slot_minutes: number;
+  /** Phase 2 preview features live at this branch (private.branch_features_on: granted, paid up and
+   *  switched on there). Only `true` is kept; read `features?.[key] === true`. Empty from a database
+   *  that predates the key. getStorefrontStatus always sets it; optional so hand-built statuses compile. */
+  features?: Partial<Record<FeatureKey, boolean>>;
+}
+
+/** Keeps only known keys that are exactly `true`, so anything odd reads as off. */
+function parseStorefrontFeatures(raw: unknown): Partial<Record<FeatureKey, boolean>> {
+  const out: Partial<Record<FeatureKey, boolean>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const key of FEATURE_KEYS) if ((raw as Record<string, unknown>)[key] === true) out[key] = true;
+  return out;
 }
 
 const STOREFRONT_DENIED: StorefrontStatus = Object.freeze({
@@ -186,6 +200,7 @@ const STOREFRONT_DENIED: StorefrontStatus = Object.freeze({
   schedule_min_lead_min: 15,
   schedule_max_days: 14,
   schedule_slot_minutes: 15,
+  features: {},
 });
 
 /**
@@ -237,6 +252,8 @@ const STOREFRONT_UNKNOWN: StorefrontStatus = Object.freeze({
   schedule_min_lead_min: 15,
   schedule_max_days: 14,
   schedule_slot_minutes: 15,
+  // Closed like the feature flags: nothing new is offered on a read we could not make.
+  features: {},
 });
 
 /** jsonb numbers arrive as number; anything else (missing key, string, null) falls back. */
@@ -308,6 +325,7 @@ export async function getStorefrontStatus(
           schedule_min_lead_min: numOr(d.schedule_min_lead_min, 15),
           schedule_max_days: numOr(d.schedule_max_days, 14),
           schedule_slot_minutes: numOr(d.schedule_slot_minutes, 15),
+          features: parseStorefrontFeatures(d.features),
         };
       }
     } catch {

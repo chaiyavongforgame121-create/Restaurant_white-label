@@ -10,7 +10,7 @@ import {
   kmToMi,
   miToKm,
   parseDeliverySettings,
-  previewDistancesMi,
+  previewDistances,
   quoteDeliveryLocal,
   round2Exact,
   surgeIsUnreachable,
@@ -243,7 +243,7 @@ describe('quoteDeliveryLocal is identical to SQL quote_delivery()', () => {
   });
 });
 
-describe('previewDistancesMi picks distances that exercise these settings', () => {
+describe('previewDistances picks distances that exercise these settings', () => {
   it('brackets the surge threshold and ends at the farthest deliverable address', () => {
     const s = parseDeliverySettings({
       delivery_radius_km: miToKm(10),
@@ -252,8 +252,8 @@ describe('previewDistancesMi picks distances that exercise these settings', () =
     });
     // A fixed 1 / 3 / 5 mi could never have shown this branch's surge at all. 8.01 rather
     // than 8.00 because 12.874752 km quotes as 12.87, a shade under the threshold.
-    expect(previewDistancesMi(s)).toEqual([6.4, 8.01, 10]);
-    const pts = previewDistancesMi(s);
+    expect(previewDistances(s, 'mi')).toEqual([6.4, 8.01, 10]);
+    const pts = previewDistances(s, 'mi');
     expect(quoteDeliveryLocal(s, miToKm(pts[0]!)).surge).toBe(1);
     expect(quoteDeliveryLocal(s, miToKm(pts[1]!)).surge).toBe(1.5);
     expect(pts.every((mi) => quoteDeliveryLocal(s, miToKm(mi)).deliverable)).toBe(true);
@@ -262,7 +262,7 @@ describe('previewDistancesMi picks distances that exercise these settings', () =
   it('never wastes a column on an out-of-range sample', () => {
     for (const radiusMi of [0.4, 1, 3, 5, 7.5, 12, 50]) {
       const s = parseDeliverySettings({ delivery_radius_km: miToKm(radiusMi) });
-      const pts = previewDistancesMi(s);
+      const pts = previewDistances(s, 'mi');
       expect(pts.length).toBeGreaterThan(0);
       for (const mi of pts) expect(quoteDeliveryLocal(s, miToKm(mi)).deliverable).toBe(true);
     }
@@ -270,20 +270,41 @@ describe('previewDistancesMi picks distances that exercise these settings', () =
 
   it('spreads across the radius when surge is off or unreachable', () => {
     const off = parseDeliverySettings({ delivery_radius_km: miToKm(10) });
-    expect(previewDistancesMi(off)).toEqual([2.5, 5, 10]);
+    expect(previewDistances(off, 'mi')).toEqual([2.5, 5, 10]);
     const dead = parseDeliverySettings({
       delivery_radius_km: miToKm(10),
       delivery_surge_from_mi: 50,
       delivery_surge_multiplier: 2,
     });
-    expect(previewDistancesMi(dead)).toEqual([2.5, 5, 10]);
+    expect(previewDistances(dead, 'mi')).toEqual([2.5, 5, 10]);
   });
 
   it('backs off the radius when the mileage on the line would quote as out of range', () => {
     // The default 5 mi radius is 8.04672 km, and 5.00 mi quotes as 8.05 - out. 4.99 is the
     // real edge of the map, and the merchant should be shown that fee, not "Out of range".
     const s = parseDeliverySettings({});
-    expect(previewDistancesMi(s)).toEqual([1.25, 2.5, 4.99]);
+    expect(previewDistances(s, 'mi')).toEqual([1.25, 2.5, 4.99]);
+  });
+
+  it('samples in kilometers for a km branch, capped by the radius in km', () => {
+    // The same 5 mi default radius: 8.05 km on the line quotes as out of range, 8.04 is in.
+    const s = parseDeliverySettings({});
+    expect(previewDistances(s, 'km')).toEqual([2.01, 4.02, 8.04]);
+    const surged = parseDeliverySettings({
+      delivery_radius_km: miToKm(10),
+      delivery_surge_from_mi: 8,
+      delivery_surge_multiplier: 1.5,
+    });
+    const pts = previewDistances(surged, 'km');
+    expect(pts).toEqual([10.29, 12.88, 16.09]);
+    expect(quoteDeliveryLocal(surged, pts[0]!).surge).toBe(1);
+    expect(quoteDeliveryLocal(surged, pts[1]!).surge).toBe(1.5);
+    for (const radiusKm of [0.4, 1, 3, 8, 12, 80]) {
+      const r = parseDeliverySettings({ delivery_radius_km: radiusKm });
+      const kms = previewDistances(r, 'km');
+      expect(kms.length).toBeGreaterThan(0);
+      for (const km of kms) expect(quoteDeliveryLocal(r, km).deliverable).toBe(true);
+    }
   });
 });
 

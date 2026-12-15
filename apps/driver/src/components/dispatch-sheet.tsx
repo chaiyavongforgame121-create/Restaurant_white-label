@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { Bike, Check, MapPin, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { formatCurrency, kmToMi } from '@favornoms/shared';
+import { formatCurrency, formatDistance, parseDistanceUnit } from '@favornoms/shared';
 import { offerKey, secondsLeft, type DispatchNotice } from '@/lib/alerts';
 import { useDelivery, type ActiveDeliveryUI, type DispatchAnswer } from './delivery-provider';
+import { useDriverSession } from './driver-session';
 
 /** How long "this offer is no longer yours" stays up once the sheet has gone. */
 const GONE_TOAST_MS = 6_000;
@@ -122,6 +123,9 @@ export function DispatchSheet({
   onTimeout,
 }: DispatchSheetProps) {
   const t = useTranslations('dispatch');
+  const { driver } = useDriverSession();
+  // drivers.distance_unit is not in the generated types until wave 1 closes.
+  const unit = parseDistanceUnit((driver as { distance_unit?: string | null }).distance_unit);
   const [now, setNow] = React.useState(() => Date.now());
   // The full length of the countdown as this sheet first showed it, for the ring around it. Per
   // offer: a refreshed row for the same offer must not restart the ring.
@@ -223,7 +227,7 @@ export function DispatchSheet({
                 <p className="font-display text-xl font-bold leading-tight">
                   {t('headline', {
                     amount: formatCurrency(offer.driverEarnings + (offer.batchMate?.driverEarnings ?? 0)),
-                    miles: kmToMi(offer.distanceKm).toFixed(1),
+                    distance: formatDistance(offer.distanceKm, unit),
                   })}
                 </p>
               </div>
@@ -283,7 +287,7 @@ export function DispatchSheet({
           <div className="grid grid-cols-3 divide-x divide-border rounded-2xl bg-muted/40 p-3">
             <Metric
               label={t('distance')}
-              value={t('distanceValue', { miles: kmToMi(offer.distanceKm).toFixed(1) })}
+              value={t('distanceValue', { distance: formatDistance(offer.distanceKm, unit) })}
             />
             <Metric
               label={t('eta')}

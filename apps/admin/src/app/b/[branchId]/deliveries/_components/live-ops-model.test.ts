@@ -597,21 +597,25 @@ describe('describeDispatchFailure', () => {
     });
   });
 
-  it('converts the search radius to miles', () => {
-    expect(
-      describeDispatchFailure({
-        diagnostics: {
-          branch_has_pin: true,
-          approved: 3,
-          online: 2,
-          has_location: 2,
-          gps_fresh: 2,
-          not_busy: 2,
-          in_radius: 0,
-          radius_km: 8,
-        },
-      }),
-    ).toEqual({ key: 'outOfRangeMiles', values: { online: 2, miles: 5 } });
+  it('gives the search radius in the branch unit, miles by default', () => {
+    const diagnostics = {
+      branch_has_pin: true,
+      approved: 3,
+      online: 2,
+      has_location: 2,
+      gps_fresh: 2,
+      not_busy: 2,
+      in_radius: 0,
+      radius_km: 8,
+    };
+    expect(describeDispatchFailure({ diagnostics })).toEqual({
+      key: 'outOfRangeMiles',
+      values: { online: 2, distance: '5 mi' },
+    });
+    expect(describeDispatchFailure({ diagnostics }, undefined, 'km')).toEqual({
+      key: 'outOfRangeMiles',
+      values: { online: 2, distance: '8 km' },
+    });
   });
 
   it('names the two refusals instead of "try again"', () => {

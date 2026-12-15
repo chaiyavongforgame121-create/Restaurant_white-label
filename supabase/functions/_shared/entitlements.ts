@@ -36,13 +36,28 @@
 
 // deno-lint-ignore-file no-explicit-any
 
-export type FeatureKey =
-  | 'card_payment'
-  | 'ai_menu_import'
-  | 'delivery'
-  | 'ai_suite'
-  | 'digital_signage'
-  | 'ai_voice';
+// A runtime list so apps/admin/src/lib/edge-entitlements.test.ts can pin it to the shared
+// FEATURE_KEYS (packages/shared/src/utils/entitlements.ts): same keys, same order.
+export const EDGE_FEATURE_KEYS = [
+  'card_payment',
+  'ai_menu_import',
+  'delivery',
+  'ai_suite',
+  'digital_signage',
+  'ai_voice',
+  'group_ordering',
+  'catering',
+  'meal_plans',
+  'corporate',
+  'saved_cards',
+  'courier_delivery',
+  'ai_analyst',
+  'customer_map',
+  'link_tracking',
+  'pos_integration',
+] as const;
+
+export type FeatureKey = (typeof EDGE_FEATURE_KEYS)[number];
 
 export interface EdgeEntitlements {
   restaurantId: string;
@@ -210,6 +225,28 @@ export async function loadEntitlements(
 export function edgeHasFeature(ent: EdgeEntitlements | null | undefined, key: FeatureKey): boolean {
   if (!ent || !ent.entitled) return false;
   return ent.features[key] === true;
+}
+
+/** The boolean opt-ins in branches.settings: on only when the setting is exactly `true`. */
+const BRANCH_OPT_IN_SETTINGS: Partial<Record<FeatureKey, string>> = {
+  catering: 'catering_enabled',
+  meal_plans: 'meal_plans_enabled',
+  corporate: 'corporate_enabled',
+  pos_integration: 'pos_integration_enabled',
+  digital_signage: 'signage_enabled',
+};
+
+/**
+ * The merchant's per-branch switch for a feature, read from the branch row the function already
+ * has (docs/phase2/wave0-foundation.md §2.2). Combine with edgeHasFeature. Same body as the
+ * shared branchSwitchOn and SQL private.branch_switch_on, pinned by edge-entitlements.test.ts.
+ */
+export function edgeBranchSwitchOn(settings: unknown, key: FeatureKey): boolean {
+  const s = (settings && typeof settings === 'object' ? settings : {}) as Record<string, unknown>;
+  if (key === 'group_ordering') return s.group_orders_enabled !== false;
+  if (key === 'courier_delivery') return typeof s.courier_mode === 'string' && s.courier_mode !== 'off';
+  const setting = BRANCH_OPT_IN_SETTINGS[key];
+  return setting ? s[setting] === true : true;
 }
 
 /** The keys that are one answer for the whole restaurant; `delivery` is per branch. */

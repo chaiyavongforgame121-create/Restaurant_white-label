@@ -26,7 +26,7 @@
   "map": {
     "liveUnavailable": "El mapa en vivo no está disponible para este pedido.",
     "unavailable": "Mapa no disponible",
-    "tripSummary": "{miles} mi · {minutes} min"
+    "tripSummary": "{distance} · {minutes} min"
   },
   "headerWithStop": "{orderNumber} · parada {seq} de 2",
   "location": {
@@ -56,8 +56,8 @@
       "dropoff": "Esperando tu ubicación para confirmar que estás en el lugar de entrega…"
     },
     "tooFar": {
-      "restaurant": "Estás a {miles} mi. Acércate a menos de {radius} mi del restaurante para continuar.",
-      "dropoff": "Estás a {miles} mi. Acércate a menos de {radius} mi del lugar de entrega para continuar."
+      "restaurant": "Estás a {distance}. Acércate a menos de {radius} del restaurante para continuar.",
+      "dropoff": "Estás a {distance}. Acércate a menos de {radius} del lugar de entrega para continuar."
     },
     "override": {
       "restaurant": "Mi GPS está mal: ya estoy en el restaurante",

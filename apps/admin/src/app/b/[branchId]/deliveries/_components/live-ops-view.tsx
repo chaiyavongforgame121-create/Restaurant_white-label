@@ -21,7 +21,7 @@ import {
   type BranchRider,
   type LiveDelivery,
 } from '@favornoms/database/queries';
-import { formatCurrency, formatPhone } from '@favornoms/shared';
+import { formatCurrency, formatPhone, type DistanceUnit } from '@favornoms/shared';
 import { Badge, Button, Card, EmptyState } from '@favornoms/ui';
 import { AssignRiderSheet } from './assign-rider-sheet';
 import {
@@ -527,6 +527,7 @@ export function LiveOpsView({
   selfDelivery = false,
   canCancel = false,
   maxGpsAgeMin = 5,
+  distanceUnit = 'mi',
 }: {
   branchId: string;
   branchName: string;
@@ -539,6 +540,8 @@ export function LiveOpsView({
   canCancel?: boolean;
   /** branches.settings.dispatch_max_gps_age_min: past this, dispatch stops trusting a fix. */
   maxGpsAgeMin?: number;
+  /** branches.settings.distance_unit, for the search radius in a dispatch failure. */
+  distanceUnit?: DistanceUnit;
 }) {
   const text = useLiveOpsText();
   const { t } = text;
@@ -931,7 +934,7 @@ export function LiveOpsView({
       // server refuses it once a rider has accepted, and withdraws an open offer without a
       // strike (D6).
       const reply = await invokeDispatchDriver(supabase, { deliveryId: d.id }, reset);
-      const answer = readDispatchAnswer(reply.status, reply.body);
+      const answer = readDispatchAnswer(reply.status, reply.body, distanceUnit);
       setBusyId(null);
       if (answer.kind === 'refused') {
         // The gate that emptied the list, or the refusal, is the only useful thing here — "no
@@ -957,7 +960,7 @@ export function LiveOpsView({
       setAnswers((prev) => new Map(prev).set(d.id, answer));
       await refresh();
     },
-    [refresh, t, text],
+    [refresh, t, text, distanceUnit],
   );
 
   // "Other" is only a reason once somebody types one, and this string is what the diner reads

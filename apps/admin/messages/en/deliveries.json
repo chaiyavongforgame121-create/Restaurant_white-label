@@ -131,7 +131,7 @@
     "noLocation": "{online} online, but none have shared a location — the rider app must be open with location permission granted.",
     "gpsStale": "{online} online, but no location newer than {minutes} min. The rider app only sends GPS while it is open in the foreground.",
     "allBusy": "{online} online, all already on a delivery.",
-    "outOfRangeMiles": "{online} online, but none within {miles} mi — raise “Driver search radius”.",
+    "outOfRangeMiles": "{online} online, but none within {distance} — raise “Driver search radius”.",
     "outOfRange": "{online} online, but none within the search radius — raise “Driver search radius”.",
     "alreadyAccepted": "A rider has already accepted this one, so there is nothing left to search for.",
     "noneVerified": "{online} online, but none has verified documents yet.",

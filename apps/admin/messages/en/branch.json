@@ -91,6 +91,18 @@
       "invalidTimezone": "Pick a time zone from the list."
     }
   },
+  "units": {
+    "title": "Units & currency",
+    "description": "How distances and prices are shown for this branch. Distances are saved in kilometers, so switching only changes how they are shown.",
+    "distance": "Distance",
+    "mi": "Miles (mi)",
+    "km": "Kilometers (km)",
+    "radiusExample": "Delivery radius: {distance}",
+    "currency": "Currency",
+    "usd": "US dollar (USD)",
+    "currencyLocked": "Locked to US dollars: card payments run on Stripe US.",
+    "save": "Save units"
+  },
   "hours": {
     "title": "Opening hours",
     "description": "Ordering opens and closes automatically. No hours set = always open. A window ending at or before its start time crosses midnight (late-night service). Pickup and delivery follow these hours unless the branch sets its own Pickup hours or Delivery hours.",

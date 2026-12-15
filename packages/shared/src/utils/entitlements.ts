@@ -25,6 +25,9 @@
 
 import { DEFAULT_UI_LOCALE, isUiLocale, type UiLocale } from '../i18n';
 
+// Phase 2 keys are appended so existing UI order is unchanged. The edge copy
+// (supabase/functions/_shared/entitlements.ts EDGE_FEATURE_KEYS) and the SQL allow-list in
+// public.platform_set_feature_override must list the same keys.
 export const FEATURE_KEYS = [
   'card_payment',
   'ai_menu_import',
@@ -32,6 +35,16 @@ export const FEATURE_KEYS = [
   'ai_suite',
   'digital_signage',
   'ai_voice',
+  'group_ordering',
+  'catering',
+  'meal_plans',
+  'corporate',
+  'saved_cards',
+  'courier_delivery',
+  'ai_analyst',
+  'customer_map',
+  'link_tracking',
+  'pos_integration',
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -251,6 +264,43 @@ export function hasFeature(e: Entitlements | null | undefined, key: FeatureKey):
 /** Owns the feature, regardless of whether the subscription has lapsed. */
 export function ownsFeature(e: Entitlements | null | undefined, key: FeatureKey): boolean {
   return e?.features[key] === true;
+}
+
+// --- per-branch opt-in switches ----------------------------------------------
+//
+// Setup features are also switched on per branch by the merchant, in branches.settings
+// (docs/phase2/wave0-foundation.md §2.2). Absent means the default: group ordering is on
+// unless the branch turns it off; the others are off until it turns them on. Keys with no
+// switch are on whenever granted. Mirrors private.branch_switch_on and the edge's
+// edgeBranchSwitchOn; branches_settings_valid keeps these values booleans in the database.
+// `settings` is the raw branches.settings jsonb (snake_case). The parsed BranchSettings drops
+// these keys, so passing it silently reads every switch as its default.
+
+/** The boolean opt-ins: on only when the setting is exactly `true`. */
+const BRANCH_OPT_IN_SETTINGS: Partial<Record<FeatureKey, string>> = {
+  catering: 'catering_enabled',
+  meal_plans: 'meal_plans_enabled',
+  corporate: 'corporate_enabled',
+  pos_integration: 'pos_integration_enabled',
+  digital_signage: 'signage_enabled',
+};
+
+/** The merchant's per-branch switch for a feature. Mirrors private.branch_switch_on. */
+export function branchSwitchOn(settings: unknown, key: FeatureKey): boolean {
+  const s = (settings && typeof settings === 'object' ? settings : {}) as Record<string, unknown>;
+  if (key === 'group_ordering') return s.group_orders_enabled !== false;
+  if (key === 'courier_delivery') return typeof s.courier_mode === 'string' && s.courier_mode !== 'off';
+  const setting = BRANCH_OPT_IN_SETTINGS[key];
+  return setting ? s[setting] === true : true;
+}
+
+/** Granted to the restaurant, paid up, and switched on at this branch. Mirrors private.branch_feature_on. */
+export function branchFeatureOn(
+  e: Entitlements | null | undefined,
+  settings: unknown,
+  key: FeatureKey,
+): boolean {
+  return hasFeature(e, key) && branchSwitchOn(settings, key);
 }
 
 // --- per-restaurant overrides ------------------------------------------------
@@ -659,6 +709,16 @@ const FEATURE_LABELS: Record<UiLocale, Record<string, string>> = {
     ai_suite: 'AI Suite',
     digital_signage: 'Digital Signage',
     ai_voice: 'AI Voice Assistant',
+    group_ordering: 'Group ordering',
+    catering: 'Catering',
+    meal_plans: 'Meal plans',
+    corporate: 'Corporate accounts',
+    saved_cards: 'Saved cards',
+    courier_delivery: 'Courier delivery',
+    ai_analyst: 'AI analyst',
+    customer_map: 'Customer map',
+    link_tracking: 'Link tracking',
+    pos_integration: 'POS integration',
   },
   es: {
     card_payment: 'Pago con tarjeta',
@@ -667,6 +727,16 @@ const FEATURE_LABELS: Record<UiLocale, Record<string, string>> = {
     ai_suite: 'AI Suite',
     digital_signage: 'Señalización digital',
     ai_voice: 'Asistente de voz con IA',
+    group_ordering: 'Pedidos en grupo',
+    catering: 'Catering',
+    meal_plans: 'Planes de comidas',
+    corporate: 'Cuentas corporativas',
+    saved_cards: 'Tarjetas guardadas',
+    courier_delivery: 'Entrega por mensajería',
+    ai_analyst: 'Analista IA',
+    customer_map: 'Mapa de clientes',
+    link_tracking: 'Seguimiento de enlaces',
+    pos_integration: 'Integración con POS',
   },
   vi: {
     card_payment: 'Thanh toán bằng thẻ',
@@ -675,6 +745,16 @@ const FEATURE_LABELS: Record<UiLocale, Record<string, string>> = {
     ai_suite: 'AI Suite',
     digital_signage: 'Bảng hiệu kỹ thuật số',
     ai_voice: 'Trợ lý giọng nói AI',
+    group_ordering: 'Đặt món theo nhóm',
+    catering: 'Đặt tiệc (catering)',
+    meal_plans: 'Gói bữa ăn',
+    corporate: 'Tài khoản doanh nghiệp',
+    saved_cards: 'Thẻ đã lưu',
+    courier_delivery: 'Giao qua đơn vị vận chuyển',
+    ai_analyst: 'Trợ lý phân tích AI',
+    customer_map: 'Bản đồ khách hàng',
+    link_tracking: 'Theo dõi liên kết',
+    pos_integration: 'Kết nối POS',
   },
   th: {
     card_payment: 'ชำระเงินด้วยบัตร',
@@ -683,6 +763,16 @@ const FEATURE_LABELS: Record<UiLocale, Record<string, string>> = {
     ai_suite: 'AI Suite',
     digital_signage: 'ป้ายดิจิทัล',
     ai_voice: 'ผู้ช่วยเสียง AI',
+    group_ordering: 'สั่งอาหารแบบกลุ่ม',
+    catering: 'จัดเลี้ยง (Catering)',
+    meal_plans: 'แพ็กเกจมื้ออาหาร',
+    corporate: 'บัญชีองค์กร',
+    saved_cards: 'บัตรที่บันทึกไว้',
+    courier_delivery: 'ส่งผ่านบริษัทขนส่ง',
+    ai_analyst: 'ผู้ช่วยวิเคราะห์ AI',
+    customer_map: 'แผนที่ลูกค้า',
+    link_tracking: 'ติดตามลิงก์',
+    pos_integration: 'เชื่อมต่อ POS',
   },
 };
 

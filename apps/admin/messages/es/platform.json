@@ -56,6 +56,23 @@
       "offline": "Facturación o acceso apagados",
       "live": "En línea",
       "withCount": "{label} ({count})"
+    },
+    "health": {
+      "title": "Estado del sistema",
+      "database": "Base de datos: {used} de {limit} ({percent} %)",
+      "databaseHint": "El plan gratuito deja la base de datos en solo lectura por encima de 500 MB. Ámbar desde el 60 %, rojo desde el 80 %.",
+      "largest": "Tablas más grandes",
+      "purge": "La limpieza de registros se ejecutó {when}",
+      "purgeNever": "La limpieza de registros aún no se ha ejecutado (diaria a las 09:17 UTC)",
+      "cronFailures": "{count, plural, =0 {Ninguna ejecución de cron fallida} one {# ejecución de cron fallida} other {# ejecuciones de cron fallidas}} desde la última limpieza",
+      "inactiveJobs": "Tareas en pausa: {names}",
+      "httpFailures": "{count, plural, =0 {Ninguna llamada saliente fallida} one {# llamada saliente fallida} other {# llamadas salientes fallidas}} en 24 h",
+      "notificationsFailed": "{count, plural, =0 {Ninguna notificación se abandonó} one {# notificación se abandonó} other {# notificaciones se abandonaron}} en 24 h",
+      "email": "Correos enviados hoy: {sent} de {limit} (los correos de inicio de sesión comparten este límite)",
+      "statusOk": "Bien",
+      "statusWarn": "Atención",
+      "statusDanger": "Actuar ya",
+      "loadFailed": "No se pudo leer el estado del sistema: {message}"
     }
   },
   "errors": {

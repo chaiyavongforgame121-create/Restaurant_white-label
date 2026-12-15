@@ -10,11 +10,14 @@ import {
   PLAN_BASE,
   PLAN_TRIAL,
   PRODUCT_EXTRA_BRANCH,
+  branchFeatureOn,
   branchMonthly,
+  branchSwitchOn,
   currentSelection,
   deliversHere,
   describeBillingError,
   discountReasonMessage,
+  featureLabel,
   monthlyLines,
   oneTimeLines,
   packageMonthlyTotal,
@@ -23,6 +26,7 @@ import {
   selectionFeatures,
   type BillingPaidState,
   type BillingProduct,
+  type FeatureKey,
   type PackageSelection,
 } from './index';
 
@@ -551,5 +555,165 @@ describe('the monthly discount (docs/MONTHLY-DISCOUNTS-AND-FREE-ACTIVATION-2026-
       expect(text).not.toBe(discountReasonMessage('unknown', locale));
       expect(text).toContain('FavorNoms');
     }
+  });
+});
+
+describe('the Phase 2 feature registry (docs/phase2/wave0-foundation.md §2)', () => {
+  const NEW_KEYS = [
+    'group_ordering',
+    'catering',
+    'meal_plans',
+    'corporate',
+    'saved_cards',
+    'courier_delivery',
+    'ai_analyst',
+    'customer_map',
+    'link_tracking',
+    'pos_integration',
+  ];
+
+  it('has 16 unique keys, the new ones appended after the old six', () => {
+    expect(FEATURE_KEYS).toHaveLength(16);
+    expect(new Set(FEATURE_KEYS).size).toBe(16);
+    expect(FEATURE_KEYS.slice(0, 6)).toEqual([
+      'card_payment',
+      'ai_menu_import',
+      'delivery',
+      'ai_suite',
+      'digital_signage',
+      'ai_voice',
+    ]);
+    expect(FEATURE_KEYS.slice(6)).toEqual(NEW_KEYS);
+  });
+
+  it('names every key in all four languages', () => {
+    for (const locale of ['en', 'es', 'vi', 'th'] as const) {
+      for (const key of FEATURE_KEYS) {
+        const label = featureLabel(key, locale);
+        expect(label, `${locale} ${key}`).not.toBe(key);
+        expect(label.trim(), `${locale} ${key}`).not.toBe('');
+      }
+    }
+    expect(featureLabel('link_tracking')).toBe('Link tracking');
+  });
+
+  it('uses the §2.1 labels for the new keys in each language', () => {
+    // featureLabel falls back to English, so only this table catches a missing translation.
+    const TABLE: Record<string, [string, string, string, string]> = {
+      group_ordering: ['Group ordering', 'Pedidos en grupo', 'Đặt món theo nhóm', 'สั่งอาหารแบบกลุ่ม'],
+      catering: ['Catering', 'Catering', 'Đặt tiệc (catering)', 'จัดเลี้ยง (Catering)'],
+      meal_plans: ['Meal plans', 'Planes de comidas', 'Gói bữa ăn', 'แพ็กเกจมื้ออาหาร'],
+      corporate: ['Corporate accounts', 'Cuentas corporativas', 'Tài khoản doanh nghiệp', 'บัญชีองค์กร'],
+      saved_cards: ['Saved cards', 'Tarjetas guardadas', 'Thẻ đã lưu', 'บัตรที่บันทึกไว้'],
+      courier_delivery: ['Courier delivery', 'Entrega por mensajería', 'Giao qua đơn vị vận chuyển', 'ส่งผ่านบริษัทขนส่ง'],
+      ai_analyst: ['AI analyst', 'Analista IA', 'Trợ lý phân tích AI', 'ผู้ช่วยวิเคราะห์ AI'],
+      customer_map: ['Customer map', 'Mapa de clientes', 'Bản đồ khách hàng', 'แผนที่ลูกค้า'],
+      link_tracking: ['Link tracking', 'Seguimiento de enlaces', 'Theo dõi liên kết', 'ติดตามลิงก์'],
+      pos_integration: ['POS integration', 'Integración con POS', 'Kết nối POS', 'เชื่อมต่อ POS'],
+    };
+    expect(Object.keys(TABLE)).toEqual(NEW_KEYS);
+    for (const [key, labels] of Object.entries(TABLE)) {
+      (['en', 'es', 'vi', 'th'] as const).forEach((locale, i) => {
+        expect(featureLabel(key, locale), `${locale} ${key}`).toBe(labels[i]);
+      });
+    }
+  });
+});
+
+describe('branchSwitchOn: the per-branch opt-in (§2.2)', () => {
+  const OPT_IN: Array<[FeatureKey, string]> = [
+    ['catering', 'catering_enabled'],
+    ['meal_plans', 'meal_plans_enabled'],
+    ['corporate', 'corporate_enabled'],
+    ['pos_integration', 'pos_integration_enabled'],
+    ['digital_signage', 'signage_enabled'],
+  ];
+
+  it('group ordering is on unless the branch says exactly false', () => {
+    expect(branchSwitchOn({}, 'group_ordering')).toBe(true);
+    expect(branchSwitchOn({ group_orders_enabled: true }, 'group_ordering')).toBe(true);
+    expect(branchSwitchOn({ group_orders_enabled: false }, 'group_ordering')).toBe(false);
+    // A wrong type is not "false" (the database CHECK refuses it anyway).
+    expect(branchSwitchOn({ group_orders_enabled: 'false' }, 'group_ordering')).toBe(true);
+    expect(branchSwitchOn({ group_orders_enabled: null }, 'group_ordering')).toBe(true);
+  });
+
+  for (const [key, setting] of OPT_IN) {
+    it(`${key} is off until ${setting} is exactly true`, () => {
+      expect(branchSwitchOn({}, key)).toBe(false);
+      expect(branchSwitchOn({ [setting]: true }, key)).toBe(true);
+      expect(branchSwitchOn({ [setting]: false }, key)).toBe(false);
+      expect(branchSwitchOn({ [setting]: 'true' }, key)).toBe(false);
+      expect(branchSwitchOn({ [setting]: 1 }, key)).toBe(false);
+      // Another feature's switch does not open this one.
+      expect(branchSwitchOn({ group_orders_enabled: true, courier_mode: 'manual' }, key)).toBe(false);
+    });
+  }
+
+  it('courier delivery is on for any courier_mode but off', () => {
+    expect(branchSwitchOn({}, 'courier_delivery')).toBe(false);
+    expect(branchSwitchOn({ courier_mode: null }, 'courier_delivery')).toBe(false);
+    expect(branchSwitchOn({ courier_mode: 'off' }, 'courier_delivery')).toBe(false);
+    expect(branchSwitchOn({ courier_mode: true }, 'courier_delivery')).toBe(false);
+    for (const mode of ['own_first', 'courier_only', 'manual']) {
+      expect(branchSwitchOn({ courier_mode: mode }, 'courier_delivery'), mode).toBe(true);
+    }
+  });
+
+  it('a key with no switch is always on', () => {
+    for (const key of [
+      'saved_cards',
+      'ai_analyst',
+      'customer_map',
+      'link_tracking',
+      'ai_menu_import',
+      'card_payment',
+      'delivery',
+      'ai_suite',
+      'ai_voice',
+    ] as const) {
+      expect(branchSwitchOn({}, key), key).toBe(true);
+      expect(branchSwitchOn({ catering_enabled: false }, key), key).toBe(true);
+    }
+  });
+
+  it('reads anything that is not an object as no settings at all', () => {
+    for (const settings of [null, undefined, 'x', 42, true, []]) {
+      expect(branchSwitchOn(settings, 'group_ordering'), String(settings)).toBe(true);
+      expect(branchSwitchOn(settings, 'catering'), String(settings)).toBe(false);
+      expect(branchSwitchOn(settings, 'courier_delivery'), String(settings)).toBe(false);
+      expect(branchSwitchOn(settings, 'link_tracking'), String(settings)).toBe(true);
+    }
+  });
+});
+
+describe('branchFeatureOn: granted, paid up and switched on', () => {
+  const ent = (features: Record<string, boolean>, through = new Date(Date.now() + 86_400_000).toISOString()) =>
+    parseEntitlements({ restaurant_id: 'r1', entitled: true, entitled_through: through, features });
+
+  it('is on only when all three hold', () => {
+    expect(branchFeatureOn(ent({ catering: true }), { catering_enabled: true }, 'catering')).toBe(true);
+    expect(branchFeatureOn(ent({ group_ordering: true }), {}, 'group_ordering')).toBe(true);
+  });
+
+  it('is off when the restaurant is not entitled', () => {
+    expect(
+      branchFeatureOn(ent({ catering: true }, '2020-01-01T00:00:00Z'), { catering_enabled: true }, 'catering'),
+    ).toBe(false);
+    expect(branchFeatureOn(null, { catering_enabled: true }, 'catering')).toBe(false);
+    expect(branchFeatureOn(DENIED_ENTITLEMENTS, {}, 'link_tracking')).toBe(false);
+  });
+
+  it('is off when the key is not granted, whatever the branch switch says', () => {
+    expect(branchFeatureOn(ent({ card_payment: true }), { catering_enabled: true }, 'catering')).toBe(false);
+    expect(branchFeatureOn(ent({ card_payment: true }), {}, 'group_ordering')).toBe(false);
+  });
+
+  it('is off when the branch switch is off', () => {
+    expect(branchFeatureOn(ent({ catering: true }), {}, 'catering')).toBe(false);
+    expect(branchFeatureOn(ent({ group_ordering: true }), { group_orders_enabled: false }, 'group_ordering')).toBe(
+      false,
+    );
+    expect(branchFeatureOn(ent({ courier_delivery: true }), { courier_mode: 'off' }, 'courier_delivery')).toBe(false);
   });
 });

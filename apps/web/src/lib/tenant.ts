@@ -77,7 +77,9 @@ function tenantCache(restaurantSlug: string, branchSlug: string) {
     // keep showing "<brand> - <branch>" over a saved App name until the TTL ran out.
     // v4: ResolvedTenant gained publicSlug (branches.public_slug). A v3 entry has none, so every
     // link and the manifest would stay on the long form until the TTL ran out.
-    ['tenant-by-slug-v4', restaurantSlug, branchSlug],
+    // v5: branch.settings gained distanceUnit (branches.settings.distance_unit). A v4 entry has none
+    // and would show miles on a km branch until the TTL ran out.
+    ['tenant-by-slug-v5', restaurantSlug, branchSlug],
     {
       revalidate: TENANT_TTL_SECONDS,
       tags: ['tenant', tenantCacheTag(restaurantSlug, branchSlug)],

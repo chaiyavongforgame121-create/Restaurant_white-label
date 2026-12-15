@@ -55,7 +55,7 @@
   },
   "delivery": {
     "title": "Delivery",
-    "description": "Distance-based pricing, delivery radius, and dispatch behavior for this branch. Distances and per-distance rates are in miles.",
+    "description": "Distance-based pricing, delivery radius, and dispatch behavior for this branch. Distances and per-distance rates use the unit set under Units & currency.",
     "groups": {
       "fees": "Customer delivery fee",
       "timing": "Radius & timing",
@@ -64,25 +64,25 @@
     },
     "fields": {
       "baseFee": {
-        "label": "Base fee ($)"
+        "label": "Base fee ({symbol})"
       },
       "perMile": {
-        "label": "Per mile ($)"
+        "label": "Per {unit} ({symbol})"
       },
       "radius": {
-        "label": "Delivery radius (mi)",
-        "hint": "Orders beyond this distance are rejected at checkout. Above ~50 mi, raise “Driver max pay” too or drivers are capped at $50 no matter how far they drive."
+        "label": "Delivery radius ({unit})",
+        "hint": "Orders beyond this distance are rejected at checkout. Above about {farRadius}, raise “Driver max pay” too or drivers are capped at {cap} no matter how far they drive."
       },
       "surgeFrom": {
-        "label": "Surge starts at (mi)",
-        "hint": "Below this distance the multiplier is not applied at all. 0 surges every order, including a half-mile hop."
+        "label": "Surge starts at ({unit})",
+        "hint": "Below this distance the multiplier is not applied at all. 0 surges every order, including a short hop."
       },
       "prepTime": {
         "label": "Prep time (min)",
         "hint": "Kitchen time used in customer delivery ETAs, and how many minutes before their time booked orders reach the kitchen"
       },
       "searchRadius": {
-        "label": "Driver search radius (mi)",
+        "label": "Driver search radius ({unit})",
         "hint": "How far from the branch to look for drivers. Set it very high to reach every driver (useful when testing dispatch)."
       },
       "maxAttempts": {
@@ -98,11 +98,11 @@
         "hint": "How long a driver has to accept an offer"
       },
       "stackDetour": {
-        "label": "Stacked-order max detour (mi)",
+        "label": "Stacked-order max detour ({unit})",
         "hint": "Pair two ready orders only when the second is on the way — this caps the extra driving the second customer accepts. Lower = only near-perfect same-route pairs (needs stacking enabled below)"
       },
       "maxPay": {
-        "label": "Driver max pay ($)",
+        "label": "Driver max pay ({symbol})",
         "hint": "Hard ceiling on what one delivery can pay a driver, before tips. Must be raised alongside a large delivery radius, or long runs are truncated to this amount."
       }
     },
@@ -124,13 +124,13 @@
       "description": "Charges more for the long deliveries that cost more to run, and leaves short ones alone.",
       "multiplier": "Surge multiplier",
       "multiplierHint": "1.00 = off, and nothing below is charged extra.",
-      "off": "Surge is off — every order is charged base + per-mile.",
-      "on": "Under {distance} mi: base + per mile. From {distance} mi: ×{multiplier} on the whole fee.",
-      "unreachable": "This multiplier never applies: it starts at {distance} mi, and nothing past your {radius} mi delivery radius can be ordered. Lower the surge distance or raise the radius."
+      "off": "Surge is off — every order is charged base + per-distance fee.",
+      "on": "Under {distance}: base + per {unit}. From {distance}: ×{multiplier} on the whole fee.",
+      "unreachable": "This multiplier never applies: it starts at {distance}, and nothing past your {radius} delivery radius can be ordered. Lower the surge distance or raise the radius."
     },
     "preview": {
       "title": "Fee preview",
-      "distance": "{distance} mi",
+      "distance": "{distance}",
       "eta": "~{minutes} min",
       "surge": "×{multiplier} surge",
       "noSurge": "no surge",
@@ -280,7 +280,7 @@
     "label": "Service fee (%)",
     "hint": "0 – {max}%. Card payments only. Charged on the subtotal — never on tax, tips or the delivery fee.",
     "previewTitle": "Fee preview (card payments)",
-    "previewOrder": "${amount} order",
+    "previewOrder": "{amount} order",
     "cardLocked": "Card payment is switched off for your restaurant right now, so this fee is never charged.",
     "save": "Save service fee",
     "capNote": "Card-network rules in the US cap a card surcharge at {max}%, so it can’t be set higher. It is added to card payments only — never to cash or QR transfer. Some states restrict card surcharges and the networks don’t allow them on debit cards, so check what applies to this branch.",
@@ -297,7 +297,7 @@
     },
     "share": "{worker, select, driver {Driver share} other {Staff pool share}}",
     "split": "{worker, select, driver {{workerPct}% driver · {housePct}% house} other {{workerPct}% staff pool · {housePct}% house}}",
-    "example": "{worker, select, driver {On a $10 tip: driver ${workerCut}, house ${houseCut}.} other {On a $10 tip: staff ${workerCut}, house ${houseCut}.}}",
+    "example": "{worker, select, driver {On a {tip} tip: driver {workerCut}, house {houseCut}.} other {On a {tip} tip: staff {workerCut}, house {houseCut}.}}",
     "save": "Save tip settings"
   }
 }

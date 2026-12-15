@@ -169,7 +169,7 @@
     "noLocation": "{online, plural, one {# conectado} other {# conectados}}, pero ninguno ha compartido su ubicación: la app de repartidor debe estar abierta y con permiso de ubicación.",
     "gpsStale": "{online, plural, one {# conectado} other {# conectados}}, pero sin ubicaciones de menos de {minutes} min. La app de repartidor solo envía el GPS mientras está abierta en pantalla.",
     "allBusy": "{online, plural, one {# conectado, ya en una entrega} other {# conectados, todos ya en una entrega}}.",
-    "outOfRangeMiles": "{online, plural, one {# conectado} other {# conectados}}, pero ninguno a menos de {miles} mi: sube “Radio de búsqueda de repartidores”.",
+    "outOfRangeMiles": "{online, plural, one {# conectado} other {# conectados}}, pero ninguno a menos de {distance}: sube “Radio de búsqueda de repartidores”.",
     "outOfRange": "{online, plural, one {# conectado} other {# conectados}}, pero ninguno dentro del radio de búsqueda: sube “Radio de búsqueda de repartidores”.",
     "notAuthorized": "Tu cuenta no tiene permiso para asignar repartidores en esta sucursal.",
     "authRequired": "Tu sesión ha caducado. Vuelve a iniciar sesión para buscar un repartidor.",

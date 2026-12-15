@@ -12,8 +12,8 @@
   "loadingMap": "Đang tải bản đồ…",
   "inRangeSummary": "Trong phạm vi <count>{inRange}</count> trên {total, plural, other {# nhà hàng}}.",
   "noLocation": "Chưa đặt vị trí",
-  "withinRadius": "trong vòng {radius} mi để nhận đơn",
-  "distanceAndRange": "cách {distance} mi · phạm vi {radius} mi",
+  "withinRadius": "trong vòng {radius} để nhận đơn",
+  "distanceAndRange": "cách {distance} · phạm vi {radius}",
   "inRange": "Trong phạm vi",
   "outOfRange": "Ngoài phạm vi"
 }

@@ -10,6 +10,7 @@ import { getDriverWithdrawal, type DriverWithdrawalRow } from '@favornoms/databa
 import {
   branchSubtitle,
   displayRestaurantName,
+  formatMoney,
   intlLocaleFor,
   restaurantLabel,
   type UiLocale,
@@ -17,8 +18,6 @@ import {
 import { Card } from '@favornoms/ui';
 import { useDriverSession } from '@/components/driver-session';
 import { fetchTransferSlipPath } from '../../_components/payout-media';
-
-const money = (n: number | string) => `$${Number(n).toFixed(2)}`;
 
 interface LedgerLine {
   id: string;
@@ -176,20 +175,20 @@ export default function ReceiptPage() {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {t('receipt.lineBreakdown', {
-                      base: money(l.base_pay),
-                      distance: money(l.distance_pay),
-                      tip: money(l.tip_net),
+                      base: formatMoney(l.base_pay),
+                      distance: formatMoney(l.distance_pay),
+                      tip: formatMoney(l.tip_net),
                     })}
                   </p>
                 </div>
-                <span className="font-semibold">{money(l.total)}</span>
+                <span className="font-semibold">{formatMoney(l.total)}</span>
               </li>
             ))}
           </ul>
           <div className="mt-3 flex items-center justify-between border-t border-dashed border-border pt-3">
             <span className="font-display text-lg font-semibold">{t('receipt.totalPaid')}</span>
             <span className="font-display text-2xl font-bold text-primary">
-              {money(withdrawal.amount)}
+              {formatMoney(withdrawal.amount)}
             </span>
           </div>
         </div>

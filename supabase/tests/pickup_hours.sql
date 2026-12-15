@@ -294,7 +294,7 @@ declare
   -- The switch and the windows of one branch: '<pickup_hours_enabled or -> <HH:MI-HH:MI,...>'.
   c_pickup_state constant text := 'select coalesce((select b.settings -> ''pickup_hours_enabled'' from public.branches b where b.id = %1$L::uuid)::text, ''-'') || '' '' || coalesce((select string_agg(to_char(h.opens_at, ''HH24:MI'') || ''-'' || to_char(h.closes_at, ''HH24:MI''), '','' order by h.opens_at) from public.branch_pickup_hours h where h.branch_id = %1$L::uuid), ''none'')';
   c_closed_at constant text := 'ERR P0001 branch_closed_at_scheduled_time';
-  c_keys constant text := 'card_payment,card_ready,delivery,delivery_available,delivery_entitled,delivery_hours_on,delivery_mode,delivery_open_now,delivery_windows,entitled,opening_hours,pickup_hours_on,pickup_open_now,pickup_windows,schedule_max_days,schedule_min_lead_min,schedule_slot_minutes,scheduling_enabled,timezone';
+  c_keys constant text := 'card_payment,card_ready,delivery,delivery_available,delivery_entitled,delivery_hours_on,delivery_mode,delivery_open_now,delivery_windows,entitled,features,opening_hours,pickup_hours_on,pickup_open_now,pickup_windows,schedule_max_days,schedule_min_lead_min,schedule_slot_minutes,scheduling_enabled,timezone';
   -- What the migration adds to each body it re-creates, normalised (pg_temp.norm), and the md5 of
   -- the normalised body before it: is_branch_open_for and storefront_status as 20261116100000 left
   -- them (is_branch_open_for's live body had that file's md5, 7182ea80..., on 2026-12-12),
@@ -308,6 +308,9 @@ declare
   c_ss_answer constant text := '''pickup_hours_on'', coalesce(b.settings->>''pickup_hours_enabled'' = ''true'', false), ''pickup_windows'', coalesce(( select jsonb_agg(jsonb_build_object( ''day_of_week'', h.day_of_week, ''opens_at'', to_char(h.opens_at,''HH24:MI''), ''closes_at'', to_char(h.closes_at,''HH24:MI'')) order by h.day_of_week, h.opens_at) from public.branch_pickup_hours h where h.branch_id = b.id ), ''[]''::jsonb), ''pickup_open_now'', coalesce(public.is_branch_open_for(b.id, ''pickup'', now()), false),';
   c_ss_fallback constant text := '''pickup_hours_on'', false, ''pickup_windows'', ''[]''::jsonb, ''pickup_open_now'', false,';
   c_ss_before constant text := '895e7a229942d1494a593b64917017f8';
+  -- 20261217100000 added the features key to the answer and the fallback; section 0 takes it out again.
+  c_ss_features_answer   constant text := ', ''features'', private.branch_features_on(b.id)';
+  c_ss_features_fallback constant text := ', ''features'', ''{}''::jsonb';
   c_cb_flag constant text := 'v_settings := v_settings || jsonb_build_object(''pickup_hours_enabled'', coalesce(v_source.settings ->> ''pickup_hours_enabled'' = ''true'', false));';
   c_cb_windows constant text := 'delete from public.branch_pickup_hours where branch_id = p_target_branch_id; insert into public.branch_pickup_hours (branch_id, day_of_week, opens_at, closes_at) select p_target_branch_id, h.day_of_week, h.opens_at, h.closes_at from public.branch_pickup_hours h where h.branch_id = p_source_branch_id;';
   c_cb_before constant text := '76d52b28ce275d30ee2417871c19463c';
@@ -379,7 +382,8 @@ begin
       pg_temp.shape('public.tg_enforce_scheduled_time()') || '|' || pg_temp.grants('public.tg_enforce_scheduled_time()'));
 
     v_have := pg_temp.body('public.storefront_status(uuid)');
-    v_back := replace(replace(v_have, ' ' || c_ss_answer, ''), ' ' || c_ss_fallback, '');
+    v_back := replace(replace(replace(replace(v_have, ' ' || c_ss_answer, ''), ' ' || c_ss_fallback, ''),
+                      c_ss_features_answer, ''), c_ss_features_fallback, '');
     perform pg_temp.expect('storefront_status: the 20261116100000 body with the three pickup keys added to the answer and the fallback, nothing else (layout and comments aside)',
       'added true true, before ' || c_ss_before,
       'added ' || (strpos(v_have, c_ss_answer) > 0)::text || ' ' || (strpos(v_have, c_ss_fallback) > 0)::text || ', before ' || md5(v_back));
@@ -562,7 +566,7 @@ begin
     s_on := public.storefront_status(v_on);
     s_off := public.storefront_status(v_off);
     s_x := public.storefront_status(gen_random_uuid());
-    perform pg_temp.expect('storefront_status: 19 keys, every old one and the three pickup keys (on, off, an unknown branch''s fallback)',
+    perform pg_temp.expect('storefront_status: 20 keys, every old one, the three pickup keys and 20261217100000''s features (on, off, an unknown branch''s fallback)',
       c_keys || '|' || c_keys || '|' || c_keys,
       (select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(s_on) k) || '|'
         || (select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(s_off) k) || '|'

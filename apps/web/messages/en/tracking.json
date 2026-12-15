@@ -44,7 +44,7 @@
     "finishingOtherDelivery": "Your driver is finishing one nearby delivery first",
     "collecting": "Your driver is collecting your order",
     "onTheWay": "Your driver is on the way",
-    "distance": "{miles} mi",
+    "distance": "{distance}",
     "waitingForLocation": "Waiting for your driver’s location…",
     "locationStale": "Location last updated {age} — the map and ETA may be behind",
     "etaUpdated": "{minutes} min to you · updated {age}",

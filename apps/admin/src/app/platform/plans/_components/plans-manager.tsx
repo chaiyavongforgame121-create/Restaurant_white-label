@@ -22,11 +22,12 @@
 // resolve. It has to READ as withdrawn, though, or the AI Suite goes on looking
 // like something a merchant can still buy.
 //
-// A withdrawn FEATURE (docs/PACKAGING-2026-10-24.md §2: AI Suite, AI Voice, Digital
-// Signage, AI menu import) cannot be switched on for a product at all: a product grants
-// its features to every restaurant on it, and nothing sells these any more. One left on
-// from before can still be switched off. A deliberate exception for one restaurant is a
-// platform feature switch on its Subscriptions card, not a catalog edit.
+// A withdrawn FEATURE (docs/PACKAGING-2026-10-24.md §2: AI Suite, AI Voice) cannot be
+// switched on for a product at all: a product grants its features to every restaurant on
+// it, and nothing sells these any more. A preview feature (docs/phase2/wave0-foundation.md
+// F2: the Phase 2 keys, AI menu import, Digital Signage) is locked the same way until it
+// ships. One left on from before can still be switched off. A deliberate exception for one
+// restaurant is a platform feature switch on its Subscriptions card, not a catalog edit.
 
 import * as React from 'react';
 import Link from 'next/link';
@@ -44,7 +45,7 @@ import {
 } from '@favornoms/shared';
 import { Badge, Button, Card } from '@favornoms/ui';
 import { PlatformNav } from '../../_components/platform-nav';
-import { isWithdrawnFeature } from '../../_components/platform-billing';
+import { isPreviewFeature, isWithdrawnFeature } from '../../_components/platform-billing';
 
 const INPUT_CLS =
   'h-11 w-full rounded-xl border border-border bg-background px-3 text-base outline-none transition-colors focus-visible:border-primary';
@@ -191,12 +192,13 @@ function ProductEditor({
       if (next[key]) delete next[key];
       // The button is disabled for these; refusing here as well keeps a keyboard or a
       // future caller from granting one anyway.
-      else if (!isWithdrawnFeature(key)) next[key] = true;
+      else if (!isWithdrawnFeature(key) && !isPreviewFeature(key)) next[key] = true;
       return { ...v, features: next };
     });
 
-  // A withdrawn key still on from before: said in words under the grid, not only in red.
+  // A withdrawn or preview key still on: said in words under the grid, not only in red.
   const carriesWithdrawn = FEATURE_KEYS.some((k) => isWithdrawnFeature(k) && d.features[k] === true);
+  const carriesPreview = FEATURE_KEYS.some((k) => isPreviewFeature(k) && d.features[k] === true);
 
   const save = async () => {
     onError(null);
@@ -346,20 +348,28 @@ function ProductEditor({
         <div className="flex flex-wrap gap-2">
           {FEATURE_KEYS.map((k) => {
             const on = d.features[k] === true;
-            // A withdrawn key reads as withdrawn and cannot be switched on: the dashed
-            // outline and the suffix stop it reading like something on sale. One still
-            // on from before is painted as a problem and can only be switched off.
+            // A withdrawn or preview key cannot be switched on: the dashed outline (and the
+            // withdrawn suffix) stop it reading like something on sale. One still on is
+            // painted as a problem and can only be switched off.
             const withdrawn = isWithdrawnFeature(k);
+            const preview = isPreviewFeature(k);
+            const locked = withdrawn || preview;
             return (
               <button
                 key={k}
                 type="button"
                 onClick={() => toggleFeature(k)}
                 aria-pressed={on}
-                disabled={withdrawn && !on}
-                title={withdrawn ? t('plans.featureWithdrawnHint') : undefined}
-                className={`focus-ring rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                disabled={locked && !on}
+                title={
                   withdrawn
+                    ? t('plans.featureWithdrawnHint')
+                    : preview
+                      ? t('plans.featurePreviewHint')
+                      : undefined
+                }
+                className={`focus-ring rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                  locked
                     ? on
                       ? 'border-danger bg-danger/10 text-danger'
                       : 'border-dashed border-border text-muted-foreground/70'
@@ -377,6 +387,9 @@ function ProductEditor({
         </div>
         <p className={`mt-2 text-[11px] ${carriesWithdrawn ? 'text-danger' : 'text-muted-foreground'}`}>
           {carriesWithdrawn ? t('plans.withdrawnFeatureOn') : t('plans.featureWithdrawnHint')}
+        </p>
+        <p className={`mt-1 text-[11px] ${carriesPreview ? 'text-danger' : 'text-muted-foreground'}`}>
+          {t('plans.featurePreviewHint')}
         </p>
       </fieldset>
 

@@ -1,5 +1,12 @@
 {
   "language": "Language",
+  "distanceUnit": {
+    "label": "Distance unit",
+    "mi": "Miles",
+    "km": "Kilometers",
+    "hint": "Used on every screen and saved to your account.",
+    "saveFailed": "Could not save the unit. Try again."
+  },
   "kyc": {
     "verified": "Verified",
     "pending": "In review",

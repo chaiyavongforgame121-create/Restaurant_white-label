@@ -44,7 +44,7 @@
     "finishingOtherDelivery": "Tài xế đang giao nốt một đơn gần đó trước",
     "collecting": "Tài xế đang đến lấy đơn hàng của bạn",
     "onTheWay": "Tài xế đang trên đường giao",
-    "distance": "{miles} mi",
+    "distance": "{distance}",
     "waitingForLocation": "Đang chờ vị trí của tài xế…",
     "locationStale": "Vị trí cập nhật lần cuối {age} — bản đồ và thời gian dự kiến có thể chưa chính xác",
     "etaUpdated": "Còn {minutes} phút nữa đến · cập nhật {age}",

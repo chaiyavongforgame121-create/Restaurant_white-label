@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Bell } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { ensurePushSubscription } from '@favornoms/ui';
+import { ensurePushSubscription, useUiLocale } from '@favornoms/ui';
 import { getBrowserClient } from '@favornoms/database/client';
 import { useDriverSession } from './driver-session';
 
@@ -24,6 +24,26 @@ export function PushSubscriber() {
   const t = useTranslations('shell.push');
   const [needsTap, setNeedsTap] = React.useState(false);
   const triedRef = React.useRef(false);
+  const locale = useUiLocale();
+  // Until types.ts is regenerated the row type lacks the column.
+  const rowLanguage = (driver as { preferred_language?: string | null }).preferred_language ?? null;
+  const sentLanguageRef = React.useRef<{ driverId: string; language: string } | null>(null);
+
+  // Notifications use the language on the rider's row. The switcher's router.refresh() changes
+  // locale, so this covers first sign-in and later switches. After the first check the ref, not
+  // the row, is the reference: a row re-read on focus must not undo a choice made on another phone,
+  // and a stale row must not hide that this phone switched th -> en -> th.
+  React.useEffect(() => {
+    const sent = sentLanguageRef.current;
+    const known = sent?.driverId === driver.id ? sent.language : rowLanguage;
+    sentLanguageRef.current = { driverId: driver.id, language: locale };
+    if (known === locale) return;
+    void getBrowserClient()
+      .rpc('set_my_language' as never, { p_scope: 'driver', p_language: locale } as never)
+      .then(({ error }) => {
+        if (error) console.error(`[push] set_my_language: ${error.message}`);
+      });
+  }, [driver.id, locale, rowLanguage]);
 
   const subscribe = React.useCallback(
     async (fromGesture: boolean) => {

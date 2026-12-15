@@ -47,7 +47,7 @@
     "none": "Get approved to start receiving orders"
   },
   "recent": {
-    "summary": "{items} · {distance} mi · {earnings}",
+    "summary": "{items} · {distance} · {earnings}",
     "empty": "No deliveries yet"
   },
   "performance": {

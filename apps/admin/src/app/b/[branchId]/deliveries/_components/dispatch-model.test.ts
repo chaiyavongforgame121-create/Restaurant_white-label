@@ -285,6 +285,26 @@ describe('readDispatchAnswer', () => {
     });
   });
 
+  it('words the search radius in the branch unit, miles when none is given', () => {
+    const body = {
+      result: 'waiting',
+      reason: 'out_of_radius',
+      diagnostics: { approved: 2, online: 2, in_radius: 0, radius_km: 8.04672, reason: 'out_of_radius' },
+    };
+    const failure = (unit?: 'mi' | 'km') => {
+      const a = readDispatchAnswer(202, body, unit);
+      return a.kind === 'waiting' ? a.failure : null;
+    };
+    expect(failure()).toEqual({ key: 'outOfRangeMiles', values: { online: 2, distance: '5 mi' } });
+    expect(failure('km')).toEqual({ key: 'outOfRangeMiles', values: { online: 2, distance: '8 km' } });
+    // The refusal path and the counts path (no funnel verdict) carry the unit too.
+    const counts = { approved: 2, online: 2, has_location: 2, gps_fresh: 2, not_busy: 2, in_radius: 0, radius_km: 8.04672 };
+    expect(readDispatchAnswer(503, { error: 'no_drivers_available', diagnostics: counts }, 'km')).toEqual({
+      kind: 'refused',
+      failure: { key: 'outOfRangeMiles', values: { online: 2, distance: '8 km' } },
+    });
+  });
+
   it('defaults a round that ended without a reason to "the search time ran out"', () => {
     expect(readDispatchAnswer(503, { error: 'no_drivers_available', result: 'no_rider_found' })).toMatchObject({
       kind: 'noRiderFound',

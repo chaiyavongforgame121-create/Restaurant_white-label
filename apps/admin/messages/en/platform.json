@@ -56,6 +56,23 @@
       "offline": "Billing or access off",
       "live": "Live",
       "withCount": "{label} ({count})"
+    },
+    "health": {
+      "title": "System health",
+      "database": "Database {used} of {limit} ({percent}%)",
+      "databaseHint": "The Free plan turns the database read-only above 500 MB. Amber from 60%, red from 80%.",
+      "largest": "Largest tables",
+      "purge": "Log purge last ran {when}",
+      "purgeNever": "Log purge has not run yet (daily at 09:17 UTC)",
+      "cronFailures": "{count, plural, =0 {No failed cron runs} one {# failed cron run} other {# failed cron runs}} since the last purge",
+      "inactiveJobs": "Paused jobs: {names}",
+      "httpFailures": "{count, plural, =0 {No failed outgoing calls} one {# failed outgoing call} other {# failed outgoing calls}} in 24 h",
+      "notificationsFailed": "{count, plural, =0 {No notifications gave up} one {# notification gave up} other {# notifications gave up}} in 24 h",
+      "email": "Email sent today: {sent} of {limit} (sign-in emails share this limit)",
+      "statusOk": "OK",
+      "statusWarn": "Watch",
+      "statusDanger": "Act now",
+      "loadFailed": "System health could not be read: {message}"
     }
   },
   "errors": {

@@ -131,7 +131,7 @@
     "noLocation": "{online} tài xế đang bật nhận đơn nhưng chưa ai chia sẻ vị trí — ứng dụng tài xế phải đang mở và được cấp quyền vị trí.",
     "gpsStale": "{online} tài xế đang bật nhận đơn nhưng không có vị trí nào mới hơn {minutes} phút. Ứng dụng tài xế chỉ gửi GPS khi đang mở trên màn hình.",
     "allBusy": "{online} tài xế đang bật nhận đơn, tất cả đều đang giao đơn.",
-    "outOfRangeMiles": "{online} tài xế đang bật nhận đơn nhưng không ai trong phạm vi {miles} dặm — hãy tăng “Bán kính tìm tài xế”.",
+    "outOfRangeMiles": "{online} tài xế đang bật nhận đơn nhưng không ai trong phạm vi {distance} — hãy tăng “Bán kính tìm tài xế”.",
     "outOfRange": "{online} tài xế đang bật nhận đơn nhưng không ai trong bán kính tìm kiếm — hãy tăng “Bán kính tìm tài xế”.",
     "alreadyAccepted": "Đã có tài xế nhận đơn này, không cần tìm thêm.",
     "noneVerified": "{online} tài xế đang bật nhận đơn nhưng chưa ai được xác minh giấy tờ.",

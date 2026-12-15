@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Bike, CheckCircle2, Coffee, MapPin, Navigation, Package, Phone } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { formatCurrency, formatPhone, kmToMi } from '@favornoms/shared';
+import { formatCurrency, formatDistance, formatPhone, kmToMi, miToKm, parseDistanceUnit } from '@favornoms/shared';
 import { Button, Card, EmptyState } from '@favornoms/ui';
 import { DeliveryMap, fetchRoute, hasMapboxToken, haversineKm } from '@favornoms/maps';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -227,6 +227,8 @@ export function ActiveDeliveryView() {
   const geoDenied = geoWatchDenied || gps === 'denied' || gps === 'insecure';
   const [route, setRoute] = React.useState<[number, number][] | null>(null);
   const { driver } = useDriverSession();
+  // drivers.distance_unit is not in the generated types until wave 1 closes.
+  const unit = parseDistanceUnit((driver as { distance_unit?: string | null }).distance_unit);
   const [completed, setCompleted] = React.useState<CompletedCard | null>(null);
   // The legs of a batch already dropped off on this run, so the last one can say what the whole
   // run paid. Kept per batch: a leftover from another run must never be added to this one.
@@ -444,21 +446,21 @@ export function ActiveDeliveryView() {
 
   // Proof of pickup is mandatory: at the restaurant the driver must snap a photo
   // before "Picked up" unlocks. Trust either the fresh local upload or the server row.
-  // Distance to whatever the rider is currently heading for, in miles. null when we have no
+  // Distance to whatever the rider is currently heading for. null when we have no
   // fix yet — which must read as "we cannot tell", never as "you have arrived".
   const arrivalTarget =
     stage === 'heading_to_pickup'
       ? { lat: active.branchLat, lng: active.branchLng, kind: 'restaurant' as const }
       : { lat: active.dropoffLat, lng: active.dropoffLng, kind: 'dropoff' as const };
-  const milesToTarget =
+  const kmToTarget =
     driverPos && arrivalTarget.lat != null && arrivalTarget.lng != null
-      ? kmToMi(
-          haversineKm(
-            { lat: driverPos.lat, lng: driverPos.lng },
-            { lat: arrivalTarget.lat, lng: arrivalTarget.lng },
-          ),
+      ? haversineKm(
+          { lat: driverPos.lat, lng: driverPos.lng },
+          { lat: arrivalTarget.lat, lng: arrivalTarget.lng },
         )
       : null;
+  // The gate and its audit line (p_miles) stay in miles whatever the rider reads.
+  const milesToTarget = kmToTarget == null ? null : kmToMi(kmToTarget);
   // Only the two "I am here" steps are gated. Everything else is unaffected.
   const isArrivalStep = stage === 'heading_to_pickup' || stage === 'in_transit';
   // A branch or address with no coordinates cannot be checked against, and blocking the job
@@ -621,7 +623,7 @@ export function ActiveDeliveryView() {
         <div className="pointer-events-none absolute left-4 right-4 top-4 flex items-center justify-between [&>*]:pointer-events-auto">
           <span className="rounded-full bg-card/90 px-3 py-1.5 text-xs font-semibold backdrop-blur">
             {t('map.tripSummary', {
-              miles: kmToMi(active.distanceKm).toFixed(1),
+              distance: formatDistance(active.distanceKm, unit),
               minutes: String(active.estimatedDurationMin),
             })}
           </span>
@@ -813,13 +815,13 @@ export function ActiveDeliveryView() {
             {blockedByDistance && (
               <>
                 <p className="mt-2 text-center text-xs text-muted-foreground">
-                  {milesToTarget == null
+                  {kmToTarget == null
                     ? geoDenied
                       ? t(`arrival.turnOnLocation.${arrivalTarget.kind}`)
                       : t(`arrival.waiting.${arrivalTarget.kind}`)
                     : t(`arrival.tooFar.${arrivalTarget.kind}`, {
-                        miles: milesToTarget.toFixed(1),
-                        radius: String(ARRIVAL_RADIUS_MI),
+                        distance: formatDistance(kmToTarget, unit),
+                        radius: formatDistance(miToKm(ARRIVAL_RADIUS_MI), unit),
                       })}
                 </p>
                 {/* GPS does fail — indoors, in a canyon of buildings, or when the branch pin

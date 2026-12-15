@@ -5,6 +5,7 @@ import { listBillingProducts, listRestaurantSubscriptions } from '@favornoms/dat
 import { storefrontBase } from '@/lib/site-url';
 import { PlatformAccessDenied } from './_components/platform-nav';
 import { PlatformDashboard } from './_components/platform-dashboard';
+import type { PlatformHealth } from './_components/platform-health';
 import type { BranchClosureLite, BranchLite, TenantRow } from './_components/tenant-health';
 
 export default async function PlatformPage() {
@@ -18,9 +19,11 @@ export default async function PlatformPage() {
   // truth cannot be selected even by a superadmin — it has to come through this
   // SECURITY DEFINER RPC. It also returns every restaurant, uncapped. Read beside the
   // summary; it is only used once the summary has let the viewer in.
-  const [{ data: summary, error }, subRows] = await Promise.all([
+  // platform_health is cast: types.ts is not regenerated until Phase 2 wave 1 closes.
+  const [{ data: summary, error }, subRows, healthRes] = await Promise.all([
     supabase.rpc('platform_ops_summary'),
     listRestaurantSubscriptions(supabase),
+    supabase.rpc('platform_health' as never),
   ]);
   if (error) return <PlatformAccessDenied />;
   const ids = subRows.map((r) => r.restaurant_id);
@@ -133,8 +136,18 @@ export default async function PlatformPage() {
       oneTimePaid={oneTimePaid}
       siteBase={storefrontBase()}
       loadError={loadError}
+      health={readHealth(healthRes.data)}
+      healthError={healthRes.error?.message ?? null}
     />
   );
+}
+
+// The browser gets plain ISO (milliseconds, Z), whatever timestamp text Postgres sent.
+function readHealth(data: unknown): PlatformHealth | null {
+  if (!data || typeof data !== 'object') return null;
+  const health = data as PlatformHealth;
+  const ran = health.purge_last_run ? Date.parse(health.purge_last_run) : NaN;
+  return { ...health, purge_last_run: Number.isNaN(ran) ? null : new Date(ran).toISOString() };
 }
 
 // One branch stores `false`, another omits the key entirely — both mean "not

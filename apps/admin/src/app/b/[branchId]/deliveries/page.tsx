@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { parseDistanceUnit } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { hasRunsOut, resolveDeliveryGate } from '@/lib/delivery-gate';
 import { AccessDenied } from '@/components/access-denied';
@@ -74,6 +75,7 @@ export default async function DeliveriesPage({ params }: Props) {
         // The same cutoff dispatch uses to decide a rider's last fix is too old to trust, so
         // "GPS stale" on this board means exactly "auto-dispatch will skip this rider".
         maxGpsAgeMin={Math.max(1, Number(settings.dispatch_max_gps_age_min) || 5)}
+        distanceUnit={parseDistanceUnit(settings.distance_unit)}
       />
     </>
   );

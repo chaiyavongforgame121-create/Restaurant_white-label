@@ -1,6 +1,8 @@
 // Domain types aligned to implementation.md schema. Mock-level for now,
 // to be replaced with auto-generated types from Supabase when DB is live.
 
+import type { DistanceUnit } from '../utils/format';
+
 export type Locale = 'en';
 
 export type LocalizedText = Partial<Record<Locale, string>>;
@@ -48,6 +50,8 @@ export interface BranchSettings {
   driverDispatchTimeoutSeconds?: number;
   serviceFeePercent?: number;
   timezone?: string;
+  /** branches.settings.distance_unit, display only (distances stay stored in km). Absent = 'mi'. */
+  distanceUnit?: DistanceUnit;
 }
 
 export interface MenuCategory {
@@ -80,6 +84,13 @@ export interface MenuItem {
   reviewCount?: number;
   prepTimeMinutes?: number;
   calories?: number;
+  /** Optional nutrition (menu_items columns); absent when the merchant has not filled it in. */
+  servingSize?: string;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  sodiumMg?: number;
+  sugarG?: number;
   /** The dish's place in its category (menu_items.display_order), which bills list lines by too. */
   displayOrder?: number;
   /** When happy hour applies, `price` is the discounted price and `listPrice` is the original. */

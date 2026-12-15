@@ -169,7 +169,7 @@
     "noLocation": "{online} online, but none have shared a location — the rider app must be open with location permission granted.",
     "gpsStale": "{online} online, but no location newer than {minutes} min. The rider app only sends GPS while it is open in the foreground.",
     "allBusy": "{online} online, all already on a delivery.",
-    "outOfRangeMiles": "{online} online, but none within {miles} mi — raise “Driver search radius”.",
+    "outOfRangeMiles": "{online} online, but none within {distance} — raise “Driver search radius”.",
     "outOfRange": "{online} online, but none within the search radius — raise “Driver search radius”.",
     "notAuthorized": "Your account isn’t allowed to dispatch riders at this branch.",
     "authRequired": "Your sign-in has expired. Sign in again to find a rider.",

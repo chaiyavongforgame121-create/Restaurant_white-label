@@ -16,7 +16,7 @@ export default async function OrderDetailPage({ params }: Props) {
   const supabase = await getServerClient();
   // Read qr_transfer off the RAW branches.settings jsonb, exactly as the checkout page reads
   // sales_tax_rate directly. resolveTenant runs the settings through parseSettings(), which is
-  // a seven-key whitelist — qr_transfer is not one of them, so tenant.branch.settings.qr_transfer
+  // a short whitelist — qr_transfer is not one of them, so tenant.branch.settings.qr_transfer
   // is ALWAYS undefined. Sourcing it from there rendered "Scan the code" above no code at all.
   // timezone rides along: a booked order's time is read back in the branch's zone, as checkout
   // offered it, not the phone's (branches.timezone, readable to anyone who can read the branch).
@@ -49,6 +49,7 @@ export default async function OrderDetailPage({ params }: Props) {
       // exists. It is shown here, against a real order number they can quote in the note.
       qrTransfer={qrTransfer}
       branchTimeZone={qrRow?.timezone ?? null}
+      distanceUnit={tenant.branch.settings.distanceUnit ?? 'mi'}
     />
   );
 }

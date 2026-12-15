@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Coins, Save } from 'lucide-react';
 import {
   distributeTip,
+  formatMoney,
   parseTipConfig,
   serializeTipConfig,
   type TipChannel,
@@ -36,6 +37,9 @@ const EDITABLE: Array<{
   { channel: 'pickup', labelKey: 'pickup', worker: 'staff' },
   { channel: 'dine_in', labelKey: 'dineIn', worker: 'staff' },
 ];
+
+/** The tip the split example is worked on. */
+const EXAMPLE_TIP = 10;
 
 /** Raw database text never reaches the merchant: a known refusal gets its own message,
  *  anything else the generic one. */
@@ -92,7 +96,7 @@ export function TipSettingsCard({ branchId, settings }: Props) {
       <div className="mt-4 space-y-4">
         {EDITABLE.map((e) => {
           const worker = config[e.channel].workerPct;
-          const example = distributeTip(config, e.channel, 10);
+          const example = distributeTip(config, e.channel, EXAMPLE_TIP);
           return (
             <div key={e.channel} className="rounded-xl border border-border p-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -117,8 +121,9 @@ export function TipSettingsCard({ branchId, settings }: Props) {
                 <span className="mt-1 block text-xs text-muted-foreground">
                   {t('tips.example', {
                     worker: e.worker,
-                    workerCut: (e.channel === 'delivery' ? example.driverCut : example.staffCut).toFixed(2),
-                    houseCut: example.houseCut.toFixed(2),
+                    tip: formatMoney(EXAMPLE_TIP),
+                    workerCut: formatMoney(e.channel === 'delivery' ? example.driverCut : example.staffCut),
+                    houseCut: formatMoney(example.houseCut),
                   })}
                 </span>
               </label>

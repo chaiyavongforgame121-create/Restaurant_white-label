@@ -2,6 +2,8 @@
 // The SQL function public.quote_delivery() mirrors these defaults and formulas —
 // keep both sides in sync (see supabase migration `delivery_quote_backbone`).
 
+import type { DistanceUnit } from './format';
+
 export interface DeliverySettings {
   /** Base fee added to every delivery (USD). */
   deliveryBaseFee: number;
@@ -193,22 +195,26 @@ export function quoteDeliveryLocal(
 
 const floor2 = (n: number): number => Math.floor(n * 100) / 100;
 const ceil2 = (n: number): number => Math.ceil(n * 100) / 100;
+// Local twins of format.ts kmToUnit/unitToKm: format.ts imports this file, so importing it back
+// would be a cycle.
+const toUnit = (km: number, unit: DistanceUnit): number => (unit === 'km' ? km : kmToMi(km));
+const fromUnit = (value: number, unit: DistanceUnit): number => (unit === 'km' ? value : miToKm(value));
 
 /**
- * The farthest sample distance still inside the radius.
+ * The farthest sample distance still inside the radius, in `unit`.
  *
  * Stepping down matters: the radius test runs on the 2 dp km, so the mileage that looks
  * exactly on the line is out of range (5 mi is 8.04672 km, which rounds to 8.05 against
  * an 8.04672 km radius). Showing "Out of range" on the row meant to demonstrate the most
  * expensive legal order is the opposite of useful.
  */
-function farthestSampleMi(settings: DeliverySettings): number {
-  let mi = floor2(round2Exact(kmToMi(settings.deliveryRadiusKm)));
-  // 0.01 mi is 16 m and the rounding error is at most 5 m, so this settles in one step.
-  for (let i = 0; i < 4 && mi > 0 && !isWithinDeliveryRadius(settings, miToKm(mi)); i += 1) {
-    mi = round2Exact(mi - 0.01);
+function farthestSample(settings: DeliverySettings, unit: DistanceUnit): number {
+  let d = floor2(round2Exact(toUnit(settings.deliveryRadiusKm, unit)));
+  // 0.01 mi is 16 m (0.01 km 10 m) and the rounding error is at most 5 m, so this settles in a step.
+  for (let i = 0; i < 4 && d > 0 && !isWithinDeliveryRadius(settings, fromUnit(d, unit)); i += 1) {
+    d = round2Exact(d - 0.01);
   }
-  return Math.max(0, mi);
+  return Math.max(0, d);
 }
 
 /**
@@ -219,44 +225,44 @@ function farthestSampleMi(settings: DeliverySettings): number {
  * a shade under). Showing "no surge" on the row meant to demonstrate the surge would have
  * been the same kind of lie the old fixed distances told.
  */
-function firstSurgedSampleMi(settings: DeliverySettings, capMi: number): number {
-  let mi = ceil2(round2Exact(kmToMi(settings.deliverySurgeFromKm)));
-  for (let i = 0; i < 4 && mi < capMi && effectiveSurge(settings, miToKm(mi)) === 1; i += 1) {
-    mi = round2Exact(mi + 0.01);
+function firstSurgedSample(settings: DeliverySettings, cap: number, unit: DistanceUnit): number {
+  let d = ceil2(round2Exact(toUnit(settings.deliverySurgeFromKm, unit)));
+  for (let i = 0; i < 4 && d < cap && effectiveSurge(settings, fromUnit(d, unit)) === 1; i += 1) {
+    d = round2Exact(d + 0.01);
   }
-  return Math.min(mi, capMi);
+  return Math.min(d, cap);
 }
 
 /** The companion of the above: a sample that provably has NOT surged, so the two rows
  *  read as a before and after rather than as two arbitrary numbers. */
-function lastUnsurgedSampleMi(settings: DeliverySettings, startMi: number): number {
-  let mi = floor2(startMi);
-  for (let i = 0; i < 4 && mi > 0 && effectiveSurge(settings, miToKm(mi)) > 1; i += 1) {
-    mi = round2Exact(mi - 0.01);
+function lastUnsurgedSample(settings: DeliverySettings, start: number, unit: DistanceUnit): number {
+  let d = floor2(start);
+  for (let i = 0; i < 4 && d > 0 && effectiveSurge(settings, fromUnit(d, unit)) > 1; i += 1) {
+    d = round2Exact(d - 0.01);
   }
-  return Math.max(0, mi);
+  return Math.max(0, d);
 }
 
 /**
- * Sample distances for the admin fee preview, derived from THIS branch's own settings:
- * one below the surge threshold, one at the first distance that actually surges, and one
- * at the farthest address the branch will still deliver to.
+ * Sample distances for the admin fee preview, in the branch's display unit, derived from THIS
+ * branch's own settings: one below the surge threshold, one at the first distance that actually
+ * surges, and one at the farthest address the branch will still deliver to.
  *
  * A fixed 1 / 3 / 5 mi could not show a surge that starts at 8 mi, and wasted a column on
  * "Out of range" whenever the radius was under 5 — so the preview read as a canned example
  * of somebody else's restaurant. With surge off (or set past the radius, where it can never
  * fire) the three points spread across the radius instead.
  */
-export function previewDistancesMi(settings: DeliverySettings): number[] {
-  const radiusMi = round2Exact(kmToMi(settings.deliveryRadiusKm));
-  const surgeAtMi = round2Exact(kmToMi(settings.deliverySurgeFromKm));
-  const far = farthestSampleMi(settings);
+export function previewDistances(settings: DeliverySettings, unit: DistanceUnit): number[] {
+  const radius = round2Exact(toUnit(settings.deliveryRadiusKm, unit));
+  const surgeAt = round2Exact(toUnit(settings.deliverySurgeFromKm, unit));
+  const far = farthestSample(settings, unit);
   const showsSurge =
-    settings.deliverySurgeMultiplier > 1 && surgeAtMi > 0 && !surgeIsUnreachable(settings);
+    settings.deliverySurgeMultiplier > 1 && surgeAt > 0 && !surgeIsUnreachable(settings);
   const points = showsSurge
-    ? [lastUnsurgedSampleMi(settings, surgeAtMi * 0.8), firstSurgedSampleMi(settings, far), far]
-    : [floor2(radiusMi / 4), floor2(radiusMi / 2), far];
-  return Array.from(new Set(points.map((mi) => Math.min(mi, far)).filter((mi) => mi > 0))).sort(
+    ? [lastUnsurgedSample(settings, surgeAt * 0.8, unit), firstSurgedSample(settings, far, unit), far]
+    : [floor2(radius / 4), floor2(radius / 2), far];
+  return Array.from(new Set(points.map((d) => Math.min(d, far)).filter((d) => d > 0))).sort(
     (a, b) => a - b,
   );
 }

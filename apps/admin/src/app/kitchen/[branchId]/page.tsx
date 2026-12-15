@@ -1,5 +1,5 @@
 import { listBranchRiders, listKitchenStations } from '@favornoms/database/queries';
-import { kitchenLeadMin } from '@favornoms/shared';
+import { kitchenLeadMin, parseDistanceUnit } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { KitchenView } from './_components/kitchen-view';
 import {
@@ -32,11 +32,11 @@ export default async function KitchenPage({ params, searchParams }: Props) {
   const [{ data: branchRow }, { data: orders, error: ordersError }, { data: menu }, { data: soldOut }, riders, menuRead, stationsRead] = await Promise.all([
     // The keys the kitchen lead is read from (kitchenLeadMin: prep time plus Busy extra) ride
     // along so the board times its scheduled tickets by this branch's lead from the first paint,
-    // not a default until OpsToggles' first read. Only those keys, as OpsToggles reads them: the
-    // rest of settings is no business of the kitchen screen.
+    // not a default until OpsToggles' first read. Only those keys, as OpsToggles reads them, and the
+    // distance unit for dispatch sentences: the rest of settings is no business of the kitchen screen.
     supabase
       .from('branches')
-      .select('timezone, prep_time_min:settings->prep_time_min, busy_extra_prep_min:settings->busy_extra_prep_min')
+      .select('timezone, prep_time_min:settings->prep_time_min, busy_extra_prep_min:settings->busy_extra_prep_min, distance_unit:settings->>distance_unit')
       .eq('id', branchId)
       .maybeSingle(),
     supabase
@@ -113,6 +113,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
       branchName={branch.name}
       branchTimezone={branchRow?.timezone ?? null}
       initialLeadMin={kitchenLeadMin(pickOpsSettings(branchRow))}
+      distanceUnit={parseDistanceUnit(branchRow?.distance_unit)}
       initialOrders={normalizedOrders as never}
       initialReadFailed={ordersError != null}
       initialStations={stationsRead}

@@ -104,8 +104,8 @@ Every one of these goes through that mailer:
 
 A restaurant onboarding its 7 staff in one sitting will hit the cap partway through, and the
 failures are near-silent — the UI says "check your inbox" because GoTrue accepted the
-request; the mail simply never arrives. Configure a real sender (Resend is already a
-dependency for order mail, and `RESEND_API_KEY` is in §6) before handing over to a client.
+request; the mail simply never arrives. Configure a real sender (Brevo, the same account the
+notification email uses; `BREVO_API_KEY` is in §6) before handing over to a client.
 
 ---
 
@@ -241,8 +241,9 @@ request for manual approval, exactly as before.
 | `NOTIFY_WORKER_SECRET` | Random string — must match `private.app_settings` (§7) |
 | `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` | `node scripts/generate-vapid-keys.cjs` |
 | `VAPID_SUBJECT` *(optional)* | `mailto:ops@favornoms.com` |
-| `RESEND_API_KEY` | resend.com |
-| `RESEND_FROM` *(optional)* | `FavorNoms <orders@favornoms.com>` |
+| `BREVO_API_KEY` | brevo.com → SMTP & API → API keys |
+| `EMAIL_PROVIDER` | `brevo` (email stays off until this is set) |
+| `EMAIL_FROM_ADDRESS` *(optional)* | `noreply@mail.favornoms.com` |
 | `TWILIO_ACCOUNT_SID` | Same as §2 |
 | `TWILIO_AUTH_TOKEN` | Same as §2 |
 | `TWILIO_PHONE_NUMBER` | Same as §2 |

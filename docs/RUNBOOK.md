@@ -128,7 +128,7 @@ GitHub Actions builds + runs tests + type-check on every PR. Production hosting 
 | ~~`OMISE_SECRET_KEY`~~ | Legacy (Thailand). Market is US-only — Omise is unused; `create-payment-source` + `omise-webhook` are dead functions pending deletion | — |
 | `VAPID_PRIVATE_KEY` | Only if compromised (invalidates all subscriptions) | Tech lead |
 | `ANTHROPIC_API_KEY` | Annually | Tech lead |
-| `RESEND_API_KEY` | Annually | Tech lead |
+| `BREVO_API_KEY` | Annually | Tech lead |
 
 ## Migration rollback
 

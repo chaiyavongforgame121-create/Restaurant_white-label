@@ -1,4 +1,5 @@
 import type { DeliveryDispatchState } from '@favornoms/database/queries';
+import { formatDistance, type DistanceUnit } from '@favornoms/shared';
 
 // What the kitchen board and Live deliveries say about finding a rider. Both boards used to
 // guess: the kitchen spun "Searching for a rider…" for 120 seconds after "ready" with nothing
@@ -107,7 +108,7 @@ export type DispatchFailureKey = (typeof DISPATCH_FAILURE_KEYS)[number];
 /** A sentence to show, as a key under `<namespace>.dispatch` plus its values. */
 export interface DispatchFailureText {
   key: DispatchFailureKey;
-  values?: Record<string, number>;
+  values?: Record<string, number | string>;
   /** The server's own code when this screen does not know it — for the log, never the screen. */
   code?: string;
 }
@@ -132,8 +133,13 @@ function notDispatchableFailure(reason: unknown): DispatchFailureText {
 /** Turn dispatch-driver's gate counts into the one sentence that tells the merchant where to
  *  look. Ordered from "nothing is set up" to "everyone free was already asked", so the first
  *  failing gate is the one reported. A count the server did not send is skipped, never read as
- *  zero. `status` is the HTTP status of the response the body came from. */
-export function describeDispatchFailure(body: DispatchFailure | null, status?: number): DispatchFailureText {
+ *  zero. `status` is the HTTP status of the response the body came from; `unit` is the branch's
+ *  distance unit, for the search radius. */
+export function describeDispatchFailure(
+  body: DispatchFailure | null,
+  status?: number,
+  unit: DistanceUnit = 'mi',
+): DispatchFailureText {
   // Every answer dispatch-driver writes itself carries `error`, and its no-rider answer also
   // carries `diagnostics`. A body with neither never reached the function: the platform
   // gateway rejected the JWT itself (401 {"code":401,"message":"Invalid JWT"}, e.g. a stale
@@ -165,7 +171,7 @@ export function describeDispatchFailure(body: DispatchFailure | null, status?: n
   }
   const d = body?.diagnostics;
   if (!d) return { key: 'noneAvailable' };
-  const funnel = gateFromFunnel(d);
+  const funnel = gateFromFunnel(d, unit);
   if (funnel) return funnel;
   if (d.branch_has_pin === false) return { key: 'noPin' };
   if (isZero(d.approved)) return { key: 'noneApproved' };
@@ -180,12 +186,7 @@ export function describeDispatchFailure(body: DispatchFailure | null, status?: n
   if (isZero(d.has_location)) return { key: 'noLocation', values: { online } };
   if (isZero(d.gps_fresh)) return { key: 'gpsStale', values: { online, minutes: d.max_gps_age_min ?? 5 } };
   if (isZero(d.not_busy)) return { key: 'allBusy', values: { online } };
-  if (isZero(d.in_radius)) {
-    const mi = d.radius_km != null ? Math.round(d.radius_km / 1.609344) : null;
-    return mi != null
-      ? { key: 'outOfRangeMiles', values: { online, miles: mi } }
-      : { key: 'outOfRange', values: { online } };
-  }
+  if (isZero(d.in_radius)) return outOfRangeFailure(d, online, unit);
   const cooling = Math.max(0, d.cooling_down ?? 0);
   if ((d.already_asked ?? 0) > 0) {
     return { key: 'alreadyAsked', values: { asked: d.already_asked ?? 0, cooling } };
@@ -196,7 +197,7 @@ export function describeDispatchFailure(body: DispatchFailure | null, status?: n
 
 /** The sentence for the server's own funnel verdict, with the counts it has; null when the
  *  diagnostics carry no verdict this screen knows (an older server), so the counts decide. */
-function gateFromFunnel(d: DispatchDiagnostics): DispatchFailureText | null {
+function gateFromFunnel(d: DispatchDiagnostics, unit: DistanceUnit): DispatchFailureText | null {
   const online = Math.max(0, d.online ?? 0);
   switch (d.reason) {
     case 'no_branch_pin':
@@ -213,12 +214,8 @@ function gateFromFunnel(d: DispatchDiagnostics): DispatchFailureText | null {
       return isZero(d.has_location)
         ? { key: 'noLocation', values: { online } }
         : { key: 'gpsStale', values: { online, minutes: d.max_gps_age_min ?? 5 } };
-    case 'out_of_radius': {
-      const mi = d.radius_km != null ? Math.round(d.radius_km / 1.609344) : null;
-      return mi != null
-        ? { key: 'outOfRangeMiles', values: { online, miles: mi } }
-        : { key: 'outOfRange', values: { online } };
-    }
+    case 'out_of_radius':
+      return outOfRangeFailure(d, online, unit);
     case 'riders_busy':
       return { key: 'allBusy', values: { online } };
     case 'everyone_asked':
@@ -226,6 +223,14 @@ function gateFromFunnel(d: DispatchDiagnostics): DispatchFailureText | null {
     default:
       return null;
   }
+}
+
+/** Nobody in the search radius. The radius arrives formatted in the branch's unit ("5 mi", "8 km");
+ *  the key keeps its old name, which the message files use. */
+function outOfRangeFailure(d: DispatchDiagnostics, online: number, unit: DistanceUnit): DispatchFailureText {
+  return d.radius_km != null
+    ? { key: 'outOfRangeMiles', values: { online, distance: formatDistance(d.radius_km, unit, { digits: 0 }) } }
+    : { key: 'outOfRange', values: { online } };
 }
 
 /** The gate sentence a reason line stands for, read down to the reasons the boards word. */
@@ -432,15 +437,16 @@ function numberOf(v: unknown): number | null {
  * dispatch-driver's reply as one of the things it can mean. The server's own `result`
  * (public.staff_dispatch_delivery) wins whatever the HTTP status; the older replies — 200
  * `{status:'offered'}`, 503 `no_drivers_available` with gate counts, 409 refusals — are still
- * read, so the boards keep working against a deployment that has not caught up.
+ * read, so the boards keep working against a deployment that has not caught up. `unit` is the
+ * branch's distance unit, for the search radius in a failure sentence.
  */
-export function readDispatchAnswer(status: number | null, body: unknown): DispatchAnswer {
+export function readDispatchAnswer(status: number | null, body: unknown, unit: DistanceUnit = 'mi'): DispatchAnswer {
   const b = asObject(body);
   const diagnostics = (asObject(b?.diagnostics) as DispatchDiagnostics | null) ?? null;
   const asked = numberOf(b?.asked_count);
   const result =
     typeof b?.result === 'string' ? b.result : b?.status === 'offered' ? 'offered' : null;
-  const gate = diagnostics ? describeDispatchFailure({ diagnostics }) : null;
+  const gate = diagnostics ? describeDispatchFailure({ diagnostics }, undefined, unit) : null;
 
   switch (result) {
     case 'offered':
@@ -476,7 +482,7 @@ export function readDispatchAnswer(status: number | null, body: unknown): Dispat
     // The server took the job and said nothing this screen recognises: it is searching.
     return { kind: 'searching', asked };
   }
-  return { kind: 'refused', failure: describeDispatchFailure(b as DispatchFailure | null, status ?? undefined) };
+  return { kind: 'refused', failure: describeDispatchFailure(b as DispatchFailure | null, status ?? undefined, unit) };
 }
 
 // ---------------------------------------------------------------------------------------

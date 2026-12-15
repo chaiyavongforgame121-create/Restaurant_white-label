@@ -56,6 +56,23 @@
       "offline": "Tắt thanh toán hoặc truy cập",
       "live": "Đang hoạt động",
       "withCount": "{label} ({count})"
+    },
+    "health": {
+      "title": "Tình trạng hệ thống",
+      "database": "Cơ sở dữ liệu: {used} / {limit} ({percent}%)",
+      "databaseHint": "Gói miễn phí chuyển cơ sở dữ liệu sang chỉ đọc khi vượt 500 MB. Vàng từ 60%, đỏ từ 80%.",
+      "largest": "Bảng lớn nhất",
+      "purge": "Lần dọn nhật ký gần nhất: {when}",
+      "purgeNever": "Chưa dọn nhật ký lần nào (hằng ngày lúc 09:17 UTC)",
+      "cronFailures": "{count, plural, =0 {Không có lần chạy cron nào lỗi} other {# lần chạy cron lỗi}} kể từ lần dọn gần nhất",
+      "inactiveJobs": "Tác vụ đang tạm dừng: {names}",
+      "httpFailures": "{count, plural, =0 {Không có lệnh gọi ra ngoài nào lỗi} other {# lệnh gọi ra ngoài bị lỗi}} trong 24 giờ",
+      "notificationsFailed": "{count, plural, =0 {Không có thông báo nào bị bỏ} other {# thông báo bị bỏ}} trong 24 giờ",
+      "email": "Email đã gửi hôm nay: {sent} / {limit} (email đăng nhập dùng chung hạn mức này)",
+      "statusOk": "Ổn",
+      "statusWarn": "Cần chú ý",
+      "statusDanger": "Cần xử lý ngay",
+      "loadFailed": "Không đọc được tình trạng hệ thống: {message}"
     }
   },
   "errors": {

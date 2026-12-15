@@ -91,6 +91,18 @@
       "invalidTimezone": "Hãy chọn một múi giờ trong danh sách."
     }
   },
+  "units": {
+    "title": "Đơn vị và tiền tệ",
+    "description": "Cách hiển thị khoảng cách và giá tại chi nhánh này. Khoảng cách được lưu bằng ki-lô-mét, nên đổi đơn vị chỉ thay đổi cách hiển thị.",
+    "distance": "Khoảng cách",
+    "mi": "Dặm (mi)",
+    "km": "Ki-lô-mét (km)",
+    "radiusExample": "Bán kính giao hàng: {distance}",
+    "currency": "Tiền tệ",
+    "usd": "Đô la Mỹ (USD)",
+    "currencyLocked": "Cố định là đô la Mỹ: thanh toán thẻ chạy qua Stripe Mỹ.",
+    "save": "Lưu đơn vị"
+  },
   "hours": {
     "title": "Giờ mở cửa",
     "description": "Nhận đơn tự động mở và đóng. Không đặt giờ = luôn mở cửa. Khung giờ kết thúc bằng hoặc sớm hơn giờ bắt đầu sẽ kéo qua nửa đêm (phục vụ khuya). Tự đến lấy và giao hàng theo giờ này, trừ khi chi nhánh đặt giờ tự đến lấy hoặc giờ giao hàng riêng.",

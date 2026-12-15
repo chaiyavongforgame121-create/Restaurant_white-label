@@ -44,7 +44,7 @@
     "finishingOtherDelivery": "คนขับกำลังส่งอีกออร์เดอร์ที่อยู่ใกล้ๆ ก่อน",
     "collecting": "คนขับกำลังไปรับออร์เดอร์ของคุณ",
     "onTheWay": "คนขับกำลังเดินทางมาหาคุณ",
-    "distance": "{miles} mi",
+    "distance": "{distance}",
     "waitingForLocation": "กำลังรอตำแหน่งของคนขับ…",
     "locationStale": "อัปเดตตำแหน่งล่าสุด {age} แผนที่และเวลาโดยประมาณอาจไม่เป็นปัจจุบัน",
     "etaUpdated": "อีก {minutes} นาทีถึงคุณ · อัปเดต {age}",

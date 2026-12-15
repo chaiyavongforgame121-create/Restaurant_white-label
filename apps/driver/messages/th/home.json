@@ -47,7 +47,7 @@
     "none": "รับการอนุมัติเพื่อเริ่มรับออร์เดอร์"
   },
   "recent": {
-    "summary": "{items} · {distance} ไมล์ · {earnings}",
+    "summary": "{items} · {distance} · {earnings}",
     "empty": "ยังไม่มีงานส่ง"
   },
   "performance": {

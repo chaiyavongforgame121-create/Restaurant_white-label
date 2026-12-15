@@ -59,6 +59,7 @@
     "withdrawnHint": "Not on sale. Restaurants already on it keep it and their history still resolves, but nobody new can buy it. Mark it active to sell it again.",
     "featureWithdrawn": "{feature} (withdrawn)",
     "featureWithdrawnHint": "Withdrawn features cannot be added to a product: nothing sells them any more. For a deliberate exception, switch one on for a single restaurant under its Feature switches on the Subscriptions tab.",
+    "featurePreviewHint": "Preview features cannot be added to a plan until they ship.",
     "withdrawnFeatureOn": "This product still grants a withdrawn feature to every restaurant on it. Switch it off and save: nothing sells it any more."
   },
   "reports": {
@@ -209,6 +210,8 @@
     "hiddenNotInPackage": "Hidden from the merchant · not in their package",
     "groupLabel": "{feature} availability",
     "withdrawnHint": "Withdrawn: no plan includes it. On grants it to this restaurant alone, as a deliberate exception.",
+    "previewBadge": "Preview",
+    "previewHint": "Preview: not in any plan yet. Switching it on here opens it for this restaurant only.",
     "grantWithdrawn": {
       "title": "Give {feature} to {restaurant}?",
       "body": "No plan includes {feature} any more. Switching it On gives it to this restaurant alone, until you set it back to Plan.",

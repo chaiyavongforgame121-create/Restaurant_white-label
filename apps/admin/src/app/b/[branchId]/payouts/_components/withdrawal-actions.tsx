@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { getBrowserClient } from '@favornoms/database/client';
+import { formatMoney } from '@favornoms/shared';
 import { Button, useConfirm } from '@favornoms/ui';
 
 interface Props {
@@ -41,7 +42,7 @@ export function WithdrawalActions({ withdrawalId, amount, driverName, slipAttach
     // Not a hard block: merchants transfer first and screenshot second, and the slip can be
     // filed against a paid payout afterwards.
     const confirmed = await confirm({
-      title: t('payTitle', { amount: `$${amount.toFixed(2)}`, name: driverName }),
+      title: t('payTitle', { amount: formatMoney(amount), name: driverName }),
       body: slipAttached ? t('payBody') : t('payBodyNoSlip'),
       confirmLabel: t('markPaid'),
       destructive: true,

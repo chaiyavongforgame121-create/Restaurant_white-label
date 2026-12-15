@@ -26,7 +26,7 @@
   "map": {
     "liveUnavailable": "Live map unavailable for this order.",
     "unavailable": "Map unavailable",
-    "tripSummary": "{miles} mi · {minutes} min"
+    "tripSummary": "{distance} · {minutes} min"
   },
   "headerWithStop": "{orderNumber} · stop {seq} of 2",
   "location": {
@@ -56,8 +56,8 @@
       "dropoff": "Waiting for your location to confirm you’re at the drop-off…"
     },
     "tooFar": {
-      "restaurant": "You’re {miles} mi away — get within {radius} mi of the restaurant to continue.",
-      "dropoff": "You’re {miles} mi away — get within {radius} mi of the drop-off to continue."
+      "restaurant": "You’re {distance} away — get within {radius} of the restaurant to continue.",
+      "dropoff": "You’re {distance} away — get within {radius} of the drop-off to continue."
     },
     "override": {
       "restaurant": "My GPS is wrong — I’m at the restaurant",

@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Plus, Tag, Trash2 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
-import { DEFAULT_UI_LOCALE, formatInZone, isUiLocale, localInputToUtcIso } from '@favornoms/shared';
+import { DEFAULT_UI_LOCALE, formatInZone, formatMoney, isUiLocale, localInputToUtcIso } from '@favornoms/shared';
 import { Badge, Button, Card, EmptyState, IconButton, useConfirm } from '@favornoms/ui';
 
 interface Promo {
@@ -117,14 +117,14 @@ export function PromosManager({
 
   const formatKind = (p: Promo) => {
     if (p.kind === 'percent_off') return t('describe.percentOff', { value: p.value });
-    if (p.kind === 'fixed_off') return t('describe.fixedOff', { value: p.value });
+    if (p.kind === 'fixed_off') return t('describe.fixedOff', { value: formatMoney(p.value) });
     return t('describe.freeDelivery');
   };
 
   const describePromo = (p: Promo) => {
     const parts = [
       formatKind(p),
-      t('describe.minimum', { amount: p.min_subtotal }),
+      t('describe.minimum', { amount: formatMoney(p.min_subtotal) }),
       p.max_redemptions
         ? t('describe.usedOf', { used: p.redemption_count, max: p.max_redemptions })
         : t('describe.used', { used: p.redemption_count }),

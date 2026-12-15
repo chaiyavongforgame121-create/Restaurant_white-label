@@ -13,7 +13,7 @@ import {
 import { getBrowserClient } from '@favornoms/database/client';
 import { invokeDispatchDriver, listKitchenStations } from '@favornoms/database/queries';
 import { useRealtime } from '@favornoms/database/realtime';
-import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale, kitchenLeadMin } from '@favornoms/shared';
+import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale, kitchenLeadMin, type DistanceUnit } from '@favornoms/shared';
 import { cn } from '@favornoms/ui';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { SignOutIconButton } from '@/components/sign-out';
@@ -209,6 +209,8 @@ interface Props {
   /** The branch's kitchen lead (kitchenLeadMin) as the server read it: how long before its booked
    *  time a booking is released to this board. OpsToggles' reads keep it current after that. */
   initialLeadMin: number;
+  /** branches.settings.distance_unit, for the search radius in a dispatch failure. */
+  distanceUnit: DistanceUnit;
   initialOrders: Order[];
   /** The server's read of the tickets failed, so `initialOrders` is empty for that reason and
    *  not because the kitchen is quiet. */
@@ -254,8 +256,8 @@ function chipText(order: Order, t: Translate): string {
 type AudioState = 'unknown' | 'unsupported' | 'locked' | 'running';
 
 export function KitchenView({
-  branchId, branchName, branchTimezone, initialLeadMin, initialOrders, initialReadFailed, initialStations, initialDishStations,
-  activeStation, drivers, canAssign, initialSoldOut, initialMenu, dashboardHref,
+  branchId, branchName, branchTimezone, initialLeadMin, distanceUnit, initialOrders, initialReadFailed, initialStations,
+  initialDishStations, activeStation, drivers, canAssign, initialSoldOut, initialMenu, dashboardHref,
 }: Props) {
   const t = useTranslations('kitchen');
   const locale = useLocale();
@@ -1163,7 +1165,7 @@ export function KitchenView({
       delivery?.id ? { deliveryId: delivery.id } : { orderId: order.id },
       restart,
     );
-    const answer = readDispatchAnswer(reply.status, reply.body);
+    const answer = readDispatchAnswer(reply.status, reply.body, distanceUnit);
     // Server vocabulary this board has no sentence for goes to the console, never the card.
     if (answer.kind === 'refused' && answer.failure.key === 'failed') {
       console.error('kitchen: dispatch-driver failed', answer.failure.code ?? `http_${reply.status ?? 'none'}`);

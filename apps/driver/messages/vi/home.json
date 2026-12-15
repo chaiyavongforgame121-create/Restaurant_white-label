@@ -47,7 +47,7 @@
     "none": "Đăng ký và được duyệt để bắt đầu nhận đơn"
   },
   "recent": {
-    "summary": "{items} · {distance} mi · {earnings}",
+    "summary": "{items} · {distance} · {earnings}",
     "empty": "Chưa có đơn giao nào"
   },
   "performance": {

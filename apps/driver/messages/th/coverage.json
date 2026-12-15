@@ -12,8 +12,8 @@
   "loadingMap": "กำลังโหลดแผนที่…",
   "inRangeSummary": "อยู่ในระยะ <count>{inRange}</count> จาก {total, plural, other {# ร้าน}}",
   "noLocation": "ยังไม่ได้ตั้งตำแหน่ง",
-  "withinRadius": "ต้องอยู่ภายใน {radius} ไมล์จึงจะได้รับออร์เดอร์",
-  "distanceAndRange": "ห่าง {distance} ไมล์ · ระยะรับงาน {radius} ไมล์",
+  "withinRadius": "ต้องอยู่ภายใน {radius} จึงจะได้รับออร์เดอร์",
+  "distanceAndRange": "ห่าง {distance} · ระยะรับงาน {radius}",
   "inRange": "อยู่ในระยะ",
   "outOfRange": "นอกระยะ"
 }

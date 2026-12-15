@@ -26,7 +26,7 @@
   "map": {
     "liveUnavailable": "ไม่มีแผนที่สดสำหรับออร์เดอร์นี้",
     "unavailable": "ไม่มีแผนที่",
-    "tripSummary": "{miles} mi · {minutes} นาที"
+    "tripSummary": "{distance} · {minutes} นาที"
   },
   "headerWithStop": "{orderNumber} · จุดที่ {seq} จาก 2",
   "location": {
@@ -56,8 +56,8 @@
       "dropoff": "กำลังรอตำแหน่งของคุณเพื่อยืนยันว่าคุณอยู่ที่จุดส่งของแล้ว…"
     },
     "tooFar": {
-      "restaurant": "คุณอยู่ห่าง {miles} mi — เข้าใกล้ร้านให้อยู่ในระยะ {radius} mi เพื่อดำเนินการต่อ",
-      "dropoff": "คุณอยู่ห่าง {miles} mi — เข้าใกล้จุดส่งของให้อยู่ในระยะ {radius} mi เพื่อดำเนินการต่อ"
+      "restaurant": "คุณอยู่ห่าง {distance} — เข้าใกล้ร้านให้อยู่ในระยะ {radius} เพื่อดำเนินการต่อ",
+      "dropoff": "คุณอยู่ห่าง {distance} — เข้าใกล้จุดส่งของให้อยู่ในระยะ {radius} เพื่อดำเนินการต่อ"
     },
     "override": {
       "restaurant": "GPS ผิดพลาด — ฉันอยู่ที่ร้านแล้ว",

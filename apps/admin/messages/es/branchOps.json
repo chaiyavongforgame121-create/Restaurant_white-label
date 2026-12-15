@@ -55,7 +55,7 @@
   },
   "delivery": {
     "title": "Entrega a domicilio",
-    "description": "Precios por distancia, radio de entrega y reglas de despacho de esta sucursal. Las distancias y las tarifas por distancia están en millas.",
+    "description": "Precios por distancia, radio de entrega y reglas de despacho de esta sucursal. Las distancias y las tarifas por distancia usan la unidad elegida en Unidades y moneda.",
     "groups": {
       "fees": "Costo de envío para el cliente",
       "timing": "Radio y tiempos",
@@ -64,25 +64,25 @@
     },
     "fields": {
       "baseFee": {
-        "label": "Tarifa base ($)"
+        "label": "Tarifa base ({symbol})"
       },
       "perMile": {
-        "label": "Por milla ($)"
+        "label": "Por {unit} ({symbol})"
       },
       "radius": {
-        "label": "Radio de entrega (mi)",
-        "hint": "Los pedidos más allá de esta distancia se rechazan al pagar. Por encima de ~50 mi, sube también “Pago máximo al repartidor” o los repartidores cobrarán como máximo $50 sin importar cuánto manejen."
+        "label": "Radio de entrega ({unit})",
+        "hint": "Los pedidos más allá de esta distancia se rechazan al pagar. Por encima de unos {farRadius}, sube también “Pago máximo al repartidor” o los repartidores cobrarán como máximo {cap} sin importar cuánto manejen."
       },
       "surgeFrom": {
-        "label": "Recargo desde (mi)",
-        "hint": "Por debajo de esta distancia no se aplica el multiplicador. Con 0 se aplica a todos los pedidos, incluso a un trayecto de media milla."
+        "label": "Recargo desde ({unit})",
+        "hint": "Por debajo de esta distancia no se aplica el multiplicador. Con 0 se aplica a todos los pedidos, incluso a un trayecto corto."
       },
       "prepTime": {
         "label": "Tiempo de preparación (min)",
         "hint": "Tiempo de cocina que se usa en los tiempos estimados de entrega para el cliente, y cuántos minutos antes de su hora llegan las reservas a la cocina"
       },
       "searchRadius": {
-        "label": "Radio de búsqueda de repartidores (mi)",
+        "label": "Radio de búsqueda de repartidores ({unit})",
         "hint": "Hasta qué distancia de la sucursal se buscan repartidores. Ponlo muy alto para llegar a todos (útil al probar el despacho)."
       },
       "maxAttempts": {
@@ -98,11 +98,11 @@
         "hint": "Cuánto tiempo tiene un repartidor para aceptar una oferta"
       },
       "stackDetour": {
-        "label": "Desvío máx. de pedidos agrupados (mi)",
+        "label": "Desvío máx. de pedidos agrupados ({unit})",
         "hint": "Agrupa dos pedidos listos solo cuando el segundo queda de camino; esto limita el trayecto extra que acepta el segundo cliente. Más bajo = solo pares con rutas casi idénticas (requiere activar la agrupación abajo)"
       },
       "maxPay": {
-        "label": "Pago máximo al repartidor ($)",
+        "label": "Pago máximo al repartidor ({symbol})",
         "hint": "Tope de lo que una entrega puede pagarle a un repartidor, sin contar propinas. Súbelo junto con un radio de entrega grande o los viajes largos se recortarán a este monto."
       }
     },
@@ -124,13 +124,13 @@
       "description": "Cobra más por las entregas largas, que cuestan más, y deja igual las cortas.",
       "multiplier": "Multiplicador de recargo",
       "multiplierHint": "1.00 = desactivado; no se cobra nada extra.",
-      "off": "El recargo está desactivado: cada pedido paga tarifa base + por milla.",
-      "on": "Menos de {distance} mi: base + por milla. Desde {distance} mi: ×{multiplier} sobre toda la tarifa.",
-      "unreachable": "Este multiplicador nunca se aplica: empieza en {distance} mi y no se pueden hacer pedidos más allá de tu radio de entrega de {radius} mi. Baja la distancia del recargo o aumenta el radio."
+      "off": "El recargo está desactivado: cada pedido paga tarifa base + tarifa por distancia.",
+      "on": "Menos de {distance}: base + por {unit}. Desde {distance}: ×{multiplier} sobre toda la tarifa.",
+      "unreachable": "Este multiplicador nunca se aplica: empieza en {distance} y no se pueden hacer pedidos más allá de tu radio de entrega de {radius}. Baja la distancia del recargo o aumenta el radio."
     },
     "preview": {
       "title": "Vista previa de tarifas",
-      "distance": "{distance} mi",
+      "distance": "{distance}",
       "eta": "~{minutes} min",
       "surge": "recargo ×{multiplier}",
       "noSurge": "sin recargo",
@@ -280,7 +280,7 @@
     "label": "Cargo por servicio (%)",
     "hint": "De 0 a {max}%. Solo pagos con tarjeta. Se cobra sobre el subtotal, nunca sobre impuestos, propinas ni el costo de envío.",
     "previewTitle": "Vista previa del cargo (pagos con tarjeta)",
-    "previewOrder": "Pedido de ${amount}",
+    "previewOrder": "Pedido de {amount}",
     "cardLocked": "El pago con tarjeta está desactivado para tu restaurante en este momento, así que este cargo nunca se cobra.",
     "save": "Guardar cargo por servicio",
     "capNote": "En EE. UU., las reglas de las redes de tarjetas limitan el recargo por tarjeta al {max}%, así que no se puede fijar más alto. Se añade solo a los pagos con tarjeta, nunca al efectivo ni a la transferencia QR. Algunos estados restringen los recargos por tarjeta y las redes no los permiten en tarjetas de débito, así que verifica qué se aplica a esta sucursal.",
@@ -297,7 +297,7 @@
     },
     "share": "{worker, select, driver {Parte del repartidor} other {Parte del fondo del personal}}",
     "split": "{worker, select, driver {{workerPct}% repartidor · {housePct}% casa} other {{workerPct}% personal · {housePct}% casa}}",
-    "example": "{worker, select, driver {Con una propina de $10: repartidor ${workerCut}, casa ${houseCut}.} other {Con una propina de $10: personal ${workerCut}, casa ${houseCut}.}}",
+    "example": "{worker, select, driver {Con una propina de {tip}: repartidor {workerCut}, casa {houseCut}.} other {Con una propina de {tip}: personal {workerCut}, casa {houseCut}.}}",
     "save": "Guardar propinas"
   }
 }

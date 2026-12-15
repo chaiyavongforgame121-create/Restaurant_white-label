@@ -2,7 +2,7 @@
    server page can share the select and the rules can be unit-tested. */
 
 import type { BranchRider } from '@favornoms/database/queries';
-import { sortOrderLines } from '@favornoms/shared';
+import { formatMoney, sortOrderLines } from '@favornoms/shared';
 import {
   NO_STATION, findStation, isNoStation, isValidStationKey, sortStations, type KitchenStation,
 } from '@/lib/kitchen-stations';
@@ -333,7 +333,7 @@ export function parseMods(m: unknown): { label: string; remove: boolean }[] {
       const name = (o.name ?? o.label ?? o.option_name ?? o.title ?? o.value) as string | undefined;
       if (!name) continue;
       const price = Number(o.price ?? o.price_delta ?? o.extra_price ?? 0);
-      const label = price > 0 ? `${name} (+$${price.toFixed(2)})` : String(name);
+      const label = price > 0 ? `${name} (+${formatMoney(price)})` : String(name);
       out.push({ label, remove: /^(no|without|no-)\b/i.test(String(name)) });
     }
   }

@@ -160,8 +160,8 @@ supabase link --project-ref ayyfczidnzxetndiijmv
 **Required for notifications:**
 - `NOTIFY_WORKER_SECRET` — random string (must match `private.app_settings` row)
 - `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` — `node scripts/generate-vapid-keys.cjs`
-- `RESEND_API_KEY` — from resend.com
-- `RESEND_FROM` *(optional)* — `FavorNoms <orders@favornoms.com>`
+- `BREVO_API_KEY` — from brevo.com, then `EMAIL_PROVIDER=brevo` (email stays off until set)
+- `EMAIL_FROM_ADDRESS` *(optional)* — `noreply@mail.favornoms.com`
 - `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_PHONE_NUMBER` — for SMS
 
 **Optional:**

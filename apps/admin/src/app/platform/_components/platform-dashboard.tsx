@@ -21,6 +21,7 @@ import { PlatformNav } from './platform-nav';
 import { usePendingRequestCount } from './pending-requests';
 import { ConfirmDialog, reactivateCopy, suspendCopy, type ConfirmCopy } from './confirm-dialog';
 import { TenantDrawer } from './tenant-drawer';
+import { PlatformHealthCard, type PlatformHealth } from './platform-health';
 import { TenantIndexHeader, TenantIndexRow, runningDiscountValues } from './tenant-row';
 import { platformErrorKey, usePlatformText } from './platform-text';
 import {
@@ -68,6 +69,8 @@ export function PlatformDashboard({
   oneTimePaid,
   siteBase,
   loadError,
+  health,
+  healthError,
 }: {
   summary: Record<string, number>;
   rows: TenantRow[];
@@ -85,6 +88,9 @@ export function PlatformDashboard({
   /** Set when a child read failed, so a partial page says so instead of
    *  rendering "No branches" for every tenant on the platform. */
   loadError: string | null;
+  /** System health; its own error never joins `loadError`, so the tenant table still renders. */
+  health: PlatformHealth | null;
+  healthError: string | null;
 }) {
   const router = useRouter();
   const p = usePlatformText();
@@ -373,6 +379,8 @@ export function PlatformDashboard({
         />
         <Stat label={t('dashboard.stats.driversOnline')} value={String(summary.drivers_online ?? 0)} />
       </div>
+
+      <PlatformHealthCard health={health} error={healthError} nowMs={nowMs} />
 
       {/* The two things that turn a live store dark with nobody touching it: a
           paid-through date running out, and a merchant's request sitting unread

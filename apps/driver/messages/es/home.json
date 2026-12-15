@@ -47,7 +47,7 @@
     "none": "Consigue una aprobación para empezar a recibir pedidos"
   },
   "recent": {
-    "summary": "{items} · {distance} mi · {earnings}",
+    "summary": "{items} · {distance} · {earnings}",
     "empty": "Aún no hay entregas"
   },
   "performance": {

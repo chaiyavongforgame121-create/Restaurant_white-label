@@ -1,5 +1,12 @@
 {
   "language": "Ngôn ngữ",
+  "distanceUnit": {
+    "label": "Đơn vị khoảng cách",
+    "mi": "Dặm",
+    "km": "Ki-lô-mét",
+    "hint": "Áp dụng cho mọi màn hình và được lưu vào tài khoản của bạn.",
+    "saveFailed": "Không lưu được đơn vị. Hãy thử lại."
+  },
   "kyc": {
     "verified": "Đã xác minh",
     "pending": "Đang xét duyệt",

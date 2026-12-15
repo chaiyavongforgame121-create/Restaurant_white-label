@@ -53,6 +53,7 @@ import {
 import { Badge, Button, Card, useConfirm } from '@favornoms/ui';
 import { PlatformNav } from '../../_components/platform-nav';
 import {
+  isPreviewFeature,
   isWithdrawnFeature,
   sellableCatalog,
   type PlatformBranchLite,
@@ -764,10 +765,13 @@ function OneTimeHistory({
 // means: follow the package. Only a platform admin may write these (docs/PACKAGING-2026-10-24.md
 // §2), so this is the one place a restaurant can be given more than the plan includes.
 //
-// The withdrawn features (AI Suite, AI Voice, Digital Signage, AI menu import) stay switchable
+// The withdrawn features (AI Suite, AI Voice) stay switchable
 // here — a deliberate exception for one restaurant is a real decision — but they read as
 // withdrawn, and forcing one On asks first, because nothing else sells them and one stray click
 // would otherwise open an AI function to a restaurant nobody meant to give it to.
+// Preview features (Phase 2, docs/phase2/wave0-foundation.md F2) are in no plan yet; this switch
+// is how one restaurant (the demo store during rollout) gets one, so they carry a badge and a
+// hint but no confirm.
 // Labels are switches.states.<value>.
 const STATES: FeatureOverrideState[] = ['plan', 'on', 'off'];
 
@@ -826,6 +830,7 @@ function FeatureSwitches({ row }: { row: RestaurantSubscriptionRow }) {
           const fromPlan = state === 'plan' ? effective : null;
           const label = featureLabel(key, locale);
           const withdrawn = isWithdrawnFeature(key);
+          const preview = isPreviewFeature(key);
           const visibility =
             state !== 'plan'
               ? effective
@@ -839,10 +844,18 @@ function FeatureSwitches({ row }: { row: RestaurantSubscriptionRow }) {
               <div>
                 <p className={`text-sm font-medium ${withdrawn ? 'text-muted-foreground' : ''}`}>
                   {withdrawn ? t('plans.featureWithdrawn', { feature: label }) : label}
+                  {preview && (
+                    <Badge variant="info" className="ml-2 align-middle">
+                      {t('switches.previewBadge')}
+                    </Badge>
+                  )}
                 </p>
                 <p className="text-xs text-muted-foreground">{t(visibility)}</p>
                 {withdrawn && (
                   <p className="text-xs text-muted-foreground">{t('switches.withdrawnHint')}</p>
+                )}
+                {preview && (
+                  <p className="text-xs text-muted-foreground">{t('switches.previewHint')}</p>
                 )}
               </div>
               <div

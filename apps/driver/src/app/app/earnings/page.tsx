@@ -14,6 +14,7 @@ import {
 import {
   branchSubtitle,
   displayRestaurantName,
+  formatMoney,
   intlLocaleFor,
   restaurantLabel,
   summariseDriverEarnings,
@@ -55,8 +56,6 @@ const EMPTY_SUMMARY: DriverEarningsSummary = {
     tip: 0,
   },
 };
-
-const money = (n: number) => `$${n.toFixed(2)}`;
 
 export default function EarningsPage() {
   const t = useTranslations('earnings');
@@ -165,7 +164,7 @@ export default function EarningsPage() {
             <p className="text-xs uppercase tracking-wider text-white/80">
               {manyRestaurants ? t('lifetime.allLabel') : t('lifetime.label')}
             </p>
-            <p className="font-display text-3xl font-bold">{money(totals.lifetime)}</p>
+            <p className="font-display text-3xl font-bold">{formatMoney(totals.lifetime)}</p>
             <p className="truncate text-xs text-white/80">
               {restaurantCount === 0
                 ? t('lifetime.noDeliveries')
@@ -186,14 +185,14 @@ export default function EarningsPage() {
       <div className="mb-3 grid grid-cols-2 gap-3">
         <Card className="p-4">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">{t('unpaid.label')}</p>
-          <p className="font-display text-2xl font-bold">{money(unpaid)}</p>
+          <p className="font-display text-2xl font-bold">{formatMoney(unpaid)}</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             {manyRestaurants ? t('unpaid.many') : t('unpaid.one')}
           </p>
         </Card>
         <Card className="p-4">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">{t('paid.label')}</p>
-          <p className="font-display text-2xl font-bold">{money(totals.paid)}</p>
+          <p className="font-display text-2xl font-bold">{formatMoney(totals.paid)}</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             {manyRestaurants ? t('paid.many') : t('paid.one')}
           </p>
@@ -210,15 +209,15 @@ export default function EarningsPage() {
           <div className="grid grid-cols-3 divide-x divide-border text-center">
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">{t('breakdown.base')}</p>
-              <p className="font-semibold">{money(totals.base)}</p>
+              <p className="font-semibold">{formatMoney(totals.base)}</p>
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">{t('breakdown.distance')}</p>
-              <p className="font-semibold">{money(totals.distance)}</p>
+              <p className="font-semibold">{formatMoney(totals.distance)}</p>
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">{t('breakdown.tips')}</p>
-              <p className="font-semibold">{money(totals.tip)}</p>
+              <p className="font-semibold">{formatMoney(totals.tip)}</p>
             </div>
           </div>
         </Card>
@@ -262,7 +261,7 @@ export default function EarningsPage() {
                         {t('balances.toWithdraw')}
                       </p>
                       <p className="font-display text-xl font-bold text-primary">
-                        {money(r.available)}
+                        {formatMoney(r.available)}
                       </p>
                     </div>
                   </div>
@@ -270,26 +269,26 @@ export default function EarningsPage() {
                   <div className="mt-3 grid grid-cols-3 divide-x divide-border rounded-xl bg-muted/40 py-2 text-center">
                     <div>
                       <p className="text-[10px] uppercase text-muted-foreground">{t('breakdown.base')}</p>
-                      <p className="text-sm font-semibold">{money(r.base)}</p>
+                      <p className="text-sm font-semibold">{formatMoney(r.base)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-muted-foreground">{t('breakdown.distance')}</p>
-                      <p className="text-sm font-semibold">{money(r.distance)}</p>
+                      <p className="text-sm font-semibold">{formatMoney(r.distance)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-muted-foreground">{t('breakdown.tips')}</p>
-                      <p className="text-sm font-semibold">{money(r.tip)}</p>
+                      <p className="text-sm font-semibold">{formatMoney(r.tip)}</p>
                     </div>
                   </div>
 
                   <dl className="mt-2 flex justify-between text-xs text-muted-foreground">
                     <div className="flex gap-1.5">
                       <dt>{t('balances.paidByRestaurant')}</dt>
-                      <dd className="font-semibold text-foreground">{money(r.paid)}</dd>
+                      <dd className="font-semibold text-foreground">{formatMoney(r.paid)}</dd>
                     </div>
                     <div className="flex gap-1.5">
                       <dt>{t('balances.lifetime')}</dt>
-                      <dd className="font-semibold text-foreground">{money(r.lifetime)}</dd>
+                      <dd className="font-semibold text-foreground">{formatMoney(r.lifetime)}</dd>
                     </div>
                   </dl>
 
@@ -297,12 +296,12 @@ export default function EarningsPage() {
                     <p className="mt-2 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">
                       {r.available > 0
                         ? t('balances.pendingWithNew', {
-                            requested: money(r.requested),
+                            requested: formatMoney(r.requested),
                             restaurant: restaurantName,
-                            available: money(r.available),
+                            available: formatMoney(r.available),
                           })
                         : t('balances.pendingNothingNew', {
-                            requested: money(r.requested),
+                            requested: formatMoney(r.requested),
                             restaurant: restaurantName,
                           })}
                     </p>
@@ -319,7 +318,7 @@ export default function EarningsPage() {
                     {pending
                       ? t('balances.requestPending')
                       : r.available > 0
-                        ? t('balances.request', { amount: money(r.available) })
+                        ? t('balances.request', { amount: formatMoney(r.available) })
                         : t('balances.nothingToWithdraw')}
                   </Button>
                   {canRequest && manyRestaurants && (
@@ -362,7 +361,7 @@ export default function EarningsPage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="font-display text-lg font-bold">{money(Number(w.amount))}</p>
+                      <p className="font-display text-lg font-bold">{formatMoney(Number(w.amount))}</p>
                       <Badge
                         variant={
                           w.status === 'paid'
@@ -413,7 +412,7 @@ export default function EarningsPage() {
                   </p>
                 </div>
                 <p className="shrink-0 font-display text-2xl font-bold text-primary">
-                  {money(requesting.available)}
+                  {formatMoney(requesting.available)}
                 </p>
               </div>
               <p className="mt-2 border-t border-dashed border-border pt-2 text-xs text-muted-foreground">
@@ -463,7 +462,7 @@ export default function EarningsPage() {
               loading={busy}
               disabled={!bankName.trim() || !accountNumber.trim() || !accountName.trim()}
             >
-              {t('request.submit', { amount: money(requesting.available) })}
+              {t('request.submit', { amount: formatMoney(requesting.available) })}
             </Button>
           </div>
         )}

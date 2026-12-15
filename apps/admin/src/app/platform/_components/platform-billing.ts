@@ -64,21 +64,43 @@ export function requestSeats(branchSeats: number): number {
  * so old rows and per-restaurant overrides still parse; this list is what the console refuses
  * to grant by accident.
  */
-export const WITHDRAWN_FEATURES: readonly FeatureKey[] = Object.freeze([
-  'ai_suite',
-  'ai_voice',
-  'digital_signage',
-  'ai_menu_import',
-]);
+export const WITHDRAWN_FEATURES: readonly FeatureKey[] = Object.freeze(['ai_suite', 'ai_voice']);
 
 /** True for a key on WITHDRAWN_FEATURES. Unknown keys are not withdrawn: they were never sold. */
 export function isWithdrawnFeature(key: string): boolean {
   return (WITHDRAWN_FEATURES as readonly string[]).includes(key);
 }
 
-/** The keys a product may still grant: FEATURE_KEYS without the withdrawn ones. */
+/**
+ * Phase 2 keys that are built but not sold yet (docs/phase2/wave0-foundation.md F2): the ten new
+ * ones, plus AI menu import and digital signage, which return as new versions. A plan cannot
+ * carry them (a plan grants every restaurant on it); during rollout one restaurant gets one only
+ * through its per-restaurant feature switch. Shipping a feature means adding its key to the
+ * plan's product and removing it from here.
+ */
+export const PREVIEW_FEATURES: readonly FeatureKey[] = Object.freeze([
+  'group_ordering',
+  'catering',
+  'meal_plans',
+  'corporate',
+  'saved_cards',
+  'courier_delivery',
+  'ai_analyst',
+  'customer_map',
+  'link_tracking',
+  'pos_integration',
+  'digital_signage',
+  'ai_menu_import',
+]);
+
+/** True for a key on PREVIEW_FEATURES. */
+export function isPreviewFeature(key: string): boolean {
+  return (PREVIEW_FEATURES as readonly string[]).includes(key);
+}
+
+/** The keys a product may grant: FEATURE_KEYS without the withdrawn and the preview ones. */
 export const SOLD_FEATURES: readonly FeatureKey[] = Object.freeze(
-  FEATURE_KEYS.filter((k) => !isWithdrawnFeature(k)),
+  FEATURE_KEYS.filter((k) => !isWithdrawnFeature(k) && !isPreviewFeature(k)),
 );
 
 /**

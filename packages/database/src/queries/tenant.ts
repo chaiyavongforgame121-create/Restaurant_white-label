@@ -1,5 +1,6 @@
 import {
   mergeStorefrontOverride,
+  parseDistanceUnit,
   parseStorefront,
   parseStorefrontOverride,
   type Branch,
@@ -302,5 +303,6 @@ function parseSettings(raw: unknown): Branch['settings'] {
     driverDispatchTimeoutSeconds: s.driver_dispatch_timeout_seconds as number | undefined,
     serviceFeePercent: s.service_fee_percent as number | undefined,
     timezone: (s.timezone as string | undefined) ?? 'America/New_York',
+    distanceUnit: parseDistanceUnit(s.distance_unit),
   };
 }

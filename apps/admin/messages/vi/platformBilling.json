@@ -59,6 +59,7 @@
     "withdrawnHint": "Không còn bán nữa. Nhà hàng đang dùng vẫn giữ được và lịch sử vẫn nguyên vẹn, nhưng không ai mua mới được. Đánh dấu hoạt động để bán lại.",
     "featureWithdrawn": "{feature} (đã ngừng bán)",
     "featureWithdrawnHint": "Không thể thêm tính năng đã ngừng bán vào sản phẩm: không còn gì bán chúng nữa. Nếu muốn ngoại lệ có chủ đích, hãy bật cho riêng một nhà hàng trong mục Bật/tắt tính năng của nhà hàng đó ở thẻ Gói đăng ký.",
+    "featurePreviewHint": "Chưa thể thêm tính năng xem trước vào gói cho đến khi phát hành.",
     "withdrawnFeatureOn": "Sản phẩm này vẫn cấp một tính năng đã ngừng bán cho mọi nhà hàng đang dùng. Hãy tắt tính năng đó rồi lưu: không còn gì bán nó nữa."
   },
   "reports": {
@@ -209,6 +210,8 @@
     "hiddenNotInPackage": "Ẩn với người bán · không có trong gói",
     "groupLabel": "Hiển thị {feature}",
     "withdrawnHint": "Đã ngừng bán: không gói nào gồm tính năng này. Bật sẽ cấp riêng cho nhà hàng này, như một ngoại lệ có chủ đích.",
+    "previewBadge": "Bản xem trước",
+    "previewHint": "Bản xem trước: chưa thuộc gói nào. Bật ở đây chỉ mở cho nhà hàng này.",
     "grantWithdrawn": {
       "title": "Cấp {feature} cho {restaurant}?",
       "body": "Không gói nào còn gồm {feature}. Bật sẽ cấp tính năng này riêng cho nhà hàng này, cho tới khi bạn đặt lại về Theo gói.",

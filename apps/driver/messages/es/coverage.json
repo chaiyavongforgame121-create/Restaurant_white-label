@@ -12,8 +12,8 @@
   "loadingMap": "Cargando mapa…",
   "inRangeSummary": "Dentro del área de <count>{inRange}</count> de {total, plural, one {# restaurante} other {# restaurantes}}.",
   "noLocation": "Sin ubicación configurada",
-  "withinRadius": "a menos de {radius} mi para recibir pedidos",
-  "distanceAndRange": "a {distance} mi · alcance {radius} mi",
+  "withinRadius": "a menos de {radius} para recibir pedidos",
+  "distanceAndRange": "a {distance} · alcance {radius}",
   "inRange": "En el área",
   "outOfRange": "Fuera del área"
 }
