@@ -858,3 +858,131 @@ export const TOTALS_CASES: ReadonlyArray<{
     expect: { staffDiscount: 12.5, serviceFee: 2.54, taxableBase: 87.49, tax: 5.8, discountAmount: 12.5, giftCardCredit: 0, total: 103.33 },
   },
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Group split payments (place-order v12.3, internal group mode only). Server only: the clients
+// never send these fields, so the parity test does not run them.
+
+// Bodies as each place-order version's callers send them. None before v12.3 carries
+// payment_plan or group_tip_percent, so every one of them takes the old path (plan null).
+const V11_CARD = {
+  branch_id: 'b1',
+  channel: 'pickup',
+  customer_name: 'Ann',
+  customer_phone: '+16265550100',
+  payment_method: 'card',
+  tip_amount: 3,
+  items: [{ menu_item_id: 'd1', quantity: 2, modifier_option_ids: ['o-egg'] }],
+};
+const V12_0_CASH = {
+  ...V11_CARD,
+  payment_method: 'cash',
+  tip_amount: undefined,
+  items: [{ menu_item_id: 'd1', quantity: 1, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 2 }] }],
+  combos: [{ combo_id: 'c1', quantity: 1 }],
+};
+const V12_1_CARD = { ...V11_CARD, customer_locale: 'th', marketing_click_id: '6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f' };
+const V12_2_GROUP = {
+  branch_id: 'b1',
+  channel: 'pickup',
+  source: 'web',
+  customer_name: 'Ann',
+  customer_phone: '+16265550100',
+  payment_method: 'cash',
+  scheduled_for: '2026-12-24T19:00:00Z',
+  items: [{ menu_item_id: 'd1', quantity: 1, modifier_selections: [], ...ANN }],
+  combos: [{ combo_id: 'c1', quantity: 2, ...BO }],
+  group_order_id: 'g1',
+  group_round_id: 'r1',
+  acting_user_id: 'u1',
+};
+const SPLIT = { ...V12_2_GROUP, payment_method: 'card', payment_plan: 'split', group_tip_percent: 15 };
+
+export const SPLIT_PLAN_CASES: ReadonlyArray<{
+  name: string;
+  body: Readonly<Record<string, unknown>>;
+  /** The caller signed with the service-role key (group-orders). */
+  internal: boolean;
+  expect: { plan: { tipPercent: number } | null } | { refused: string };
+}> = [
+  { name: 'v11 storefront card order with a tip', body: V11_CARD, internal: false, expect: { plan: null } },
+  { name: 'v12.0 selections and a combo, cash', body: V12_0_CASH, internal: false, expect: { plan: null } },
+  { name: 'v12.1 language and tracked click', body: V12_1_CARD, internal: false, expect: { plan: null } },
+  { name: 'a till card sale', body: { ...V11_CARD, source: 'counter', discount_percent: 10 }, internal: false, expect: { plan: null } },
+  { name: 'v12.2 group round, cash', body: V12_2_GROUP, internal: true, expect: { plan: null } },
+  { name: 'v12.2 group round with a tip_amount', body: { ...V12_2_GROUP, tip_amount: 4 }, internal: true, expect: { plan: null } },
+  { name: 'both fields sent as null', body: { ...V12_2_GROUP, payment_plan: null, group_tip_percent: null }, internal: true, expect: { plan: null } },
+  { name: 'split: a card group, 15% tip', body: SPLIT, internal: true, expect: { plan: { tipPercent: 15 } } },
+  { name: 'split with no tip percent tips nothing', body: { ...SPLIT, group_tip_percent: undefined }, internal: true, expect: { plan: { tipPercent: 0 } } },
+  { name: 'split at the 30% ceiling', body: { ...SPLIT, group_tip_percent: 30 }, internal: true, expect: { plan: { tipPercent: 30 } } },
+  { name: 'split from a diner (no service-role key)', body: SPLIT, internal: false, expect: { refused: 'payment_plan' } },
+  { name: 'a diner sends a tip percent alone', body: { ...V11_CARD, group_tip_percent: 10 }, internal: false, expect: { refused: 'payment_plan' } },
+  { name: 'a tip percent without a plan', body: { ...V12_2_GROUP, group_tip_percent: 10 }, internal: true, expect: { refused: 'payment_plan' } },
+  { name: 'another plan', body: { ...SPLIT, payment_plan: 'schedule' }, internal: true, expect: { refused: 'payment_plan' } },
+  { name: 'split paid in cash', body: { ...SPLIT, payment_method: 'cash' }, internal: true, expect: { refused: 'payment_method' } },
+  { name: 'split by transfer', body: { ...SPLIT, payment_method: 'transfer' }, internal: true, expect: { refused: 'payment_method' } },
+  { name: 'tip above 30%', body: { ...SPLIT, group_tip_percent: 31 }, internal: true, expect: { refused: 'group_tip_percent' } },
+  { name: 'negative tip', body: { ...SPLIT, group_tip_percent: -1 }, internal: true, expect: { refused: 'group_tip_percent' } },
+  { name: 'fractional tip', body: { ...SPLIT, group_tip_percent: 12.5 }, internal: true, expect: { refused: 'group_tip_percent' } },
+  { name: 'tip as text', body: { ...SPLIT, group_tip_percent: '15' }, internal: true, expect: { refused: 'group_tip_percent' } },
+  {
+    name: 'a dish line naming nobody',
+    body: { ...SPLIT, items: [...SPLIT.items, { menu_item_id: 'd2', quantity: 1 }] },
+    internal: true,
+    expect: { refused: 'group_participant_id' },
+  },
+  {
+    name: 'a combo naming nobody',
+    body: { ...SPLIT, combos: [{ combo_id: 'c1', quantity: 1, recipient_name: 'Bo' }] },
+    internal: true,
+    expect: { refused: 'group_participant_id' },
+  },
+];
+
+// Each person's food in cents (foodCentsByParticipant), from priced lines as index.ts holds them:
+// [person, unit, modDelta, quantity], a combo being its price with no options. tipCents is
+// groupTipCents of the people's food at tipPercent: each person's tip rounded on its own, then added.
+export const GROUP_FOOD_CASES: ReadonlyArray<{
+  name: string;
+  lines: ReadonlyArray<readonly [person: string, unit: number, modDelta: number, quantity: number]>;
+  /** In first-line order. */
+  expect: Readonly<Record<string, number>>;
+  tipPercent: number;
+  tipCents: number;
+}> = [
+  {
+    name: 'two people, one dish each',
+    lines: [['p-ann', 12.5, 0, 1], ['p-bo', 8, 0, 2]],
+    expect: { 'p-ann': 1250, 'p-bo': 1600 },
+    tipPercent: 10,
+    tipCents: 285,
+  },
+  {
+    name: 'combos and quantities: three 15.99 combos, options times units, a 7.995 unit never rounded first',
+    lines: [['p-ann', 15.99, 0, 3], ['p-bo', 10, 0.3, 3], ['p-ann', 7.995, 0, 7]],
+    expect: { 'p-ann': 10394, 'p-bo': 3090 },
+    tipPercent: 15,
+    tipCents: 2023,
+  },
+  {
+    name: 'money spec 4 worked example: Host 20.00, A 12.50, B a 7.49 combo',
+    lines: [['p-host', 20, 0, 1], ['p-a', 12.5, 0, 1], ['p-b', 7.49, 0, 1]],
+    expect: { 'p-host': 2000, 'p-a': 1250, 'p-b': 749 },
+    tipPercent: 15,
+    tipCents: 600,
+  },
+  {
+    name: 'a free dish counts 0 and a 4.995 unit is 5.00',
+    lines: [['p-ann', 0, 0, 2], ['p-ann', 4.995, 0, 1]],
+    expect: { 'p-ann': 500 },
+    tipPercent: 20,
+    tipCents: 100,
+  },
+  {
+    name: 'tip rounded per person: two 0.10 dishes at 15% tip 2 cents each, not 3 on 0.20',
+    lines: [['p-a', 0.1, 0, 1], ['p-b', 0.1, 0, 1]],
+    expect: { 'p-a': 10, 'p-b': 10 },
+    tipPercent: 15,
+    tipCents: 4,
+  },
+];

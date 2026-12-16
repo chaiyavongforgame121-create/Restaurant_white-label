@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   Award, Check, ChevronRight, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
-  ShieldCheck, Sparkles,
+  ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
 import { getLoyaltyProgram, getMyLoyalty, signOut } from '@favornoms/database/queries';
@@ -36,6 +36,7 @@ export function AccountView({
   brandName,
   branchId,
   savedCards = false,
+  groupOrders = false,
 }: {
   base: string;
   brandName: string;
@@ -43,12 +44,15 @@ export function AccountView({
   branchId: string;
   /** status.features.saved_cards from the page's cached resolveStorefrontStatus; a missing prop hides the row. */
   savedCards?: boolean;
+  /** status.features.group_ordering, passed the same way; a missing prop hides the row. */
+  groupOrders?: boolean;
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const t = useTranslations('account');
   const tf = useTranslations('favorites');
   const tp = useTranslations('payments');
+  const tg = useTranslations('group');
   const rawLocale = useLocale();
   const numberLocale = intlLocaleFor(isUiLocale(rawLocale) ? rawLocale : DEFAULT_UI_LOCALE);
   const [loyalty, setLoyalty] = React.useState<LoyaltyBalance | null>(null);
@@ -235,6 +239,7 @@ export function AccountView({
       <ul className="space-y-2">
         <Row icon={Receipt} label={t('sections.orderHistory')} href={`${base}/orders`} />
         <Row icon={Heart} label={tf('account.row')} meta={tf('account.meta')} href={`${base}/account/favorites`} />
+        {groupOrders && <Row icon={Users} label={tg('list.title')} href={`${base}/group`} />}
         <Row
           icon={MapPin}
           label={t('sections.addresses')}

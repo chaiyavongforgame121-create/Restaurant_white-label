@@ -1003,6 +1003,35 @@ describe('one cart per branch', () => {
   });
 });
 
+describe('scoped cart (group picker)', () => {
+  const SCOPE = 'group:share-1:round-1';
+
+  it('uses its own storage key and store, apart from the branch cart', () => {
+    const scoped = cart.getCartStore(B1, SCOPE);
+    expect(cart.getCartStore(B1, SCOPE)).toBe(scoped);
+    expect(scoped).not.toBe(cart.getCartStore(B1));
+    expect(scoped.persist.getOptions().name).toBe('favornoms-cart-v2:group:share-1:round-1');
+
+    scoped.getState().add(item(B1));
+    expect(readKey('favornoms-cart-v2:group:share-1:round-1')?.state.lines).toHaveLength(1);
+    expect(readKey('favornoms-cart-v2:branch-1')).toBeNull();
+    expect(cart.getCartStore(B1).getState().lines).toEqual([]);
+  });
+
+  it("still refuses another branch's item", () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const scoped = cart.getCartStore(B1, SCOPE);
+    expect(scoped.getState().add(item(B2))).toBe(0);
+    expect(scoped.getState().addCombo(combo(B2))).toBe(0);
+    expect(scoped.getState().lines).toEqual([]);
+  });
+
+  it('leaves the default scope as the branch', () => {
+    expect(cart.getCartStore(B1, undefined)).toBe(cart.getCartStore(B1));
+    expect(cart.createCartStore(B1).persist.getOptions().name).toBe(cart.cartStorageKey(B1));
+  });
+});
+
 describe('legacy origin-wide cart', () => {
   it('moves into its branch key before the first rehydrate, whichever branch opens first, then is deleted', async () => {
     writeLegacyCart({

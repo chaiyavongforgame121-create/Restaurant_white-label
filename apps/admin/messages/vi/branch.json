@@ -208,5 +208,17 @@
     "uploadHeroImage": "Tải ảnh bìa lên",
     "heroImageHint": "Để trống để dùng ảnh bìa chung của nhà hàng.",
     "effective": "Đang áp dụng trên cửa hàng: {layout} · {cardStyle}"
+  },
+  "groupOrders": {
+    "title": "Đơn nhóm",
+    "on": "Nhận đơn nhóm",
+    "party": "Nhiều lượt trong một nhóm (tiệc)",
+    "cutoff": "Chốt món trước bao nhiêu phút",
+    "maxPeople": "Nhóm lớn nhất (người)",
+    "bigExtra": "Thêm thời gian cho đơn lớn (phút)",
+    "bigHint": "Đơn lớn là trên 10 phần.",
+    "minOrder": "Đơn nhóm tối thiểu ({symbol})",
+    "save": "Lưu cài đặt đơn nhóm",
+    "locked": "Nhà hàng này chưa bật đặt món theo nhóm."
   }
 }

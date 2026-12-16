@@ -397,8 +397,11 @@ type PersistedCart = Pick<CartState, 'lines' | 'notes' | 'channel'>;
  */
 export const LEGACY_CART_STORAGE_KEY = 'favornoms-cart-v1';
 
-/** One key per branch, so two branches on the same host can never read each other's cart. */
-export const cartStorageKey = (branchId: string) => `favornoms-cart-v2:${branchId}`;
+/**
+ * One key per branch, so two branches on the same host can never read each other's cart. A scope
+ * other than the branch id (a Group Order picker's `group:<share>:<round>`) is a cart of its own.
+ */
+export const cartStorageKey = (scope: string) => `favornoms-cart-v2:${scope}`;
 
 const CART_PERSIST_VERSION = 0;
 
@@ -559,8 +562,11 @@ function mergePersistedCart(
   };
 }
 
-/** A fresh, un-hydrated store for one branch. Prefer getCartStore, which shares one per branch. */
-export function createCartStore(branchId: string) {
+/**
+ * A fresh, un-hydrated store for one branch. Prefer getCartStore, which shares one per scope.
+ * `scope` names the storage key only; every line is still held to `branchId`.
+ */
+export function createCartStore(branchId: string, scope: string = branchId) {
   /**
    * Whether this store has already taken its order type from storage. It does that once, on its
    * first hydration; every later one (another window of this branch wrote the key, see
@@ -795,7 +801,7 @@ export function createCartStore(branchId: string) {
         itemCount: () => get().lines.reduce((sum, l) => sum + l.quantity, 0),
       }),
       {
-        name: cartStorageKey(branchId),
+        name: cartStorageKey(scope),
         version: CART_PERSIST_VERSION,
         storage: cartPersistStorage(),
         partialize: (s): PersistedCart => ({ lines: s.lines, notes: s.notes, channel: s.channel }),
@@ -824,12 +830,12 @@ const cartStores = new Map<string, CartStore>();
  * Not memoised on the server, where a module-level map would be a single cart shared by every
  * request the process serves. Nothing writes to a server-side store, but nothing has to.
  */
-export function getCartStore(branchId: string): CartStore {
-  if (typeof window === 'undefined') return createCartStore(branchId);
-  let store = cartStores.get(branchId);
+export function getCartStore(branchId: string, scope: string = branchId): CartStore {
+  if (typeof window === 'undefined') return createCartStore(branchId, scope);
+  let store = cartStores.get(scope);
   if (!store) {
-    store = createCartStore(branchId);
-    cartStores.set(branchId, store);
+    store = createCartStore(branchId, scope);
+    cartStores.set(scope, store);
   }
   return store;
 }
@@ -856,8 +862,17 @@ const CartContext = React.createContext<CartStore | null>(null);
  * later; and keeps other windows of the SAME branch in step. Other branches use other keys, so
  * their windows never touch this one.
  */
-export function CartProvider({ branchId, children }: { branchId: string; children: React.ReactNode }) {
-  const store = React.useMemo(() => getCartStore(branchId), [branchId]);
+export function CartProvider({
+  branchId,
+  scope,
+  children,
+}: {
+  branchId: string;
+  /** A cart apart from the diner's own (the group picker's); defaults to the branch's cart. */
+  scope?: string;
+  children: React.ReactNode;
+}) {
+  const store = React.useMemo(() => getCartStore(branchId, scope), [branchId, scope]);
 
   React.useEffect(() => {
     startCartHydration(store);

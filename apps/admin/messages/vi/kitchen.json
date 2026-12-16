@@ -24,7 +24,8 @@
     "testSound": "Thử âm thanh",
     "voice": "Đọc to đơn hàng mới",
     "soundHelp": "Chuông kêu khi có đơn mới và lặp lại mỗi 30 giây khi còn phiếu ở cột Mới chưa được nhận. Phiếu đã nhận chỉ nhắc tối đa 2 phút, hoặc đến khi có người chạm vào màn hình. Một tiếng trầm vang một lần khi phiếu bị trễ.",
-    "dashboard": "Tổng quan"
+    "dashboard": "Tổng quan",
+    "production": "Sản xuất"
   },
   "stations": {
     "all": "Tất cả",
@@ -196,7 +197,14 @@
     "title": "Đơn hẹn giờ · {count}",
     "close": "Đóng",
     "releasesIn": "Vào bếp sau {minutes} ph",
-    "releasingNow": "Đang vào bếp"
+    "releasingNow": "Đang vào bếp",
+    "prep": "Thời gian chuẩn bị",
+    "prepMin": "{minutes} phút",
+    "prepLess": "Bớt {minutes} phút",
+    "prepMore": "Thêm {minutes} phút",
+    "prepSave": "Lưu",
+    "sendNow": "Gửi vào bếp ngay",
+    "sendNowConfirm": "Gửi đơn này vào bếp ngay?"
   },
   "voice": {
     "newOrder": "Đơn mới, {channel}, số {ticket}",
@@ -232,5 +240,11 @@
     "markSoldOut": "Báo hết",
     "markSoldOutItem": "Báo hết {item}",
     "help": "Món báo hết sẽ được bán lại khi chi nhánh mở cửa ngày mai, hoặc khi có người bấm bán lại. Số lượng tồn kho chỉ thay đổi ở mục Tồn kho."
+  },
+  "group": {
+    "badge": "Nhóm · {title}",
+    "pickupBy": "Người lấy: {name}",
+    "bigOrder": "Đơn lớn · {portions} phần",
+    "noName": "Chung"
   }
 }

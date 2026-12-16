@@ -208,5 +208,17 @@
     "uploadHeroImage": "Subir imagen de portada",
     "heroImageHint": "Déjala vacía para usar la imagen general del restaurante.",
     "effective": "En la tienda en línea: {layout} · {cardStyle}"
+  },
+  "groupOrders": {
+    "title": "Pedidos en grupo",
+    "on": "Aceptar pedidos en grupo",
+    "party": "Varias rondas en un grupo (fiesta)",
+    "cutoff": "Cerrar elecciones estos minutos antes",
+    "maxPeople": "Grupo más grande (personas)",
+    "bigExtra": "Preparación extra para pedidos grandes (min)",
+    "bigHint": "Un pedido grande tiene más de 10 porciones.",
+    "minOrder": "Pedido mínimo del grupo ({symbol})",
+    "save": "Guardar pedidos en grupo",
+    "locked": "Los pedidos en grupo no están activados para este restaurante."
   }
 }

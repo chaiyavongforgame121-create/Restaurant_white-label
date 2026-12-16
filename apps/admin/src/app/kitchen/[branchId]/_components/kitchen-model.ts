@@ -2,7 +2,9 @@
    server page can share the select and the rules can be unit-tested. */
 
 import type { BranchRider } from '@favornoms/database/queries';
-import { formatMoney, sortOrderLines } from '@favornoms/shared';
+import {
+  KITCHEN_MINUTES_MAX, LARGE_ORDER_PORTIONS, formatMoney, orderLeadMin, sortOrderLines,
+} from '@favornoms/shared';
 import {
   NO_STATION, findStation, isNoStation, isValidStationKey, sortStations, type KitchenStation,
 } from '@/lib/kitchen-stations';
@@ -13,7 +15,7 @@ import { stockState } from '@/app/b/[branchId]/inventory/_components/stock-model
 /** Everything the board reads per ticket. page.tsx (first paint) and the view's reload() must
  *  select the same shape, or a refetch silently drops a field a card relies on. */
 export const KITCHEN_ORDER_SELECT =
-  'id, order_number, status, status_history, channel, created_at, customer_name, customer_notes, kitchen_notes, held, awaiting_payment, scheduled_for, table_id, tables(table_number, display_name), order_items(id, menu_item_id, combo_id, combo_contents, item_name, quantity, notes, prep_status, station, modifiers, category_position, item_position, created_at), deliveries(id, status, driver_id, accepted_at, batch_id, batch_seq, offer_expires_at, dispatch_state, dispatch_round_started_at, dispatch_history, driver:drivers(id, full_name))';
+  'id, order_number, status, status_history, channel, created_at, customer_name, customer_notes, kitchen_notes, held, awaiting_payment, scheduled_for, table_id, group_order_id, prep_minutes, group:group_orders(title, kind, organizer_name, pickup_person_name), tables(table_number, display_name), order_items(id, menu_item_id, combo_id, combo_contents, item_name, quantity, notes, prep_status, station, modifiers, category_position, item_position, created_at, recipient_name), deliveries(id, status, driver_id, accepted_at, batch_id, batch_seq, offer_expires_at, dispatch_state, dispatch_round_started_at, dispatch_history, driver:drivers(id, full_name))';
 
 export const ACTIVE_STATUSES = ['pending', 'confirmed', 'preparing', 'ready'];
 
@@ -33,7 +35,18 @@ export interface OrderItem {
   category_position?: number | null;
   item_position?: number | null;
   created_at?: string | null;
+  /** The person a Group Order's line is for (place-order's group mode); null on any other order. */
+  recipient_name?: string | null;
 }
+
+/** The Group Order a ticket was sent for (the `group:group_orders` embed). */
+export interface KitchenGroup {
+  title: string | null;
+  kind: string | null;
+  organizer_name: string | null;
+  pickup_person_name: string | null;
+}
+
 export interface Delivery {
   id: string;
   status: string;
@@ -87,6 +100,11 @@ export interface Order {
   scheduled_for?: string | null;
   table_id?: string | null;
   tables?: { table_number: string; display_name: string | null } | null;
+  /** Set when the order is a Group Order's round; `group` is null when the group was purged. */
+  group_order_id?: string | null;
+  group?: KitchenGroup | null;
+  /** This order's own prep time in minutes (orderLeadMin); null: the branch's lead. */
+  prep_minutes?: number | null;
   order_items: OrderItem[];
   deliveries?: Delivery[];
 }
@@ -409,10 +427,25 @@ export function readyClockStartMs(
 /** The kitchen lead a ticket's clock is read with: one figure for every ticket, or one per ticket
  *  (the board keeps, for each booked ticket, the lead in force when it first drew it, so a Busy tap
  *  later does not move a clock that is already running). */
-export type TicketLead = number | ((order: Pick<Order, 'id'>) => number);
+export type TicketLead = number | ((order: Pick<Order, 'id' | 'prep_minutes'>) => number);
 
-function leadOf(lead: TicketLead, order: Pick<Order, 'id'>): number {
+function leadOf(lead: TicketLead, order: Pick<Order, 'id' | 'prep_minutes'>): number {
   return typeof lead === 'function' ? lead(order) : lead;
+}
+
+/** A ticket's kitchen lead in ms: its own prep time (orders.prep_minutes: a big group order's, or
+ *  one set in the Scheduled drawer) over the branch's lead, Busy included. The release job's rule
+ *  (private.order_lead_min), so the board starts a clock when the job lets the ticket out. */
+export function orderLeadMs(order: Pick<Order, 'prep_minutes'>, opsSettings: unknown): number {
+  return orderLeadMin(order.prep_minutes, opsSettings) * 60_000;
+}
+
+/** One tap of the Scheduled drawer's prep stepper, in minutes. */
+export const PREP_STEP_MIN = 5;
+
+/** The prep stepper's next value, kept to what set_order_prep_minutes takes (0 to a week). */
+export function stepPrepMinutes(current: number, delta: number): number {
+  return Math.min(KITCHEN_MINUTES_MAX, Math.max(0, Math.round(current) + delta));
 }
 
 /** When a ticket became the kitchen's work.
@@ -426,7 +459,7 @@ function leadOf(lead: TicketLead, order: Pick<Order, 'id'>): number {
  *  urgent red skin with a pulsing critical ring, and dragged its stations into "drowning",
  *  which made every genuinely late ticket beside it unreadable. */
 export function workStartedMs(
-  order: Pick<Order, 'id' | 'created_at' | 'scheduled_for'>,
+  order: Pick<Order, 'id' | 'created_at' | 'scheduled_for' | 'prep_minutes'>,
   leadMs: TicketLead,
 ): number {
   const created = new Date(order.created_at).getTime();
@@ -535,6 +568,60 @@ export function isLineDone(it: Pick<OrderItem, 'prep_status'>): boolean {
 export function linesInMenuOrder<T extends Pick<Order, 'order_items'>>(o: T): T {
   const sorted = sortOrderLines(o.order_items);
   return sorted.every((it, i) => it === o.order_items[i]) ? o : { ...o, order_items: sorted };
+}
+
+/* ── group orders (docs/phase2/wave2-group-ordering.md §10.1) ─────────── */
+
+/** One person's lines on a Group Order's ticket; `name` null: lines nobody's name is on. */
+export interface RecipientLines {
+  name: string | null;
+  lines: OrderItem[];
+}
+
+// A fixed locale, so the server's render and the tablet's list the names alike.
+const NAME_ORDER = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+
+/** A ticket's lines under the station filter, by the person each is for (recipient_name). Names in
+ *  name order, the order the group was sent in (the rows' own order changes between reads); lines
+ *  without a name last. Each person's lines keep the ticket's order (linesInMenuOrder). A person
+ *  with nothing at the station is left out. An ordinary order has no names: one null group. */
+export function linesByRecipient(order: Pick<Order, 'order_items'>, station: string | null = null): RecipientLines[] {
+  const named = new Map<string, OrderItem[]>();
+  const unnamed: OrderItem[] = [];
+  for (const it of order.order_items) {
+    if (!lineMatchesStation(it, station)) continue;
+    const name = it.recipient_name?.trim();
+    if (!name) unnamed.push(it);
+    else named.set(name, [...(named.get(name) ?? []), it]);
+  }
+  const groups: RecipientLines[] = [...named]
+    .sort(([a], [b]) => NAME_ORDER.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, lines]) => ({ name, lines }));
+  if (unnamed.length > 0) groups.push({ name: null, lines: unnamed });
+  return groups;
+}
+
+/** What a Group Order's ticket says above its lines. Null for any other order, which reads as it
+ *  always has. */
+export interface GroupTicket {
+  /** The group's title; null when the group cannot be read (purged, or hidden from this account). */
+  title: string | null;
+  /** Who collects it; not for a delivery. */
+  pickupBy: string | null;
+  /** The portions when more than LARGE_ORDER_PORTIONS (the size that gets its own prep time). */
+  bigOrderPortions: number | null;
+}
+
+export function groupTicket(order: Pick<Order, 'group_order_id' | 'group' | 'channel' | 'order_items'>): GroupTicket | null {
+  if (!order.group_order_id) return null;
+  const g = order.group ?? null;
+  // As group-orders' portionsOf counts them (an edge-function file the admin app cannot import).
+  const portions = order.order_items.reduce((n, it) => n + (Number(it.quantity) || 0), 0);
+  return {
+    title: g?.title?.trim() || null,
+    pickupBy: order.channel === 'delivery' ? null : g?.pickup_person_name?.trim() || null,
+    bigOrderPortions: portions > LARGE_ORDER_PORTIONS ? portions : null,
+  };
 }
 
 /** Fold a menu_items row (a realtime UPDATE, or this board's own 86) into the sold-out strip.

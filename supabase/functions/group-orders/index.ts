@@ -4,7 +4,16 @@
 //  - save_lines  {share_token, participant_token, round_id, lines} (a Participant) or
 //                {group_id, participant_id, round_id, lines} (the Organizer, for anyone in the group):
 //                one person's picks in one round, checked and priced as place-order prices them,
-//                then saved under the round's lock. 200 {lines, my_total, round_total}.
+//                then saved under the round's lock. 200 {lines, my_total, round_total}; a card group
+//                (pay_mode other than pay_at_pickup) adds `hold` (money §19.3): null, {payment_id,
+//                client_secret, amount_cents, owed_cents, card}, {email_required: true} or {error}.
+//                A hold error never undoes the saved picks.
+//  - hold        {share_token, participant_token} or {group_id, participant_id, guarantee?} (the
+//                Organizer's own guarantee), + round_id (optional: a card group has one round): the
+//                person's hold sized again and created, replaced, updated or released. 200 {hold};
+//                400 email_required, 409 card_pay_unavailable / round_closed, 503 stripe_not_configured.
+//  - hold_status the same identity + payment_id: the intent re-read from Stripe, 200 {state}
+//                (participantPayState). Once after the card form confirms; no polling.
 //  - assign_many {group_id, round_id, participant_ids[], line}: the Organizer adds one dish to many
 //                people. 200 {added, refused?: {participant_id, error, ...}} (stops at the first refusal).
 //  - send_now    {group_id, round_id}: the Organizer sends a round now. 200 {state:'submitted',
@@ -20,23 +29,49 @@
 // SUBMIT. A locked round is claimed (claim_group_round_submit: a 5-minute lease, and the repair of a
 // lost finish), sent to place-order's internal group mode signed with the service-role key, and
 // finished (finish_group_round_submit). orders_group_round_live_uniq makes a second order for a round
-// impossible, so a retry after a lost answer is safe. Until wave 3 every group pays cash.
+// impossible, so a retry after a lost answer is safe. A pay_at_pickup round goes as cash, as in step 1.
+// A card round (money §19.3) goes as place-order v12.3's split order; from its answer the people's
+// holds are settled (settlementOwed → planSettlement → lockSplitPayments) before the finish. A
+// settlement that fails cancels the order and the round (the round's money trigger releases holds).
 //
-// Deploy file list: index.ts, group-rules.ts, ../_shared/order-pricing.ts.
+// Deploy file list: index.ts, group-rules.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts,
+// ../_shared/payment-policy.ts, ../place-order/card.ts, ../_shared/stripe-payments.ts,
+// ../_shared/stripe-connect.ts, ../_shared/stripe-stub.ts. After 20261222100000_group_payments.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { coreGroupsOf, type DishGroupRow, isUuid, sumMoney } from '../_shared/order-pricing.ts';
+import { coreGroupsOf, type DishGroupRow, isUuid, roundHalfUp, sumMoney } from '../_shared/order-pricing.ts';
+import { participantHoldCents, participantPayState, planSettlement, type PayRowSnapshot } from '../_shared/payment-policy.ts';
+import { serviceFeePercentOf } from '../place-order/card.ts';
+import {
+  createHold,
+  lockSplitPayments,
+  paymentsDeps,
+  PaymentsError,
+  refreshIntent,
+  requestRelease,
+  updateHoldAmount,
+} from '../_shared/stripe-payments.ts';
 import {
   budgetRefusal,
   checkGroupLines,
   type ComboRow,
+  estimateOwedCents,
   type GroupLineIn,
+  type GroupOrderMoney,
+  groupMaxPeople,
+  guaranteeSizeCents,
+  holdStep,
   type MenuItemRow,
   type MenuLookup,
+  payPolicyOf,
+  type PayPolicy,
   placeOrderBody,
   priceGroupLines,
   type RoundLimits,
+  settlementHolds,
+  settlementOwed,
+  type SettlementRow,
   type SubmitClaim,
 } from './group-rules.ts';
 
@@ -73,6 +108,16 @@ const STATUS: Record<string, number> = {
   over_budget: 409,
   over_group_budget: 409,
   rate_limited: 429,
+  // Card pay (money §19.3), and stripe-payments' PaymentsError codes.
+  email_required: 400,
+  invalid_input: 400,
+  payment_not_found: 404,
+  card_pay_unavailable: 409,
+  card_unavailable: 409,
+  server_error: 500,
+  db_error: 500,
+  stripe_error: 502,
+  stripe_not_configured: 503,
 };
 const refuse = (body: { error: string; [k: string]: unknown }) => json(STATUS[body.error] ?? 409, body);
 
@@ -141,6 +186,7 @@ interface Body {
   round_id?: unknown;
   lines?: unknown;
   line?: unknown;
+  payment_id?: unknown;
 }
 
 /** group_lines_context's answer (§4.5). */
@@ -170,6 +216,10 @@ Deno.serve(async (req: Request) => {
   switch (body.action) {
     case 'save_lines':
       return await saveLines(req, body, admin);
+    case 'hold':
+      return await holdAction(req, body, admin);
+    case 'hold_status':
+      return await holdStatus(req, body, admin);
     case 'assign_many':
       return await assignMany(req, body, admin);
     case 'send_now':
@@ -264,6 +314,8 @@ async function saveLines(req: Request, body: Body, admin: SupabaseClient): Promi
   if ('response' in got) return got.response;
   const ctx = got.ctx;
 
+  // Card pay's reads run beside the menu read (money §19.3): no extra serial query.
+  const payRead = readPay(admin, ctx);
   const read = await readMenu(admin, ctx, shape.lines, `group_save:${ctx.participant_id}`, 60);
   if ('response' in read) return read.response;
   const priced = priceGroupLines(shape.lines, read.menu, ctx.channel, ctx.round, new Date());
@@ -280,7 +332,296 @@ async function saveLines(req: Request, body: Body, admin: SupabaseClient): Promi
   });
   if (error) return dbFail(error, 'save_group_lines');
   const totals = data as { my_total: number | string; round_total: number | string };
-  return json(200, { lines: priced.lines, my_total: Number(totals.my_total), round_total: Number(totals.round_total) });
+  const answer = { lines: priced.lines, my_total: Number(totals.my_total), round_total: Number(totals.round_total) };
+  const pay = await payRead;
+  // pay_at_pickup answers as in step 1, and so does a failed pay read (the page's "Try again" is `hold`).
+  if (!pay || pay.group.pay_mode === 'pay_at_pickup') return json(200, answer);
+  const mine = cents(answer.my_total);
+  const hold = await runHold(admin, ctx, pay, { mine, others: Math.max(0, cents(answer.round_total) - mine) });
+  return json(200, { ...answer, hold });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Card holds (money §19.3)
+
+/** A payments row as group-orders reads it: PayRowSnapshot's columns plus its id, person and kind. */
+interface PayRow {
+  id: string;
+  group_participant_id: string;
+  status: NonNullable<PayRowSnapshot>['status'];
+  amount: number | string;
+  authorized_amount: number | string | null;
+  release_requested_at: string | null;
+  refund_due: number | string | null;
+  order_id: string | null;
+  is_guarantee: boolean;
+  captured_early: boolean | null;
+  rehold: boolean | null;
+}
+const PAY_COLS = 'id, group_participant_id, status, amount, authorized_amount, release_requested_at, refund_due, order_id, ' +
+  'is_guarantee, captured_early:gateway_metadata->captured_early, rehold:gateway_metadata->rehold';
+
+const cents = (dollars: number | string) => roundHalfUp(Number(dollars) * 100);
+
+function snapshot(r: PayRow): NonNullable<PayRowSnapshot> {
+  return {
+    status: r.status,
+    amount: Number(r.amount),
+    authorized_amount: r.authorized_amount == null ? null : Number(r.authorized_amount),
+    release_requested_at: r.release_requested_at,
+    refund_due: r.refund_due == null ? null : Number(r.refund_due),
+    order_id: r.order_id,
+    captured_early: r.captured_early === true,
+    rehold: r.rehold === true,
+  };
+}
+
+/** What a hold is sized and made from: the group's pay rules, the person, their pre-lock rows, the branch. */
+interface PayCtx {
+  group: Parameters<typeof payPolicyOf>[0] & {
+    budget_total: number | string | null;
+    organizer_user_id: string;
+    customers: { email: string | null } | null;
+  };
+  me: { id: string; display_name: string; email: string | null; user_id: string | null; is_organizer: boolean };
+  rows: PayRow[];
+  branch: { sales_tax_rate: number | string | null; settings: Record<string, unknown> | null };
+}
+
+/** Four reads at once. null (logged) when one fails. */
+async function readPay(admin: SupabaseClient, ctx: LinesContext): Promise<PayCtx | null> {
+  const [group, me, rows, branch] = await Promise.all([
+    admin.from('group_orders')
+      .select('pay_mode, tip_percent, host_covers_shared, budget_per_person, budget_total, organizer_user_id, customers(email)')
+      .eq('id', ctx.group_order_id)
+      .single(),
+    admin.from('group_participants').select('id, display_name, email, user_id, is_organizer').eq('id', ctx.participant_id).single(),
+    // Oldest first: the newest is the person's hold (get_group_order's me.payment).
+    admin.from('payments').select(PAY_COLS).eq('group_participant_id', ctx.participant_id).is('order_id', null).order('created_at'),
+    admin.from('branches').select('sales_tax_rate, settings').eq('id', ctx.branch_id).single(),
+  ]);
+  for (const [r, where] of [[group, 'group'], [me, 'participant'], [rows, 'payments'], [branch, 'branch']] as const) {
+    if (r.error) {
+      console.error(`group-orders: pay read (${where}) failed`, r.error.code, r.error.message);
+      return null;
+    }
+  }
+  return {
+    group: group.data as unknown as PayCtx['group'],
+    me: me.data as PayCtx['me'],
+    rows: (rows.data ?? []) as unknown as PayRow[],
+    branch: branch.data as PayCtx['branch'],
+  };
+}
+
+type HoldAnswer =
+  | null
+  | {
+    payment_id: string;
+    client_secret: string;
+    amount_cents: number;
+    owed_cents: number;
+    card: { publishable_key: string; stripe_account: string } | null;
+  }
+  | { email_required: true }
+  | { error: string };
+
+/** The others' food as one person in an estimate (the Host, when I am not the Organizer). */
+const OTHERS = 'others';
+
+/** A real address for Stripe and the pay link, never the synthetic sign-in one. */
+const usableEmail = (e: string | null | undefined) => (e && !/@customer\.favornoms\.local$/i.test(e.trim()) ? e.trim() : null);
+
+function holdError(err: unknown): { error: string } {
+  if (err instanceof PaymentsError) {
+    if (err.status >= 500) console.error('group-orders: hold failed', err.message);
+    return { error: err.code };
+  }
+  console.error('group-orders: hold failed', err instanceof Error ? err.message : String(err));
+  return { error: 'server_error' };
+}
+
+/**
+ * The person's hold after a change: owed estimated (the Organizer's own: the guarantee's size), holdStep
+ * on their newest pre-lock row, then the one write it asks for. A new hold only for the card holder
+ * themself (the Organizer for the guarantee) and only while the round is open.
+ */
+async function runHold(admin: SupabaseClient, ctx: LinesContext, pay: PayCtx, food: { mine: number; others: number }): Promise<HoldAnswer> {
+  const me = pay.me;
+  const policy = payPolicyOf(pay.group);
+  const settings = pay.branch.settings ?? {};
+  const hostId = me.is_organizer ? me.id : OTHERS;
+  const foodCents = { [me.id]: food.mine, [OTHERS]: food.others };
+  const taxRate = Number(pay.branch.sales_tax_rate ?? 0);
+  const fee = serviceFeePercentOf(settings);
+  let owed: number;
+  try {
+    owed = me.is_organizer
+      ? guaranteeSizeCents({
+        policy,
+        hostId,
+        foodCents,
+        taxRate,
+        serviceFeePercent: fee,
+        budgetPerPerson: pay.group.budget_per_person,
+        budgetTotal: pay.group.budget_total,
+        maxPeople: groupMaxPeople(settings),
+      })
+      : estimateOwedCents({ meId: me.id, hostId, foodCents, taxRate, serviceFeePercent: fee, policy });
+  } catch (err) {
+    return holdError(err);
+  }
+  const row = pay.rows.filter((r) => r.is_guarantee === me.is_organizer).at(-1) ?? null;
+  const state = participantPayState(row ? snapshot(row) : null, Date.now());
+  const step = holdStep(
+    state,
+    row ? { amountCents: cents(row.amount), authorizedCents: row.authorized_amount == null ? null : cents(row.authorized_amount) } : null,
+    owed,
+  );
+  if (step.kind === 'none' || step.kind === 'keep') return null;
+  if ((step.kind === 'create' || step.kind === 'replace') && (ctx.round.status !== 'open' || (ctx.by_organizer && !me.is_organizer))) return null;
+  const deps = paymentsDeps(admin);
+  if (!deps) return { error: 'stripe_not_configured' };
+  try {
+    switch (step.kind) {
+      case 'update':
+        // over_hold (the card holder's hold no longer covers it) is settled at lock: the excess goes to the Host.
+        await updateHoldAmount(deps, { paymentId: row!.id, amountCents: step.cents });
+        return null;
+      case 'release':
+      case 'refund':
+        await requestRelease(deps, { paymentIds: [row!.id] });
+        return null;
+    }
+    const [setup, acct] = await Promise.all([
+      admin.rpc('group_order_setup', { p_branch_id: ctx.branch_id }),
+      admin.from('branch_payment_accounts').select('stripe_account_id').eq('branch_id', ctx.branch_id).maybeSingle(),
+    ]);
+    if (setup.error || acct.error) return holdError(new Error(`card pay read: ${(setup.error ?? acct.error)!.message}`));
+    const account = (acct.data as { stripe_account_id?: string } | null)?.stripe_account_id;
+    if ((setup.data as { card_pay?: boolean } | null)?.card_pay !== true || !account) return { error: 'card_pay_unavailable' };
+    const publishableKey = Deno.env.get('STRIPE_PUBLISHABLE_KEY') ?? '';
+    if (deps.mode !== 'stub' && !publishableKey) return { error: 'stripe_not_configured' };
+    const email = usableEmail(me.is_organizer ? pay.group.customers?.email : me.email);
+    // Q13: a Participant who pays gives an e-mail (receipt and refund notes).
+    if (!me.is_organizer && !email) return { email_required: true };
+    const holdCents = me.is_organizer ? owed : participantHoldCents(owed);
+    const made = await createHold(deps, {
+      branchId: ctx.branch_id,
+      account,
+      groupParticipantId: me.id,
+      owedCents: owed,
+      holdCents,
+      // The service time, not the cutoff: at the cutoff the payments worker would race the lock (capturing
+      // holds early, voiding the guarantee) and charge a round whose submit failed. Apply lowers it to
+      // capture_before − 12 h, so a hold that lapses before the cutoff is still captured early (D6).
+      captureDueAt: ctx.round.service_at,
+      guarantee: me.is_organizer,
+      payerName: me.display_name,
+      payerEmail: email,
+      payerUserId: me.is_organizer ? pay.group.organizer_user_id : me.user_id,
+      customerId: null,
+    });
+    // Every older open row of this kind closes (replaced, declined, or left by a create that failed);
+    // the worker cancels its intent.
+    const older = pay.rows
+      .filter((r) => r.is_guarantee === me.is_organizer && (r.status === 'pending' || r.status === 'failed') && r.release_requested_at == null)
+      .map((r) => r.id);
+    if (older.length) await requestRelease(deps, { paymentIds: older }).catch((err) => holdError(err));
+    return {
+      payment_id: made.paymentId,
+      client_secret: made.clientSecret,
+      amount_cents: holdCents,
+      owed_cents: owed,
+      card: publishableKey ? { publishable_key: publishableKey, stripe_account: account } : null,
+    };
+  } catch (err) {
+    return holdError(err);
+  }
+}
+
+/**
+ * hold / hold_status identity: save_lines' two forms. round_id may be left out: a card group has one
+ * round, found here; group_lines_context still proves the caller.
+ */
+async function holdContext(req: Request, body: Body, admin: SupabaseClient): Promise<{ ctx: LinesContext } | { response: Response }> {
+  const participant = typeof body.share_token === 'string' && TOKEN.test(body.share_token) &&
+    typeof body.participant_token === 'string' && TOKEN.test(body.participant_token);
+  const organizer = isUuid(body.group_id) && isUuid(body.participant_id);
+  if (participant === organizer) return { response: json(400, { error: 'bad_request', field: 'identity' }) };
+  let roundId = body.round_id;
+  if (roundId != null && !isUuid(roundId)) return { response: json(400, { error: 'bad_request', field: 'round_id' }) };
+  if (roundId == null) {
+    const q = admin.from('group_order_rounds').select('id, group_orders!inner(share_token)').order('position').limit(1);
+    const { data, error } = await (participant ? q.eq('group_orders.share_token', body.share_token as string) : q.eq('group_order_id', body.group_id as string))
+      .maybeSingle();
+    if (error) return { response: dbFail(error, 'round read') };
+    if (!data) return { response: refuse({ error: 'group_not_found' }) };
+    roundId = (data as { id: string }).id;
+  }
+  return await linesContext(req, participant
+    ? { share_token: body.share_token as string, participant_token: body.participant_token as string, round_id: roundId as string }
+    : { group_id: body.group_id as string, participant_id: body.participant_id as string, round_id: roundId as string });
+}
+
+/** At most 20 hold calls per person per 10 minutes: each can make a PaymentIntent. Fails open, as readMenu's. */
+const holdRate = (admin: SupabaseClient, participantId: string) =>
+  admin.rpc('check_rate_limit', { p_bucket_key: `group_hold:${participantId}`, p_max_count: 20, p_window_seconds: 600 });
+const limited = (rate: { data: unknown }) => (rate.data as { allowed?: boolean } | null)?.allowed === false;
+
+async function holdAction(req: Request, body: Body, admin: SupabaseClient): Promise<Response> {
+  const got = await holdContext(req, body, admin);
+  if ('response' in got) return got.response;
+  const ctx = got.ctx;
+  if (ctx.round.status !== 'open') return refuse({ error: 'round_closed' });
+  const [rate, pay, lines] = await Promise.all([
+    holdRate(admin, ctx.participant_id),
+    readPay(admin, ctx),
+    admin.from('group_order_lines').select('participant_id, line_total').eq('round_id', ctx.round.id),
+  ]);
+  if (limited(rate)) return json(429, { error: 'rate_limited', retry_after_seconds: 600 });
+  if (lines.error) return dbFail(lines.error, 'lines read');
+  if (!pay) return json(500, { error: 'server_error' });
+  // The Organizer form holds the Organizer's own card only (the guarantee).
+  if (ctx.by_organizer && !pay.me.is_organizer) return json(400, { error: 'bad_request', field: 'participant_id' });
+  if (pay.group.pay_mode === 'pay_at_pickup') return refuse({ error: 'card_pay_unavailable' });
+  let mine = 0;
+  let all = 0;
+  for (const l of (lines.data ?? []) as { participant_id: string; line_total: number | string }[]) {
+    const c = cents(l.line_total);
+    all += c;
+    if (l.participant_id === ctx.participant_id) mine += c;
+  }
+  const hold = await runHold(admin, ctx, pay, { mine, others: all - mine });
+  if (hold && 'email_required' in hold) return json(400, { error: 'email_required' });
+  if (hold && 'error' in hold) return json(STATUS[hold.error] ?? 409, { error: hold.error });
+  return json(200, { hold });
+}
+
+async function holdStatus(req: Request, body: Body, admin: SupabaseClient): Promise<Response> {
+  if (!isUuid(body.payment_id)) return json(400, { error: 'bad_request', field: 'payment_id' });
+  const paymentId = body.payment_id;
+  const got = await holdContext(req, body, admin);
+  if ('response' in got) return got.response;
+  const ctx = got.ctx;
+  const [rate, own] = await Promise.all([
+    holdRate(admin, ctx.participant_id),
+    admin.from('payments').select('id').eq('id', paymentId).eq('group_participant_id', ctx.participant_id).maybeSingle(),
+  ]);
+  if (limited(rate)) return json(429, { error: 'rate_limited', retry_after_seconds: 600 });
+  if (own.error) return dbFail(own.error, 'payment read');
+  if (!own.data) return refuse({ error: 'payment_not_found' });
+  const deps = paymentsDeps(admin);
+  if (!deps) return refuse({ error: 'stripe_not_configured' });
+  try {
+    await refreshIntent(deps, { paymentId });
+  } catch (err) {
+    const e = holdError(err);
+    return json(STATUS[e.error] ?? 409, e);
+  }
+  const { data, error } = await admin.from('payments').select(PAY_COLS).eq('id', paymentId).single();
+  if (error) return dbFail(error, 'payment read');
+  return json(200, { state: participantPayState(snapshot(data as unknown as PayRow), Date.now()) });
 }
 
 async function assignMany(req: Request, body: Body, admin: SupabaseClient): Promise<Response> {
@@ -401,13 +742,21 @@ async function submitRound(admin: SupabaseClient, roundId: string): Promise<Subm
     return { state: 'failed', reason: 'below_minimum' };
   }
 
+  // A card round: its tip goes in the body, its Host and rules settle the answer.
+  let split: SplitCtx | null = null;
+  if (ready.payment_method === 'card') {
+    split = await readSplit(admin, ready.group.id);
+    // The lease runs out in 5 minutes and the next claim tries again.
+    if (!split) return { state: 'waiting', reason: 'pay_read_failed' };
+  }
+
   let res: Response;
   let answer: Record<string, unknown> = {};
   try {
     res = await fetch(`${SUPABASE_URL}/functions/v1/place-order?${FUNCTION_REGION_QUERY}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(placeOrderBody(ready)),
+      body: JSON.stringify(placeOrderBody(ready, split ? { tipPercent: split.policy.tipPercent } : undefined)),
       signal: AbortSignal.timeout(30_000),
     });
     answer = await res.json().catch(() => ({}));
@@ -421,6 +770,10 @@ async function submitRound(admin: SupabaseClient, roundId: string): Promise<Subm
   if (res.status === 201 || (res.status === 409 && answer.error === 'group_already_submitted')) {
     // An order exists but was not named: never a problem note; the claim's repair path finds it.
     if (!isUuid(orderId)) return { state: 'waiting', reason: 'order_unnamed' };
+    if (split && res.status === 201) {
+      const failed = await settle(admin, split, orderId, answer);
+      if (failed) return await settlementFailed(admin, ready, orderId, failed);
+    }
     await finish(admin, roundId, orderId, null);
     const number = typeof answer.order_number === 'string' ? answer.order_number : await orderNumber(admin, orderId);
     return { state: 'submitted', order_id: orderId, order_number: number };
@@ -436,4 +789,127 @@ async function submitRound(admin: SupabaseClient, roundId: string): Promise<Subm
     : `http_${res.status}`;
   await finish(admin, roundId, null, code);
   return { state: 'failed', reason: code };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Split settlement (money §19.3)
+
+interface SplitCtx {
+  policy: PayPolicy;
+  hostId: string;
+  hostUserId: string;
+  hostEmail: string | null;
+  participantIds: string[];
+}
+
+/** The group's pay rules and people, read at once. null (logged) when a read fails. */
+async function readSplit(admin: SupabaseClient, groupId: string): Promise<SplitCtx | null> {
+  const [g, people] = await Promise.all([
+    admin.from('group_orders')
+      .select('pay_mode, tip_percent, host_covers_shared, budget_per_person, organizer_user_id, customers(email)')
+      .eq('id', groupId)
+      .single(),
+    admin.from('group_participants').select('id, is_organizer').eq('group_order_id', groupId),
+  ]);
+  const err = g.error ?? people.error;
+  const all = (people.data ?? []) as { id: string; is_organizer: boolean }[];
+  const host = all.find((p) => p.is_organizer);
+  if (err || !host) {
+    console.error('group-orders: split read failed', groupId, err?.message ?? 'no organizer');
+    return null;
+  }
+  const row = g.data as unknown as Parameters<typeof payPolicyOf>[0] & { organizer_user_id: string; customers: { email: string | null } | null };
+  return {
+    policy: payPolicyOf(row),
+    hostId: host.id,
+    hostUserId: row.organizer_user_id,
+    hostEmail: usableEmail(row.customers?.email),
+    participantIds: all.map((p) => p.id),
+  };
+}
+
+const isCents = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const MONEY_KEYS = ['total_cents', 'tax_cents', 'delivery_cents', 'service_fee_cents', 'tip_cents', 'discount_cents'] as const;
+
+/**
+ * The split order's settlement: who owes what from place-order's own figures, the group's live rows,
+ * planSettlement, then payments_lock_split in one transaction. null when locked, else the error code.
+ * A lock refused as plan_row_invalid (a row changed under it, nothing written) is planned once more.
+ */
+async function settle(admin: SupabaseClient, split: SplitCtx, orderId: string, answer: Record<string, unknown>): Promise<string | null> {
+  const money = answer.money as Record<string, unknown> | null | undefined;
+  const food = answer.group_food_cents as Record<string, unknown> | null | undefined;
+  if (!money || typeof money !== 'object' || !MONEY_KEYS.every((k) => isCents(money[k]))) return 'split_answer_invalid';
+  if (!food || typeof food !== 'object' || Array.isArray(food) || !Object.entries(food).every(([k, c]) => isUuid(k) && isCents(c))) {
+    return 'split_answer_invalid';
+  }
+  const deps = paymentsDeps(admin);
+  if (!deps) return 'stripe_not_configured';
+  try {
+    const owed = settlementOwed({
+      money: money as unknown as GroupOrderMoney,
+      foodByParticipant: food as Record<string, number>,
+      hostId: split.hostId,
+      policy: split.policy,
+    });
+    for (let attempt = 0; ; attempt++) {
+      const { data, error } = await admin.from('payments')
+        .select('id, group_participant_id, status, amount, authorized_amount, release_requested_at, refund_due, is_guarantee, ' +
+          'captured_early:gateway_metadata->captured_early, amount_refunded:gateway_metadata->>amount_refunded, payment_refunds(amount, status)')
+        .in('group_participant_id', split.participantIds)
+        .is('order_id', null)
+        .order('created_at');
+      if (error) return 'payments_read_failed';
+      const plan = planSettlement({ owed, holds: settlementHolds((data ?? []) as unknown as SettlementRow[]), hostParticipantId: split.hostId });
+      try {
+        await lockSplitPayments(deps, { orderId, plan, hostParticipantId: split.hostId, hostUserId: split.hostUserId, hostEmail: split.hostEmail });
+        return null;
+      } catch (err) {
+        if (attempt === 0 && err instanceof PaymentsError && err.code === 'plan_row_invalid') continue;
+        // A lock whose answer was lost may have committed: that order is settled, and cancelling it would
+        // keep early captures already tied to it (the order's cancel releases holds, it refunds nothing).
+        if (err instanceof PaymentsError && err.code === 'db_error' && (await lockLanded(admin, orderId))) return null;
+        throw err;
+      }
+    }
+  } catch (err) {
+    if (err instanceof PaymentsError) return err.code;
+    return err instanceof Error ? err.message : 'settlement_failed';
+  }
+}
+
+/** payments_lock_split wrote this order's plan: a row tied to it, or its Host link (a total of 50+ cents has one). */
+async function lockLanded(admin: SupabaseClient, orderId: string): Promise<boolean> {
+  const [rows, link] = await Promise.all([
+    admin.from('payments').select('id').eq('order_id', orderId).limit(1),
+    admin.from('pay_links').select('id').eq('order_id', orderId).eq('purpose', 'host_settlement').limit(1),
+  ]);
+  return (rows.data?.length ?? 0) > 0 || (link.data?.length ?? 0) > 0;
+}
+
+/**
+ * A split order that could not be settled is never left waiting: the order is called off, the Organizer
+ * told (finish_group_round_submit writes submit_error and queues group_order_problem, push and e-mail),
+ * and the round cancelled, so group_rounds_money_on_cancel releases every hold and refunds early captures.
+ */
+async function settlementFailed(admin: SupabaseClient, ready: SubmitClaim, orderId: string, code: string): Promise<SubmitOutcome> {
+  console.error('group-orders: settlement failed', ready.round.id, orderId, code);
+  // Awaiting payment, never in the kitchen: cancelled as the money worker cancels an expired split order.
+  const { error: oErr } = await admin.from('orders')
+    .update({ status: 'cancelled', cancellation_reason: 'group_payment' })
+    .eq('id', orderId)
+    .eq('status', 'pending');
+  if (oErr) console.error('group-orders: split order cancel failed', orderId, oErr.message);
+  await finish(admin, ready.round.id, null, 'payment_failed');
+  // shortcut: private.cancel_group_round is not exposed to PostgREST, so its round and group writes are repeated here, without its group_order_cancelled e-mails to Participants; call a service-role wrapper instead once G1 adds one.
+  const { error: rErr } = await admin.from('group_order_rounds')
+    .update({ status: 'cancelled', cancel_reason: 'payment', submitting_at: null })
+    .eq('id', ready.round.id)
+    .in('status', ['open', 'locked']);
+  if (rErr) console.error('group-orders: round cancel failed', ready.round.id, rErr.message);
+  // A card group has one round (group_orders_card_pay_single_round), so the group goes with it.
+  const now = new Date().toISOString();
+  const { error: gErr } = await admin.from('group_orders').update({ cancelled_at: now, updated_at: now }).eq('id', ready.group.id).is('cancelled_at', null);
+  if (gErr) console.error('group-orders: group cancel failed', ready.group.id, gErr.message);
+  return { state: 'failed', reason: 'payment_failed' };
 }

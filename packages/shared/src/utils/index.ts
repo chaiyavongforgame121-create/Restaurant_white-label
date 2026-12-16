@@ -125,3 +125,4 @@ export * from './asap-delivery';
 export * from './format';
 export * from './group-money';
 export * from './signage';
+export * from './group-order';

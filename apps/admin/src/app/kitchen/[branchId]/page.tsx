@@ -1,5 +1,5 @@
 import { listBranchRiders, listKitchenStations } from '@favornoms/database/queries';
-import { kitchenLeadMin, parseDistanceUnit } from '@favornoms/shared';
+import { hasFeature, parseDistanceUnit } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { KitchenView } from './_components/kitchen-view';
 import {
@@ -18,7 +18,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
   // The layout already refused anyone without kitchen.access; this call is for the finer
   // capabilities the board renders by (and 404s an unknown branch), and for an ended subscription
   // on a click that does not render the layout again: open while orders are still in progress.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/kitchen/${branchId}`, {
+  const { supabase, branch, can, subscription } = await getBranchAccess(branchId, `/kitchen/${branchId}`, {
     whileLocked: 'ordersInProgress',
   });
   // staff_assign_driver and list_branch_riders both require delivery.manage, which the kitchen
@@ -28,6 +28,9 @@ export default async function KitchenPage({ params, searchParams }: Props) {
   // for (the /b layout and the dashboard page), so the link never leads to an access-denied card.
   // A manager, admin or owner has both; the kitchen role has neither.
   const dashboardHref = can('backoffice.access') && can('dashboard.view') ? `/b/${branchId}/dashboard` : null;
+  // The production page takes kitchen.access (which the board does) inside the back office.
+  const productionHref =
+    can('backoffice.access') && hasFeature(subscription.entitlements, 'group_ordering') ? `/b/${branchId}/production` : null;
 
   const [{ data: branchRow }, { data: orders, error: ordersError }, { data: menu }, { data: soldOut }, riders, menuRead, stationsRead] = await Promise.all([
     // The keys the kitchen lead is read from (kitchenLeadMin: prep time plus Busy extra) ride
@@ -112,7 +115,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
       branchId={branchId}
       branchName={branch.name}
       branchTimezone={branchRow?.timezone ?? null}
-      initialLeadMin={kitchenLeadMin(pickOpsSettings(branchRow))}
+      initialOpsSettings={pickOpsSettings(branchRow)}
       distanceUnit={parseDistanceUnit(branchRow?.distance_unit)}
       initialOrders={normalizedOrders as never}
       initialReadFailed={ordersError != null}
@@ -124,6 +127,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
       initialSoldOut={(soldOut ?? []) as SoldOutItem[]}
       initialMenu={initialMenu}
       dashboardHref={dashboardHref}
+      productionHref={productionHref}
     />
   );
 }

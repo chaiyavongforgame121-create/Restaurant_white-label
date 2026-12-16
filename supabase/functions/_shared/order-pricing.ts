@@ -1,8 +1,8 @@
 // place-order's pricing core: money arithmetic, one line per selection, the order's totals and the
 // modifier engine (which option groups a dish shows for the picks, their limits, free units and
 // what each pick costs). No I/O: index.ts does every read and write and calls these between them.
-// Every later order feature (attribution, group order, catering, ...) adds to this file rather than
-// to index.ts.
+// Every later order feature (attribution, group order, split payments, ...) adds to this file
+// rather than to index.ts.
 //
 // Imports nothing on purpose: index.ts (Deno) imports it as '../_shared/order-pricing.ts', and Node
 // tests import it to pin the clients' copies to it (packages/shared/src/utils/money.ts and
@@ -626,4 +626,86 @@ export function attributedLinkId(click: MarketingClick | null, branchId: string,
   const at = Date.parse(click.clicked_at);
   if (!Number.isFinite(at) || at > nowMs + CLOCK_SKEW_MS || nowMs - at > ATTRIBUTION_WINDOW_MS) return null;
   return click.link_id;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Group split payments (place-order v12.3, docs/phase2/wave2-money-core.md 19.4). A card group's
+// order is paid by its people's card holds, which group-orders settles after the 201 from the
+// answer's cents. Internal group mode only; no pricing rule above changes. Pinned by
+// SPLIT_PLAN_CASES and GROUP_FOOD_CASES in ./order-pricing.cases.ts.
+
+/** The highest group tip percent (group_orders.tip_percent is 0..30). */
+export const GROUP_TIP_MAX_PERCENT = 30;
+
+/**
+ * A body's split plan. `plan: null` when it sends neither payment_plan nor group_tip_percent: every
+ * v11, v12.0, v12.1 and v12.2 payload, which takes the old path. Otherwise split needs internal
+ * group mode, payment_plan 'split', payment_method 'card', a whole tip percent 0..30 (absent = 0)
+ * and every line naming its person; `refused` is the field a 400 bad_request names.
+ */
+export function splitPlanOf(
+  body: {
+    payment_plan?: unknown;
+    group_tip_percent?: unknown;
+    payment_method?: unknown;
+    items?: readonly GroupLineFields[];
+    combos?: readonly GroupLineFields[];
+  },
+  internal: boolean,
+): { plan: { tipPercent: number } | null } | { refused: string } {
+  if (body.payment_plan == null && body.group_tip_percent == null) return { plan: null };
+  if (!internal || body.payment_plan !== 'split') return { refused: 'payment_plan' };
+  if (body.payment_method !== 'card') return { refused: 'payment_method' };
+  const tip = body.group_tip_percent ?? 0;
+  if (typeof tip !== 'number' || !Number.isInteger(tip) || tip < 0 || tip > GROUP_TIP_MAX_PERCENT) {
+    return { refused: 'group_tip_percent' };
+  }
+  // Food with no person could not be split: the people's shares would miss it.
+  if ([...(body.items ?? []), ...(body.combos ?? [])].some((l) => l?.group_participant_id == null)) {
+    return { refused: 'group_participant_id' };
+  }
+  return { plan: { tipPercent: tip } };
+}
+
+/**
+ * Each person's food in cents: their lines' totals (lineTotal, whole cents already) summed by
+ * group_participant_id, in first-line order. The sum is the order subtotal in cents. A line with
+ * no person throws (splitPlanOf refuses such a body first).
+ */
+export function foodCentsByParticipant(
+  lines: readonly { group_participant_id?: string | null; lineTotal: number }[],
+): Record<string, number> {
+  const out = new Map<string, number>();
+  for (const l of lines) {
+    if (!l.group_participant_id) throw new RangeError('participant_missing');
+    out.set(l.group_participant_id, (out.get(l.group_participant_id) ?? 0) + roundHalfUp(Number(l.lineTotal) * 100));
+  }
+  return Object.fromEntries(out);
+}
+
+/** The split answer's `money`: the amounts written on the order row, in integer cents. */
+export function orderMoneyCents(i: {
+  total: number;
+  tax: number;
+  deliveryFee: number;
+  serviceFee: number;
+  tip: number;
+  discount: number;
+}): {
+  total_cents: number;
+  tax_cents: number;
+  delivery_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  discount_cents: number;
+} {
+  const cents = (v: number) => roundHalfUp(Number(v) * 100);
+  return {
+    total_cents: cents(i.total),
+    tax_cents: cents(i.tax),
+    delivery_cents: cents(i.deliveryFee),
+    service_fee_cents: cents(i.serviceFee),
+    tip_cents: cents(i.tip),
+    discount_cents: cents(i.discount),
+  };
 }

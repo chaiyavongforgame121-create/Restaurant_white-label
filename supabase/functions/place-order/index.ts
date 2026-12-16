@@ -2,7 +2,17 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v12.2 — internal group mode (docs/phase2/wave2-group-ordering.md section 7.4). The
+// Current: v12.3 — group split payments (docs/phase2/wave2-money-core.md section 19.4). Internal
+// group mode may send payment_plan 'split' with payment_method 'card' and group_tip_percent (0-30):
+// the tip is the sum of each person's tip on their own food (groupTipCents), no card payments row
+// is written (the people's card holds pay it; group-orders settles them after the 201), the order
+// waits as payment_plan 'split', and the 201 adds group_food_cents and money in integer cents.
+// Anything else asking for it is refused 400 bad_request. v11, v12.0, v12.1 and v12.2 payloads
+// carry neither field and take the old path (splitPlanOf, SPLIT_PLAN_CASES). DEPLOY: after
+// 20261222100000_group_payments; the Management API / MCP file list adds ../_shared/money-split.ts:
+// index.ts, card.ts, kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts,
+// order-timing.ts, ../_shared/entitlements.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts.
+// v12.2 — internal group mode (docs/phase2/wave2-group-ordering.md section 7.4). The
 // group-orders function sends a locked group round as ONE order, signed with the service-role key:
 // the round's Organizer is the diner (acting_user_id, no Auth call), the time is the round's, each
 // line names its person (group_participant_id, recipient_name; one person's equal lines fold, two
@@ -117,10 +127,12 @@ import {
   consolidateLines,
   coreGroupsOf,
   type DishGroupRow,
+  foodCentsByParticipant,
   giftCardCreditOf,
   isUuid,
   lineTotal,
   type MarketingClick,
+  orderMoneyCents,
   type OrderComboLine,
   type OrderItemLine,
   orderTotalOf,
@@ -129,11 +141,15 @@ import {
   priceSelection,
   r2,
   selectionDelta,
+  splitPlanOf,
   staffDiscountOf,
   sumMoney,
   taxOf,
   unitPrice4,
 } from '../_shared/order-pricing.ts';
+// The group tip of a split order (v12.3): the same sum group-orders splits it by, pinned with the
+// split by ../_shared/order-pricing.test.ts.
+import { groupTipCents } from '../_shared/money-split.ts';
 
 interface PlaceOrderRequest {
   branch_id: string;
@@ -173,6 +189,10 @@ interface PlaceOrderRequest {
   group_order_id?: string;
   group_round_id?: string;
   acting_user_id?: string;
+  /** Internal group mode only (v12.3): the group's card holds pay the order; needs payment_method 'card'. */
+  payment_plan?: 'split';
+  /** With payment_plan 'split': the group tip, a whole percent 0..30 of each person's food (absent = 0). */
+  group_tip_percent?: number;
   /** Lines may name their person (group_participant_id, recipient_name): internal group mode only. */
   items: OrderItemLine[];
   combos?: OrderComboLine[];
@@ -343,13 +363,18 @@ Deno.serve(async (req: Request) => {
   const groupFieldSent = payload.group_order_id != null || payload.group_round_id != null || payload.acting_user_id != null ||
     [...payload.items, ...payload.combos].some((l) => l?.group_participant_id != null || l?.recipient_name != null);
   if (groupFieldSent && !internal) return json(403, { error: 'internal_only' });
+  // SPLIT PAYMENTS (v12.3): only internal group mode, by card, every line naming its person. A body
+  // with neither payment_plan nor group_tip_percent (every older one) gets split = null: old path.
+  const splitCheck = splitPlanOf(payload, internal);
+  if ('refused' in splitCheck) return json(400, { error: 'bad_request', field: splitCheck.refused });
+  const split = splitCheck.plan;
   if (internal) {
     if (!isUuid(payload.group_order_id) || !isUuid(payload.group_round_id) || !isUuid(payload.acting_user_id)) {
       return json(400, { error: 'internal_needs_group' });
     }
-    // A group pays cash until the split plan (v12.3); a till sale is never a group's.
+    // A group pays cash, or card with the split plan (v12.3); a till sale is never a group's.
     const refused = GROUP_REFUSED_FIELDS.find((k) => payload[k] != null) ??
-      (source !== 'web' ? 'source' : payload.payment_method !== 'cash' ? 'payment_method' : undefined);
+      (source !== 'web' ? 'source' : payload.payment_method !== (split ? 'card' : 'cash') ? 'payment_method' : undefined);
     if (refused) return json(400, { error: 'group_field_refused', field: refused });
     for (const l of [...payload.items, ...payload.combos]) {
       if (l?.group_participant_id != null && !isUuid(l.group_participant_id)) {
@@ -1030,7 +1055,22 @@ Deno.serve(async (req: Request) => {
   const staffDiscount = staffPlaced ? staffDiscountOf(subtotal, discountPercent) : 0;
   const defaultDeliveryFee = Number(settings.delivery_fee ?? 3.99);
   let deliveryFee = payload.channel === 'delivery' ? defaultDeliveryFee : 0;
-  const tipAmount = Math.max(0, r2(payload.tip_amount ?? 0));
+  // v12.3 split: each person's food in cents from these very lines, and the tip as the sum of each
+  // person's tip on their own food (the body's tip_amount is ignored), so group-orders' split of the
+  // answer adds up to this order to the cent.
+  const groupFoodCents = split
+    ? foodCentsByParticipant([
+      ...lineComputations.map((c) => ({ group_participant_id: c.line.group_participant_id, lineTotal: c.lineSubtotal })),
+      ...comboComputations.map((c) => ({ group_participant_id: c.cline.group_participant_id, lineTotal: c.lineSubtotal })),
+    ])
+    : null;
+  // Food below zero (a negative option bigger than its dish) is no card share anyone can pay.
+  if (groupFoodCents && Object.values(groupFoodCents).some((c) => c < 0)) {
+    return json(400, { error: 'bad_request', field: 'line_total' });
+  }
+  const tipAmount = split && groupFoodCents
+    ? groupTipCents(Object.values(groupFoodCents), split.tipPercent) / 100
+    : Math.max(0, r2(payload.tip_amount ?? 0));
 
   // Which channel may name a time (a booked pickup may since v11.13, a table order may not) and
   // whether a delivery must (ASAP off) was decided right after the caller was resolved, by
@@ -1438,6 +1478,8 @@ Deno.serve(async (req: Request) => {
     // The same for the group columns (v12.2): an ordinary order writes v12.1's row.
     ...(internal ? { group_order_id: payload.group_order_id, group_round_id: payload.group_round_id } : {}),
     ...(prepMinutes != null ? { prep_minutes: prepMinutes } : {}),
+    // And the plan (v12.3): order_payment_outstanding then counts the people's holds against the total.
+    ...(split ? { payment_plan: 'split' } : {}),
     scheduled_for: scheduledFor,
     held,
     // Set here as well as by the payments trigger. The order row is inserted BEFORE the
@@ -1451,7 +1493,9 @@ Deno.serve(async (req: Request) => {
     // success — the webhook, or the order page's re-check — is what releases it. An order left
     // unpaid is cancelled by the expiry job. A counter card sale does not wait: its money was
     // taken on the terminal and is recorded straight after.
-    awaiting_payment: orderAwaitsPayment(payload.payment_method, staffPlaced, total),
+    // A split order (v12.3) waits for its people's holds: payments_lock_split, called by
+    // group-orders right after this answer, attaches them and re-reads the flag.
+    awaiting_payment: split ? true : orderAwaitsPayment(payload.payment_method, staffPlaced, total),
     status_history: [{ status: 'pending', at: new Date().toISOString(), scheduled_for: scheduledFor, held }],
   }).select('id, order_number, customer_id').single();
 
@@ -1601,7 +1645,9 @@ Deno.serve(async (req: Request) => {
   // will be charged on, recorded now so the webhook and the refund can be matched to the account
   // the money went to even if the branch later connects another. A counter card sale is a terminal
   // sale with no gateway (it used to be labelled 'stripe' too, which it never was).
-  const { data: payment, error: payErr } = total > 0
+  //
+  // A split order (v12.3) has no row of its own: its people's card holds are its payments.
+  const { data: payment, error: payErr } = total > 0 && !split
     ? await admin.from('payments').insert({
       order_id: order.id,
       branch_id: payload.branch_id,
@@ -1616,7 +1662,7 @@ Deno.serve(async (req: Request) => {
   // the way every other path cancels (the 30-minute expiry included): a status update, after
   // which the orders cancel triggers put back the stock its lines took and the points, promo and
   // gift card it reserved, and orders_status_history_trigger records the step.
-  if (webCard && total > 0 && (payErr || !payment)) {
+  if (webCard && total > 0 && !split && (payErr || !payment)) {
     console.error('card_payment_insert_failed', { order_id: order.id, detail: payErr?.message ?? null });
     const { error: cancelErr } = await admin.from('orders').update({
       status: 'cancelled',
@@ -1654,5 +1700,13 @@ Deno.serve(async (req: Request) => {
     // Only when the till looked a number up: whether it found this branch's customer, so the
     // cashier can tell a walk-in sale from one filed under a regular.
     ...(staffPlaced && lookupPhone ? { customer_matched: order.customer_id != null } : {}),
+    // A split order (v12.3): each person's food and the row's money in cents, so group-orders
+    // splits it without reading the order back.
+    ...(split
+      ? {
+        group_food_cents: groupFoodCents,
+        money: orderMoneyCents({ total, tax: taxAmount, deliveryFee, serviceFee, tip: tipAmount, discount: discountAmount }),
+      }
+      : {}),
   });
 });

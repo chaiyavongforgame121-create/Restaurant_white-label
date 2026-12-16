@@ -6,13 +6,16 @@
 // The v11 sweep at the bottom is the proof that place-order v12 prices every v11 payload (option
 // ids, no selections) exactly as v11.14 did: v11.14's own line code is copied below verbatim and
 // both run over generated orders. The v12.1 sweep does the same for line folding after v12.2 put the
-// group person into the key.
+// group person into the key. The v12.3 split tests price a group order as index.ts does and split it
+// with ./money-split.ts (group-orders' settlement): the shares must add up to the order to the cent.
 import {
   CONSOLIDATION_CASES,
   GROUP_CONSOLIDATION_CASES,
+  GROUP_FOOD_CASES,
   LINE_TOTAL_CASES,
   ORDER_PRICING_CASES,
   PICKS_OF_CASES,
+  SPLIT_PLAN_CASES,
   SUM_MONEY_CASES,
   TOTALS_CASES,
   UNIT_PRICE_CASES,
@@ -25,21 +28,26 @@ import {
   type CoreGroup,
   coreGroupsOf,
   type DishGroupRow,
+  foodCentsByParticipant,
   giftCardCreditOf,
   lineKey,
   lineTotal,
+  orderMoneyCents,
   type OrderItemLine,
   orderTotalOf,
   type Picks,
   picksOf,
   priceSelection,
   r2,
+  roundHalfUp,
   selectionDelta,
+  splitPlanOf,
   staffDiscountOf,
   sumMoney,
   taxOf,
   unitPrice4,
 } from './order-pricing.ts';
+import { groupTipCents, payerAmounts, type PayMode, splitOrderCharges } from './money-split.ts';
 
 // Object.is, so a -0 does not pass for 0.
 function eq(actual: unknown, expected: unknown, what = '') {
@@ -557,5 +565,155 @@ Deno.test('v11 parity: 20000 generated totals match v11.14’s inline expression
     const total = orderTotalOf({ taxableBase: t.taxableBase, deliveryFee, serviceFee: fee, tip: tipAmount, tax: t.tax, giftCardCredit: gift });
 
     same([sd, fee, t.taxableBase, t.tax, t.discountAmount, gift, total], [sd0, fee0, base0, tax0, disc0, gift0, total0], `totals #${i}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// v12.3 split payments (internal group mode only).
+
+for (const c of SPLIT_PLAN_CASES) {
+  Deno.test(`splitPlanOf: ${c.name}`, () => {
+    same(splitPlanOf(c.body as Parameters<typeof splitPlanOf>[0], c.internal), c.expect);
+  });
+}
+
+const total = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+
+for (const c of GROUP_FOOD_CASES) {
+  Deno.test(`foodCentsByParticipant: ${c.name}`, () => {
+    const lines = c.lines.map(([person, unit, delta, qty]) => ({ group_participant_id: person, lineTotal: lineTotal(unit, delta, qty) }));
+    const food = foodCentsByParticipant(lines);
+    // Entries, not the object: `same` sorts keys, and the order is part of the answer.
+    same(Object.entries(food), Object.entries(c.expect), 'people');
+    eq(total(Object.values(food)), roundHalfUp(sumMoney(lines.map((l) => l.lineTotal)) * 100), 'sum is the subtotal');
+    eq(groupTipCents(Object.values(food), c.tipPercent), c.tipCents, 'groupTipCents');
+    const people = Object.entries(food).map(([id, foodCents]) => ({ id, foodCents }));
+    const split = splitOrderCharges({
+      people,
+      hostId: people[0]!.id,
+      discountCents: 0,
+      taxCents: 0,
+      deliveryCents: 0,
+      serviceFeeCents: 0,
+      tipPercent: c.tipPercent,
+      hostCoversShared: false,
+    });
+    eq(split.tipCents, c.tipCents, 'the order tip is the sum of splitOrderCharges tip_i');
+  });
+}
+
+Deno.test('foodCentsByParticipant: a line naming nobody throws rather than lose its food', () => {
+  let threw = false;
+  try {
+    foodCentsByParticipant([{ group_participant_id: 'p-a', lineTotal: 5 }, { lineTotal: 3 }]);
+  } catch {
+    threw = true;
+  }
+  eq(threw, true);
+});
+
+Deno.test('orderMoneyCents: the row amounts in cents, float traps included', () => {
+  same(orderMoneyCents({ total: 55.73, tax: 3.55, deliveryFee: 4.99, serviceFee: 1.2, tip: 6, discount: 0 }), {
+    total_cents: 5573,
+    tax_cents: 355,
+    delivery_cents: 499,
+    service_fee_cents: 120,
+    tip_cents: 600,
+    discount_cents: 0,
+  });
+  same(orderMoneyCents({ total: 0.29, tax: 1.15, deliveryFee: 0.07, serviceFee: 2.675, tip: 0.57, discount: 0 }), {
+    total_cents: 29,
+    tax_cents: 115,
+    delivery_cents: 7,
+    service_fee_cents: 268,
+    tip_cents: 57,
+    discount_cents: 0,
+  });
+});
+
+/**
+ * A split order priced as index.ts prices one: a group carries no reward, promo, till discount or
+ * gift card, pays by card (the card fee applies) and its tip is groupTipCents of each person's food.
+ */
+function priceSplitOrder(
+  lines: readonly { group_participant_id: string; lineTotal: number }[],
+  o: { taxRate: number; feePercent: number; deliveryFee: number; tipPercent: number },
+) {
+  const food = foodCentsByParticipant(lines);
+  const subtotal = sumMoney(lines.map((l) => l.lineTotal));
+  const serviceFee = cardServiceFeeOf(subtotal, 0, o.feePercent, true);
+  const { taxableBase, tax, discountAmount } = taxOf({ subtotal, loyaltyOff: 0, promoOff: 0, staffDiscount: 0, taxRate: o.taxRate });
+  const tip = groupTipCents(Object.values(food), o.tipPercent) / 100;
+  const orderTotal = orderTotalOf({ taxableBase, deliveryFee: o.deliveryFee, serviceFee, tip, tax, giftCardCredit: 0 });
+  return { food, money: orderMoneyCents({ total: orderTotal, tax, deliveryFee: o.deliveryFee, serviceFee, tip, discount: discountAmount }) };
+}
+
+/** group-orders' split of the 201 answer (money spec 19.3 settlementOwed, first half). */
+function splitAnswer(
+  a: ReturnType<typeof priceSplitOrder>,
+  hostId: string,
+  tipPercent: number,
+  hostCoversShared: boolean,
+) {
+  const people = Object.entries(a.food).map(([id, foodCents]) => ({ id, foodCents }));
+  if (!people.some((p) => p.id === hostId)) people.push({ id: hostId, foodCents: 0 });
+  return splitOrderCharges({
+    people,
+    hostId,
+    discountCents: a.money.discount_cents,
+    taxCents: a.money.tax_cents,
+    deliveryCents: a.money.delivery_cents,
+    serviceFeeCents: a.money.service_fee_cents,
+    tipPercent,
+    hostCoversShared,
+  });
+}
+
+Deno.test('v12.3 split: money spec 4 worked example, priced here, splits into its table', () => {
+  const lines = [
+    { group_participant_id: 'p-a', lineTotal: lineTotal(12.5, 0, 1) },
+    { group_participant_id: 'p-host', lineTotal: lineTotal(20, 0, 1) },
+    { group_participant_id: 'p-b', lineTotal: lineTotal(7.49, 0, 1) },
+  ];
+  const answer = priceSplitOrder(lines, { taxRate: 0.08875, feePercent: 3, deliveryFee: 4.99, tipPercent: 15 });
+  same(answer.money, { total_cents: 5573, tax_cents: 355, delivery_cents: 499, service_fee_cents: 120, tip_cents: 600, discount_cents: 0 });
+  const split = splitAnswer(answer, 'p-host', 15, false);
+  same(split.shares.map((s) => [s.id, s.taxCents, s.deliveryCents, s.serviceFeeCents, s.tipCents, s.totalCents]), [
+    ['p-a', 110, 155, 37, 188, 1740],
+    ['p-host', 179, 251, 61, 300, 2791],
+    ['p-b', 66, 93, 22, 112, 1042],
+  ]);
+  eq(split.totalCents, answer.money.total_cents, 'total');
+  same(splitAnswer(answer, 'p-host', 15, true).shares.map((s) => [s.id, s.totalCents]), [['p-a', 1360], ['p-host', 3398], ['p-b', 815]]);
+});
+
+Deno.test('v12.3 split: 3000 generated group orders split to their total and tip to the cent', () => {
+  const rand = rng(20261222);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+  const RATES = [0, 0.07, 0.0725, 0.08875, 0.1, 0.06625, 0.0825, 0.095];
+  const DELTAS = OPTION_PRICES.filter((p) => p >= 0);
+  const MODES: PayMode[] = ['each_pays', 'host_covers_per_person', 'host_pays_all'];
+  for (let order = 0; order < 3000; order++) {
+    const people = Array.from({ length: 1 + Math.floor(rand() * 8) }, (_, i) => `p-${i}`);
+    const lines = Array.from({ length: 1 + Math.floor(rand() * 12) }, () => ({
+      group_participant_id: pick(people),
+      lineTotal: lineTotal(pick(DISH_PRICES), rand() < 0.5 ? 0 : pick(DELTAS), 1 + Math.floor(rand() * 10)),
+    }));
+    const tipPercent = Math.floor(rand() * 31);
+    const answer = priceSplitOrder(lines, {
+      taxRate: pick(RATES),
+      feePercent: Math.floor(rand() * 301) / 100,
+      deliveryFee: rand() < 0.5 ? 0 : Math.floor(rand() * 1200) / 100,
+      tipPercent,
+    });
+    const what = `order #${order}`;
+    eq(total(Object.values(answer.food)), roundHalfUp(sumMoney(lines.map((l) => l.lineTotal)) * 100), `${what} food`);
+    // The Host may have no lines (an Organizer who only pays).
+    const hostId = rand() < 0.3 ? 'p-host' : pick(people);
+    const split = splitAnswer(answer, hostId, tipPercent, rand() < 0.5);
+    eq(split.totalCents, answer.money.total_cents, `${what} total`);
+    eq(split.tipCents, answer.money.tip_cents, `${what} tip`);
+    const owed = payerAmounts({ shares: split.shares, hostId, mode: pick(MODES), capCents: Math.floor(rand() * 3000) });
+    eq(total(owed.map((o) => o.cents)), answer.money.total_cents, `${what} owed`);
   }
 });

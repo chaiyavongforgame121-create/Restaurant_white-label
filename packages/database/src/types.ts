@@ -4595,6 +4595,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "pay_links_group_participant_fkey"
+            columns: ["group_participant_id"]
+            isOneToOne: false
+            referencedRelation: "group_participants"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "pay_links_installment_id_fkey"
             columns: ["installment_id"]
             isOneToOne: false
@@ -4944,6 +4951,13 @@ export type Database = {
             columns: ["confirmed_by"]
             isOneToOne: false
             referencedRelation: "staff_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_group_participant_fkey"
+            columns: ["group_participant_id"]
+            isOneToOne: false
+            referencedRelation: "group_participants"
             referencedColumns: ["id"]
           },
           {

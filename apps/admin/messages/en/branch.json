@@ -208,5 +208,17 @@
     "uploadHeroImage": "Upload hero image",
     "heroImageHint": "Leave empty to inherit the restaurant-wide image.",
     "effective": "Effective on the storefront: {layout} · {cardStyle}"
+  },
+  "groupOrders": {
+    "title": "Group orders",
+    "on": "Take group orders",
+    "party": "Several rounds in one group (party)",
+    "cutoff": "Close picks this many minutes before",
+    "maxPeople": "Largest group (people)",
+    "bigExtra": "Extra prep for big orders (min)",
+    "bigHint": "A big order has more than 10 portions.",
+    "minOrder": "Minimum group order ({symbol})",
+    "save": "Save group orders",
+    "locked": "Group ordering isn’t on for this restaurant."
   }
 }

@@ -8,8 +8,11 @@
 -- that are cancelled, completed, refunded or out for delivery staying held, patch_branch_settings
 -- refusing a lead or prep time that is not a whole number 0-10080 (after its permission checks,
 -- everything else as before; it still checks the unread lead, for older clients), and the release
--- cron job present exactly once. Section 0 checks what the migration left behind. It expects both
--- migrations applied.
+-- cron job present exactly once. Since 20261219110000_kitchen_release_stock (G2) the release reads
+-- the order's own lead, private.order_lead_min(orders.prep_minutes, settings) (null: the branch
+-- lead), and a held order's lines take their stock at release, not at insert; section 2 pins both
+-- (order_lead_min's own case table is kitchen_release_stock.sql). Section 0 checks what the
+-- migrations left behind. It expects all three migrations applied.
 --
 -- Run it on a LOCAL stack, never on live (rolled-back suites still bloat live indexes and WAL):
 --   supabase db reset   (or apply the migrations), then
@@ -190,6 +193,8 @@ declare
   v_cancelled uuid; v_completed uuid; v_refunded uuid; v_out uuid;
   -- bad (lead 15), bad2 (lead 20) and busy (prep 5 plus busy 10: lead 15).
   v_bad_due uuid; v_bad_early uuid; v_bad2_due uuid; v_bad2_early uuid; v_busy_due uuid; v_busy_early uuid;
+  -- b5 orders with their own prep time of 30 (G2), and one held order with a stock-tracked line.
+  v_own_due uuid; v_own_early uuid; v_stock uuid; v_dish uuid;
   c_patch constant text := 'select public.patch_branch_settings(%L, %L::jsonb) ->> %L';
   c_lead_hint constant text := 'schedule_lead_time_min must be a whole number of minutes from 0 to 10080.';
 begin
@@ -208,9 +213,15 @@ begin
               || has_function_privilege('anon', p.oid, 'execute')::text || ' '
               || has_function_privilege('service_role', p.oid, 'execute')::text
        from pg_proc p where p.oid = 'private.release_scheduled_orders()'::regprocedure));
-  perform pg_temp.expect('release: reads the lead through the resolver, with no raw ::int cast left', 'true false',
-    (select (p.prosrc like '%private.branch_kitchen_lead_min(b.settings)%')::text || ' ' || (regexp_replace(p.prosrc, '--[^' || chr(10) || ']*', '', 'g') like '%::int%')::text
+  perform pg_temp.expect('release: reads the order''s lead through order_lead_min (the branch resolver when null), takes the stock, no raw ::int cast left',
+    'true true false',
+    (select (p.prosrc like '%private.order_lead_min(o.prep_minutes, b.settings)%')::text || ' '
+              || (p.prosrc like '%private.take_stock_for_order(r.id)%')::text || ' '
+              || (regexp_replace(p.prosrc, '--[^' || chr(10) || ']*', '', 'g') like '%::int%')::text
        from pg_proc p where p.oid = 'private.release_scheduled_orders()'::regprocedure));
+  perform pg_temp.expect('order_lead_min: a null prep time falls back to the branch resolver', 'true',
+    (select (p.prosrc like '%private.branch_kitchen_lead_min(p_settings)%')::text
+       from pg_proc p where p.oid = 'private.order_lead_min(integer,jsonb)'::regprocedure));
   perform pg_temp.expect('patch_branch_settings: as live -- postgres, SECURITY DEFINER, search_path pinned, authenticated and service_role only',
     'postgres true search_path=public, pg_temp true false true',
     (select pg_get_userbyid(p.proowner)::text || ' ' || p.prosecdef::text || ' ' || array_to_string(p.proconfig, ',') || ' '
@@ -301,6 +312,20 @@ begin
     -- busy: b5's prep time, let out 10 minutes earlier while busy mode is on.
     v_busy_due   := pg_temp.held_order(v_busy, 'BUSY-DUE', now() + interval '15 minutes');
     v_busy_early := pg_temp.held_order(v_busy, 'BUSY-EARLY', now() + interval '16 minutes');
+    -- b5 orders with their own prep time of 30: out 30 minutes ahead, not 31 (b5's 5 is not read).
+    v_own_due   := pg_temp.held_order(v_b5, 'OWN-DUE', now() + interval '30 minutes');
+    v_own_early := pg_temp.held_order(v_b5, 'OWN-EARLY', now() + interval '31 minutes');
+    update public.orders set prep_minutes = 30 where id in (v_own_due, v_own_early);
+    -- A held booking's line takes nothing at insert and leaves stock_taken null; release takes it.
+    insert into public.menu_items (branch_id, name, price, track_stock, stock_quantity, low_stock_threshold, is_active)
+    values (v_b5, 'Release stock dish', 5, true, 20, 0, true) returning id into v_dish;
+    v_stock := pg_temp.held_order(v_b5, 'STOCK', now() + interval '5 minutes');
+    insert into public.order_items (order_id, menu_item_id, item_name, unit_price, quantity, subtotal)
+    values (v_stock, v_dish, 'Release stock dish', 5, 3, 15);
+    perform pg_temp.expect('stock: a held booking''s line takes nothing at insert (stock 20, stock_taken null)', '20 true',
+      (select mi.stock_quantity::text || ' ' || (oi.stock_taken is null)::text
+         from public.menu_items mi join public.order_items oi on oi.menu_item_id = mi.id
+        where mi.id = v_dish and oi.order_id = v_stock));
 
     perform pg_temp.expect('fixture: every test order starts held', 'held,held,held,held,held,held,held,held,held,held,held,held,held,held,held,held,held',
       pg_temp.held_state(array[v_due, v_early, v_1124, v_missed, v_confirmed, v_preparing, v_ready,
@@ -325,6 +350,13 @@ begin
       pg_temp.held_state(array[v_bad_due, v_bad_early, v_bad2_due, v_bad2_early]));
     perform pg_temp.expect('busy mode: prep 5 plus busy 10 lets a booking out 15 minutes ahead, not 16', 'out,held',
       pg_temp.held_state(array[v_busy_due, v_busy_early]));
+    perform pg_temp.expect('own prep time: an order''s prep_minutes of 30 lets it out 30 minutes ahead, not 31', 'out,held',
+      pg_temp.held_state(array[v_own_due, v_own_early]));
+    perform pg_temp.expect('stock: release takes the held line''s stock and records it (17, one record of 3)', 'out 17 3',
+      (select pg_temp.held_state(array[v_stock]) || ' ' || mi.stock_quantity::text || ' '
+              || (oi.stock_taken -> 0 ->> 'qty')
+         from public.menu_items mi join public.order_items oi on oi.menu_item_id = mi.id
+        where mi.id = v_dish and oi.order_id = v_stock));
     perform pg_temp.expect('outbox: one order_released row for each order let out, none for the rest',
       '1,0,0,1,1,1,1,0,0,0,0,1,0,1,0,1,0',
       pg_temp.released_rows(array[v_due, v_early, v_1124, v_missed, v_confirmed, v_preparing, v_ready,
@@ -344,9 +376,10 @@ begin
 
     -- A second run lets out nothing more and queues no second row.
     perform private.release_scheduled_orders();
-    perform pg_temp.expect('release: a second run changes nothing', 'held,held,held,held,held,held,held,held|1,1,1,1',
-      pg_temp.held_state(array[v_early, v_1124, v_cancelled, v_completed, v_refunded, v_out, v_bad_early, v_busy_early])
-        || '|' || pg_temp.released_rows(array[v_due, v_missed, v_bad_due, v_busy_due]));
+    perform pg_temp.expect('release: a second run changes nothing (and takes no stock twice)', 'held,held,held,held,held,held,held,held,held|1,1,1,1,1,1|17',
+      pg_temp.held_state(array[v_early, v_1124, v_cancelled, v_completed, v_refunded, v_out, v_bad_early, v_busy_early, v_own_early])
+        || '|' || pg_temp.released_rows(array[v_due, v_missed, v_bad_due, v_busy_due, v_own_due, v_stock])
+        || '|' || (select stock_quantity::text from public.menu_items where id = v_dish));
   exception when others then
     perform pg_temp.expect('section 2 ran', 'ok', 'ERR ' || sqlerrm);
   end;

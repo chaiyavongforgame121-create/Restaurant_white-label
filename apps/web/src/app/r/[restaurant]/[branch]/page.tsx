@@ -247,6 +247,8 @@ export default async function MenuPage({ params, searchParams }: Props) {
         // unread status carries a placeholder zone, so the browser still reads the real one then.
         timeZone={status.known ? status.timezone : undefined}
         modifierTree={modifierTree}
+        // The group order button (preview feature, off but at the demo store), from the status read above.
+        groupOrdering={status.features?.group_ordering === true}
       />
     </>
   );

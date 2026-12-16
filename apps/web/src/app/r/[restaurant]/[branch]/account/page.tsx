@@ -1,5 +1,5 @@
 import { storefrontBase } from '@favornoms/database/storefront-path';
-import { resolveTenant, storefrontNames } from '@/lib/tenant';
+import { resolveStorefrontStatus, resolveTenant, storefrontNames } from '@/lib/tenant';
 import { AccountView } from './_components/account-view';
 
 interface Props {
@@ -10,6 +10,8 @@ export default async function AccountPage({ params }: Props) {
   const { restaurant, branch } = await params;
   const tenant = await resolveTenant(restaurant, branch);
   const base = storefrontBase(tenant);
+  // Preview rows (saved cards, group orders): off at every branch but the demo store's.
+  const status = await resolveStorefrontStatus(tenant.branch.id);
   return (
     <AccountView
       base={base}
@@ -17,6 +19,8 @@ export default async function AccountPage({ params }: Props) {
       // The diner's record is per branch, so the profile read is scoped by it —
       // `customers_self_read` alone only narrows to the caller, not to this branch.
       branchId={tenant.branch.id}
+      savedCards={status.features?.saved_cards === true}
+      groupOrders={status.features?.group_ordering === true}
     />
   );
 }

@@ -118,11 +118,16 @@ begin
                  || ' schedule_lead_time_min is not read.%')::text
          from pg_proc p
         where p.oid = to_regprocedure(c_fn)));
-    perform pg_temp.expect('release_scheduled_orders still reads the lead through it, untouched by this migration',
-      'true',
-      (select (p.prosrc like '%private.branch_kitchen_lead_min(b.settings)%')::text
-         from pg_proc p
-        where p.oid = to_regprocedure('private.release_scheduled_orders()')));
+    -- Since 20261219110000_kitchen_release_stock the release reads the order's own lead,
+    -- private.order_lead_min(prep_minutes, settings), which is this resolver when prep_minutes is
+    -- null (every order but big groups and staff edits); its case table is kitchen_release_stock.sql.
+    perform pg_temp.expect('release_scheduled_orders reads the lead through order_lead_min, which falls back to it',
+      'true true',
+      (select (r.prosrc like '%private.order_lead_min(o.prep_minutes, b.settings)%')::text || ' '
+              || (o.prosrc like '%private.branch_kitchen_lead_min(p_settings)%')::text
+         from pg_proc r, pg_proc o
+        where r.oid = to_regprocedure('private.release_scheduled_orders()')
+          and o.oid = to_regprocedure('private.order_lead_min(integer,jsonb)')));
   exception when others then
     perform pg_temp.expect('section 0 ran', 'ok', 'ERR ' || sqlerrm);
   end;

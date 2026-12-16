@@ -1,12 +1,14 @@
-// group-orders' rules with no I/O (docs/phase2/wave2-group-ordering.md §7.3): which dishes a round
-// offers, a person's picks checked and priced exactly as place-order prices them, the budget
-// pre-check and the internal place-order body a locked round is sent as.
+// group-orders' rules with no I/O (docs/phase2/wave2-group-ordering.md §7.3, wave2-money-core.md
+// §19.3): which dishes a round offers, a person's picks checked and priced exactly as place-order
+// prices them, the budget pre-check, the internal place-order body a locked round is sent as, and the
+// card-pay rules (a person's estimated share, the hold step, the guarantee size, the split at submit).
 //
-// Imports only ../_shared/order-pricing.ts, so a pick is priced by the same engine place-order bills
-// with. Pinned by ./group-rules.test.ts (Deno) and packages/shared/src/utils/group-rules-edge.test.ts
-// (Vitest). Through the Management API / MCP, deploy it with index.ts and ../_shared/order-pricing.ts.
+// Imports ../_shared/order-pricing.ts (a pick is priced by the same engine place-order bills with),
+// ../_shared/money-split.ts and ../_shared/payment-policy.ts. Pinned by ./group-rules.test.ts (Deno)
+// and packages/shared/src/utils/group-rules-edge.test.ts (Vitest). Deploy list: see index.ts.
 
 import {
+  cardServiceFeeOf,
   checkSelection,
   type CoreGroup,
   isUuid,
@@ -16,11 +18,23 @@ import {
   type PricedPick,
   picksOf,
   priceSelection,
+  roundHalfUp,
   selectionDelta,
   sumMoney,
+  taxOf,
   unitPrice4,
   // @ts-ignore TS5097: Deno needs the extension; packages/shared's tsc reaches this file through its Vitest pin.
 } from '../_shared/order-pricing.ts';
+import {
+  type Owed,
+  payerAmounts,
+  type PayMode,
+  splitOrderCharges,
+  STRIPE_MIN_CHARGE_CENTS,
+  // @ts-ignore TS5097: as above.
+} from '../_shared/money-split.ts';
+// @ts-ignore TS5097: as above.
+import { guaranteeHoldCents, type Hold, type ParticipantPayState } from '../_shared/payment-policy.ts';
 
 /** A round's menu limit. All three null: the whole menu. */
 export interface RoundLimits {
@@ -272,8 +286,9 @@ const recipientName = (name: string) => [...String(name ?? '').trim()].slice(0, 
  * phone), the round's time is the order's, dishes and combos split, every line tagged with its
  * person. The pickup person is not sent as customer_name (place-order would write it onto the
  * Organizer's record); the ticket shows it from the group. No promo, reward, gift card or tip.
+ * A card claim (money §19.3) adds payment_plan 'split' and the group tip (place-order v12.3).
  */
-export function placeOrderBody(claim: SubmitClaim): Record<string, unknown> {
+export function placeOrderBody(claim: SubmitClaim, split?: { tipPercent: number }): Record<string, unknown> {
   const g = claim.group;
   const dishes = claim.lines.filter((l) => l.menu_item_id != null);
   const combos = claim.lines.filter((l) => l.menu_item_id == null && l.combo_id != null);
@@ -305,5 +320,217 @@ export function placeOrderBody(claim: SubmitClaim): Record<string, unknown> {
     group_order_id: g.id,
     group_round_id: claim.round.id,
     acting_user_id: g.organizer_user_id,
+    ...(split && claim.payment_method === 'card' ? { payment_plan: 'split', group_tip_percent: split.tipPercent } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Card pay (money §19.3). Integer cents throughout.
+
+/** A group's pay rules, from group_orders. capCents: host_covers_per_person's cap (budget_per_person). */
+export interface PayPolicy {
+  mode: 'pay_at_pickup' | PayMode;
+  tipPercent: number;
+  hostCoversShared: boolean;
+  capCents: number | null;
+}
+
+/** group_orders' pay columns as the database gives them (numeric may come as text). */
+export function payPolicyOf(g: {
+  pay_mode: PayPolicy['mode'];
+  tip_percent: number | string | null;
+  host_covers_shared: boolean | null;
+  budget_per_person: number | string | null;
+}): PayPolicy {
+  return {
+    mode: g.pay_mode,
+    tipPercent: Number(g.tip_percent ?? 0),
+    hostCoversShared: g.host_covers_shared === true,
+    capCents: g.budget_per_person == null ? null : roundHalfUp(Number(g.budget_per_person) * 100),
+  };
+}
+
+/** private.group_settings' max_people: branches.settings.group_max_people, a number rounded into 2..100, else 100. */
+export function groupMaxPeople(settings: Record<string, unknown> | null | undefined): number {
+  const v = settings?.group_max_people;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(2, roundHalfUp(v))) : 100;
+}
+
+/**
+ * Pre-lock estimate of one person's owed cents: food, tax at branches.sales_tax_rate, card service fee %,
+ * group tip. Delivery is left out of a Participant's estimate (shared and small; over_hold moves any
+ * excess to the Host). Tax and fee are place-order's own formulas (taxOf, cardServiceFeeOf) on the
+ * round's food. 0 for pay_at_pickup and for anyone the Host covers in full.
+ */
+export function estimateOwedCents(i: {
+  meId: string;
+  hostId: string;
+  foodCents: Record<string, number>;
+  taxRate: number;
+  serviceFeePercent: number;
+  policy: PayPolicy;
+}): number {
+  const mode = i.policy.mode;
+  if (mode === 'pay_at_pickup') return 0;
+  const ids = [...new Set([...Object.keys(i.foodCents), i.hostId, i.meId])];
+  const people = ids.map((id) => ({ id, foodCents: i.foodCents[id] ?? 0 }));
+  const food = people.reduce((a, p) => a + p.foodCents, 0) / 100;
+  const split = splitOrderCharges({
+    people,
+    hostId: i.hostId,
+    discountCents: 0,
+    taxCents: roundHalfUp(taxOf({ subtotal: food, loyaltyOff: 0, promoOff: 0, staffDiscount: 0, taxRate: i.taxRate }).tax * 100),
+    deliveryCents: 0,
+    serviceFeeCents: roundHalfUp(cardServiceFeeOf(food, 0, i.serviceFeePercent, true) * 100),
+    tipPercent: i.policy.tipPercent,
+    hostCoversShared: i.policy.hostCoversShared,
+  });
+  const owed = payerAmounts({ shares: split.shares, hostId: i.hostId, mode, capCents: i.policy.capCents ?? 0 });
+  return owed.find((o) => o.participantId === i.meId)?.cents ?? 0;
+}
+
+/**
+ * The Host's guarantee (§19.3): host modes size it on the budget, budget_total or budget_per_person ×
+ * max_people, with the estimate of a full-budget order the Host pays alone; each_pays (and a host mode
+ * with no budget) on the Organizer's own estimate. guaranteeHoldCents has the floors.
+ */
+export function guaranteeSizeCents(i: {
+  policy: PayPolicy;
+  hostId: string;
+  foodCents: Record<string, number>;
+  taxRate: number;
+  serviceFeePercent: number;
+  budgetPerPerson: number | string | null;
+  budgetTotal: number | string | null;
+  maxPeople: number;
+}): number {
+  const mode = i.policy.mode;
+  if (mode === 'pay_at_pickup') throw new RangeError('pay_mode_invalid');
+  const budgetCents = mode === 'each_pays'
+    ? null
+    : i.budgetTotal != null
+    ? roundHalfUp(Number(i.budgetTotal) * 100)
+    : i.budgetPerPerson != null
+    ? roundHalfUp(Number(i.budgetPerPerson) * 100) * i.maxPeople
+    : null;
+  const base = { meId: i.hostId, hostId: i.hostId, taxRate: i.taxRate, serviceFeePercent: i.serviceFeePercent };
+  const hostEstimateCents = budgetCents == null
+    ? estimateOwedCents({ ...base, foodCents: i.foodCents, policy: i.policy })
+    : estimateOwedCents({ ...base, foodCents: { [i.hostId]: budgetCents }, policy: { ...i.policy, mode: 'host_pays_all' } });
+  return guaranteeHoldCents({ mode, budgetCents, hostEstimateCents });
+}
+
+export type HoldStep = { kind: 'none' | 'create' | 'replace' | 'release' | 'refund' | 'keep' } | { kind: 'update'; cents: number };
+
+/**
+ * What a new owed amount does to a person's newest pre-lock row (§19.3 decision table). Owed under 50
+ * cents: release a live row, refund an early capture, nothing otherwise. A guarantee passes its new
+ * size as the owed amount (its row's amount is the whole hold).
+ */
+export function holdStep(
+  state: ParticipantPayState,
+  row: { amountCents: number; authorizedCents: number | null } | null,
+  newOwedCents: number,
+): HoldStep {
+  const small = newOwedCents < STRIPE_MIN_CHARGE_CENTS;
+  switch (state) {
+    case 'captured_early':
+      return { kind: small ? 'refund' : 'keep' };
+    case 'captured':
+      // Already settled on an order: lock owns it.
+      return { kind: 'keep' };
+    case 'held':
+      if (small) return { kind: 'release' };
+      if (!row || row.authorizedCents == null || newOwedCents > row.authorizedCents) return { kind: 'replace' };
+      return newOwedCents === row.amountCents ? { kind: 'keep' } : { kind: 'update', cents: newOwedCents };
+    case 'authorizing':
+      return { kind: small ? 'release' : 'replace' };
+    case 'declined':
+      return { kind: small ? 'release' : 'create' };
+    default:
+      // none, released, rehold_needed, releasing, refunding, refunded: nothing live to change.
+      return { kind: small ? 'none' : 'create' };
+  }
+}
+
+/** place-order v12.3's `money`: the order row's amounts in integer cents. */
+export interface GroupOrderMoney {
+  total_cents: number;
+  tax_cents: number;
+  delivery_cents: number;
+  service_fee_cents: number;
+  tip_cents: number;
+  discount_cents: number;
+}
+
+/**
+ * Who owes what on the placed order: splitOrderCharges + payerAmounts on the order's own figures
+ * (place-order v12.3's answer); Host = Organizer. A split that does not add up to the row's total
+ * and tip throws split_total_mismatch (the round is then cancelled, never charged wrong).
+ */
+export function settlementOwed(i: {
+  money: GroupOrderMoney;
+  foodByParticipant: Record<string, number>;
+  hostId: string;
+  policy: PayPolicy;
+}): Owed[] {
+  const mode = i.policy.mode;
+  if (mode === 'pay_at_pickup') throw new RangeError('pay_mode_invalid');
+  const ids = [...new Set([...Object.keys(i.foodByParticipant), i.hostId])];
+  const split = splitOrderCharges({
+    people: ids.map((id) => ({ id, foodCents: i.foodByParticipant[id] ?? 0 })),
+    hostId: i.hostId,
+    discountCents: i.money.discount_cents,
+    taxCents: i.money.tax_cents,
+    deliveryCents: i.money.delivery_cents,
+    serviceFeeCents: i.money.service_fee_cents,
+    tipPercent: i.policy.tipPercent,
+    hostCoversShared: i.policy.hostCoversShared,
+  });
+  if (split.totalCents !== i.money.total_cents || split.tipCents !== i.money.tip_cents) throw new Error('split_total_mismatch');
+  return payerAmounts({ shares: split.shares, hostId: i.hostId, mode, capCents: i.policy.capCents ?? 0 });
+}
+
+/** A group's pre-lock payments row as the submit reads it (money as the columns keep it, in dollars). */
+export interface SettlementRow {
+  id: string;
+  group_participant_id: string;
+  status: string;
+  amount: number | string;
+  authorized_amount: number | string | null;
+  release_requested_at: string | null;
+  refund_due: number | string | null;
+  is_guarantee: boolean;
+  captured_early: boolean | null;
+  /** gateway_metadata.amount_refunded (dollars), when Stripe reported one. */
+  amount_refunded: number | string | null;
+  payment_refunds: { amount: number | string; status: string }[] | null;
+}
+
+const toCents = (dollars: number | string | null) => roundHalfUp(Number(dollars ?? 0) * 100);
+
+/**
+ * planSettlement's holds from the group's rows (oldest first, order_id null): open holds (pending or
+ * failed, no release asked) and early captures not being refunded, at what they still hold (amount
+ * less the larger of the refund rows and Stripe's amount_refunded, as payments_lock_split counts it).
+ * Anything else is closing on its own and left out.
+ */
+export function settlementHolds(rows: readonly SettlementRow[]): Hold[] {
+  return rows.flatMap((r) => {
+    const early = r.status === 'completed' && r.captured_early === true && r.refund_due == null;
+    const open = (r.status === 'pending' || r.status === 'failed') && r.release_requested_at == null;
+    if (!early && !open) return [];
+    const auth = r.status === 'pending' && r.authorized_amount != null ? toCents(r.authorized_amount) : 0;
+    const refunded = Math.max(
+      (r.payment_refunds ?? []).filter((f) => f.status === 'pending' || f.status === 'succeeded').reduce((a, f) => a + toCents(f.amount), 0),
+      toCents(r.amount_refunded),
+    );
+    return [{
+      paymentId: r.id,
+      participantId: r.group_participant_id,
+      guarantee: r.is_guarantee,
+      authorizedCents: early || auth <= 0 ? null : auth,
+      capturedEarlyCents: early ? Math.max(0, toCents(r.amount) - refunded) : null,
+    }];
+  });
 }

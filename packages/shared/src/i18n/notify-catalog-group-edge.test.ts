@@ -11,6 +11,7 @@ const placeholders = (text: string) =>
 
 const KEYS = [
   'group_order_cancelled',
+  'group_order_hold_renew',
   'group_order_invite',
   'group_order_locked',
   'group_order_placed',
@@ -24,7 +25,7 @@ const TOKEN = 'ab'.repeat(32);
 const GROUP = '3f0e8a52-7d1c-4a8e-9a8f-0b1c2d3e4f50';
 
 describe('GROUP_CATALOG', () => {
-  it('has the 8 entries', () => {
+  it('has the 9 entries', () => {
     expect(Object.keys(GROUP_CATALOG).sort()).toEqual(KEYS);
   });
 
@@ -58,6 +59,11 @@ describe('GROUP_CATALOG', () => {
     expect(fillTemplate(GROUP_CATALOG.group_order_unpicked.body.th, vars, 'th')).toBe(
       'ยังมี 3 คนที่ยังไม่เลือกใน Sales lunch ปิดรับเวลา Fri 11:00 AM',
     );
+    // The payments worker sends only {group_title, host_rel} (money §19.5).
+    for (const locale of NOTIFY_LOCALES) {
+      const { title, body } = GROUP_CATALOG.group_order_hold_renew;
+      for (const text of [title[locale], body[locale]]) expect(fillTemplate(text, { group_title: 'Sales lunch' }, locale)).not.toMatch(/\{\w+\}|undefined/);
+    }
   });
 });
 

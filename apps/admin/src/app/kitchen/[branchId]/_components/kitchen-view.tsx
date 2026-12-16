@@ -5,16 +5,16 @@ import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  AlertTriangle, ArrowRight, Armchair, BellRing, Bike, CalendarClock, Check, ChefHat, Clock,
-  Flame, LayoutDashboard, Layers, ListChecks, Loader2, Maximize2, Minimize2, MoreVertical, RotateCcw, ShoppingBag, Undo2,
-  UserRound, Volume2, VolumeX, X,
+  AlertTriangle, ArrowRight, Armchair, BellRing, Bike, CalendarClock, Check, ChefHat, ClipboardList, Clock,
+  Flame, LayoutDashboard, Layers, ListChecks, Loader2, Maximize2, Minimize2, Minus, MoreVertical, Plus, RotateCcw, ShoppingBag, Undo2,
+  UserRound, Users, Volume2, VolumeX, X,
 } from 'lucide-react';
 
 import { getBrowserClient } from '@favornoms/database/client';
 import { invokeDispatchDriver, listKitchenStations } from '@favornoms/database/queries';
 import { useRealtime } from '@favornoms/database/realtime';
-import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale, kitchenLeadMin, type DistanceUnit } from '@favornoms/shared';
-import { cn } from '@favornoms/ui';
+import { DEFAULT_UI_LOCALE, intlLocaleFor, isUiLocale, type DistanceUnit } from '@favornoms/shared';
+import { cn, useConfirm } from '@favornoms/ui';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { SignOutIconButton } from '@/components/sign-out';
 import { stationLabel, type KitchenStation } from '@/lib/kitchen-stations';
@@ -24,10 +24,10 @@ import { SUN } from './kitchen-theme';
 import { OpsToggles } from './ops-toggles';
 import {
   ACTIVE_STATUSES, AVAILABILITY_SELECT, KITCHEN_ORDER_SELECT, REMINDER_INTERVAL_MS, agingTierKey, batchGroups,
-  boardHealth, comboParts, deliveryChangedForBoard, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
-  lineMatchesStation, linesInMenuOrder, mergeAvailability, mergeSoldOut, minutesToRelease, overlaySnapshot, parseTimestamp, partMatchesStation,
-  readyClockStartMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stockBadge, toAvailabilityItem,
-  withDishStation, workStartedMs, ALLERGY_RE, parseMods,
+  boardHealth, comboParts, deliveryChangedForBoard, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, groupTicket, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
+  lineMatchesStation, linesByRecipient, linesInMenuOrder, mergeAvailability, mergeSoldOut, minutesToRelease, orderLeadMs, overlaySnapshot, parseTimestamp, partMatchesStation,
+  readyClockStartMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stepPrepMinutes, stockBadge, toAvailabilityItem,
+  withDishStation, workStartedMs, ALLERGY_RE, PREP_STEP_MIN, parseMods,
   type AvailabilityItem, type Delivery, type DriverLite, type Order, type OrderItem, type SoldOutItem, type TierKey,
 } from './kitchen-model';
 import {
@@ -206,9 +206,10 @@ interface Props {
   branchName: string;
   /** The branch's IANA zone, for "sold out until" and booked ("Due") times. */
   branchTimezone: string | null;
-  /** The branch's kitchen lead (kitchenLeadMin) as the server read it: how long before its booked
-   *  time a booking is released to this board. OpsToggles' reads keep it current after that. */
-  initialLeadMin: number;
+  /** The branch's ops settings as the server read them (pickOpsSettings): its kitchen lead, how long
+   *  before its booked time a booking is released to this board, is read from them (orderLeadMs).
+   *  OpsToggles' reads keep them current after that. */
+  initialOpsSettings: Record<string, unknown>;
   /** branches.settings.distance_unit, for the search radius in a dispatch failure. */
   distanceUnit: DistanceUnit;
   initialOrders: Order[];
@@ -233,6 +234,8 @@ interface Props {
    *  and dashboard.view here (a manager who opened the board from the sidebar), never the kitchen
    *  role, who has no back office. */
   dashboardHref: string | null;
+  /** The production page (group ordering), for someone in the back office; null hides the link. */
+  productionHref: string | null;
 }
 
 /** A delivery row as this board holds it. The select (kitchen-model KITCHEN_ORDER_SELECT) names
@@ -256,11 +259,12 @@ function chipText(order: Order, t: Translate): string {
 type AudioState = 'unknown' | 'unsupported' | 'locked' | 'running';
 
 export function KitchenView({
-  branchId, branchName, branchTimezone, initialLeadMin, distanceUnit, initialOrders, initialReadFailed, initialStations,
-  initialDishStations, activeStation, drivers, canAssign, initialSoldOut, initialMenu, dashboardHref,
+  branchId, branchName, branchTimezone, initialOpsSettings, distanceUnit, initialOrders, initialReadFailed, initialStations,
+  initialDishStations, activeStation, drivers, canAssign, initialSoldOut, initialMenu, dashboardHref, productionHref,
 }: Props) {
   const t = useTranslations('kitchen');
   const locale = useLocale();
+  const confirm = useConfirm();
   // Gregorian in Thai too (intlLocaleFor), so a booked time reads as it does on the receipt.
   const intlLocale = intlLocaleFor(isUiLocale(locale) ? locale : DEFAULT_UI_LOCALE);
   // The branch's stations and the ones its dishes use, for the pills and every station label. Read
@@ -502,16 +506,15 @@ export function KitchenView({
      branch is paused. Both come from the settings OpsToggles already reads (and re-reads every
      minute and on focus), because the same keys decide when release_scheduled_orders() fires —
      and a ticket's clock has to start when the cook was meant to start it. Read by the one shared
-     rule (kitchenLeadMin: prep time plus Busy extra) the release job and place-order follow, so a
-     Busy tap here moves the lead at once. It starts from the server's read
-     of the branch: it used to start at 15 until OpsToggles' first read landed, so a board opened
-     at a branch with another lead counted its first seconds against the wrong release time. */
-  const [leadMin, setLeadMin] = React.useState(initialLeadMin);
+     rule (orderLeadMin: the order's own prep time, else prep time plus Busy extra) the release job
+     and place-order follow, so a Busy tap here moves the lead at once. It starts from the server's
+     read of the branch: it used to start at 15 until OpsToggles' first read landed, so a board
+     opened at a branch with another lead counted its first seconds against the wrong release time. */
+  const [opsSettings, setOpsSettings] = React.useState(initialOpsSettings);
   const onSettings = React.useCallback((s: Record<string, unknown>) => {
     setPaused(Boolean(s.orders_paused));
-    setLeadMin(kitchenLeadMin(s));
+    setOpsSettings(s);
   }, []);
-  const leadMs = leadMin * 60_000;
 
   /* fullscreen state mirror */
   React.useEffect(() => {
@@ -1091,6 +1094,43 @@ export function KitchenView({
     showToast(t('toast.recalled', { ticket }), null);
   };
 
+  /* The Scheduled drawer's prep time (set_order_prep_minutes) and "Send to kitchen now"
+     (release_order_now). Both only while the booking is held: a booking already released has been
+     changed elsewhere, so the board reads again. Each is one call, on a tap. */
+  const heldRefused = (message: string, ticket: string) => {
+    if (message.includes('not_held')) {
+      showToast(t('toast.changedElsewhere', { ticket }), null);
+      requestReload(0);
+      return;
+    }
+    showToast(t(errorKey(message, { forbidden: 'toast.updateNotAllowed' }, 'toast.updateFailed'), { ticket }), null);
+  };
+
+  const savePrep = async (order: Order, minutes: number): Promise<boolean> => {
+    const { error } = await supa().rpc('set_order_prep_minutes', { p_order_id: order.id, p_minutes: minutes });
+    if (error) {
+      console.error('kitchen: set_order_prep_minutes failed', error.message);
+      heldRefused(error.message, order.order_number.slice(-4));
+      return false;
+    }
+    markOrderChanged(order.id);
+    setOrders((curr) => curr.map((o) => (o.id === order.id ? { ...o, prep_minutes: minutes } : o)));
+    return true;
+  };
+
+  const sendNow = async (order: Order) => {
+    if (!(await confirm({ title: t('scheduled.sendNowConfirm'), confirmLabel: t('scheduled.sendNow') }))) return;
+    const { error } = await supa().rpc('release_order_now', { p_order_id: order.id });
+    if (error) {
+      console.error('kitchen: release_order_now failed', error.message);
+      heldRefused(error.message, order.order_number.slice(-4));
+      return;
+    }
+    // On the board now, chime and all, as the release job would bring it.
+    markOrderChanged(order.id);
+    setOrders((curr) => curr.map((o) => (o.id === order.id ? { ...o, held: false } : o)));
+  };
+
   /**
    * 86 a dish for the rest of the day.
    *
@@ -1222,17 +1262,18 @@ export function KitchenView({
   // Each booked ticket's clock keeps the lead in force when the board first drew it: the release
   // job let it out under that lead, and a Busy tap afterwards must not age (or rejuvenate) a ticket
   // already being cooked. A ticket not seen yet is read with the current lead. Forgotten once the
-  // ticket leaves the board, so the map stays the size of the board.
+  // ticket leaves the board, so the map stays the size of the board. A ticket with its own prep
+  // time (a big group order) keeps that one: Busy does not move it (orderLeadMs).
   const leadSeenRef = React.useRef(new Map<string, number>());
   {
     const seen = leadSeenRef.current;
     const onBoardIds = new Set(onBoard.map((o) => o.id));
     for (const id of seen.keys()) if (!onBoardIds.has(id)) seen.delete(id);
-    for (const o of onBoard) if (o.scheduled_for && !seen.has(o.id)) seen.set(o.id, leadMs);
+    for (const o of onBoard) if (o.scheduled_for && !seen.has(o.id)) seen.set(o.id, orderLeadMs(o, opsSettings));
   }
   const ticketLead = React.useCallback(
-    (o: { id: string }) => leadSeenRef.current.get(o.id) ?? leadMs,
-    [leadMs],
+    (o: Pick<Order, 'id' | 'prep_minutes'>) => leadSeenRef.current.get(o.id) ?? orderLeadMs(o, opsSettings),
+    [opsSettings],
   );
   const leadMsRef = React.useRef<typeof ticketLead>(ticketLead);
   leadMsRef.current = ticketLead;
@@ -1491,6 +1532,15 @@ export function KitchenView({
               <LayoutDashboard className="h-4 w-4" />{t('header.dashboard')}
             </Link>
           )}
+          {productionHref && (
+            <Link
+              href={productionHref}
+              className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium sm:flex"
+              style={{ background: 'rgba(255,255,255,.24)', color: '#fff' }}
+            >
+              <ClipboardList className="h-4 w-4" />{t('header.production')}
+            </Link>
+          )}
           {scheduled.length > 0 && (
             <button onClick={() => setScheduledOpen(true)} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium max-sm:min-h-touch" style={{ background: 'rgba(255,255,255,.24)' }}>
               <CalendarClock className="h-4 w-4" />{t('header.scheduled', { count: scheduled.length })}
@@ -1565,6 +1615,15 @@ export function KitchenView({
                         style={{ background: SUN.page, color: SUN.text }}
                       >
                         <LayoutDashboard className="h-4 w-4" style={{ color: SUN.muted }} />{t('header.dashboard')}
+                      </Link>
+                    )}
+                    {productionHref && (
+                      <Link
+                        href={productionHref}
+                        className="flex min-h-touch w-full items-center gap-2 rounded-lg px-3 text-sm font-medium"
+                        style={{ background: SUN.page, color: SUN.text }}
+                      >
+                        <ClipboardList className="h-4 w-4" style={{ color: SUN.muted }} />{t('header.production')}
                       </Link>
                     )}
                     <LocaleSwitcher className="flex h-11 w-full rounded-lg border-transparent bg-[#FCF3EA] px-3 text-[#3E2A1E] [&_svg]:text-[#9C8470]" />
@@ -1769,7 +1828,18 @@ export function KitchenView({
         ))}
       </main>
 
-      <AnimatePresence>{scheduledOpen && <ScheduledDrawer orders={scheduled} leadMs={leadMs} fmtDue={fmtDue} onClose={() => setScheduledOpen(false)} />}</AnimatePresence>
+      <AnimatePresence>
+        {scheduledOpen && (
+          <ScheduledDrawer
+            orders={scheduled}
+            leadFor={(o) => orderLeadMs(o, opsSettings)}
+            fmtDue={fmtDue}
+            onSavePrep={savePrep}
+            onSendNow={sendNow}
+            onClose={() => setScheduledOpen(false)}
+          />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {availabilityOpen && (
           <AvailabilityPanel
@@ -1890,7 +1960,11 @@ function OrderCard({
   const ChanIcon = chan.Icon;
   const chip = chipText(order, t);
 
-  const items = order.order_items.filter((it) => lineMatchesStation(it, station));
+  // A Group Order's lines are listed by the person each is for; any other order's as before.
+  const people = linesByRecipient(order, station);
+  // Read off the whole ticket, so a station showing only nameless lines still heads them "Everyone".
+  const byPerson = order.order_items.some((it) => !!it.recipient_name?.trim());
+  const group = groupTicket(order);
   const totalLines = order.order_items.length;
   const doneLines = order.order_items.filter(isLineDone).length;
   const targets = eightySixTargets(order.order_items);
@@ -1984,6 +2058,61 @@ function OrderCard({
     } finally {
       setAsking(false);
     }
+  };
+
+  // One line of the ticket, as it always read; a Group Order lists them under each person.
+  const renderLine = (it: OrderItem) => {
+    const mods = parseMods(it.modifiers);
+    const parts = comboParts(it);
+    const done = isLineDone(it);
+    const tickLabel = done ? t('card.markLineNotDone', { item: it.item_name }) : t('card.markLineDone', { item: it.item_name });
+    return (
+      <div key={it.id} className="mt-1.5 flex items-start gap-2.5">
+        <span className="text-[21px] font-medium leading-none tabular-nums" style={{ color: SUN.qty, opacity: done ? 0.5 : 1 }}>{it.quantity}×</span>
+        <div className="min-w-0 flex-1" style={done ? { opacity: 0.55 } : undefined}>
+          <div className={`text-[15px] font-medium leading-tight ${done ? 'line-through' : ''}`} style={{ color: SUN.text }}>{it.item_name}</div>
+          {/* A combo is cooked as its dishes: list them, each counted for the whole line.
+              Under a station filter, the dishes made elsewhere (or with no station, under a
+              station's own filter) are greyed. */}
+          {parts.length > 0 && (
+            <ul className="mt-0.5">
+              {parts.map((p, i) => {
+                const here = partMatchesStation(p, station);
+                return (
+                  <li key={`${p.menu_item_id ?? p.name}-${i}`} className="text-[13px] leading-snug" style={{ color: here ? SUN.text : SUN.faint }}>
+                    · {p.quantity * it.quantity}× {p.name}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {(mods.length > 0 || it.notes) && (
+            <div className="mt-0.5">
+              {mods.map((m, i) => (
+                <span key={i} className="mr-1 mt-0.5 inline-block rounded-md px-2 py-px text-xs" style={m.remove ? { background: '#FBD9D6', color: '#C0382F' } : { background: '#FCEBCE', color: '#9A6A0A' }}>· {m.label}</span>
+              ))}
+              {it.notes && <span className="mr-1 mt-0.5 inline-block rounded-md px-2 py-px text-xs" style={{ background: '#F1ECE6', color: SUN.muted }}>· {it.notes}</span>}
+            </div>
+          )}
+        </div>
+        {/* Tick a line off. It fills the progress dots above, on every tablet. */}
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onTogglePrep(it); }}
+          aria-label={tickLabel}
+          aria-pressed={done}
+          title={tickLabel}
+          // On a phone the tap area reaches 44px across and 36px down (invisible ::after):
+          // taller would overlap the next line's tick.
+          className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full max-sm:after:absolute max-sm:after:-inset-x-2 max-sm:after:-inset-y-1 max-sm:after:content-['']"
+          style={done
+            ? { background: '#23C16B', color: '#fff', border: '1.5px solid #23C16B' }
+            : { background: 'rgba(255,255,255,.7)', color: 'rgba(0,0,0,.18)', border: '1.5px solid rgba(0,0,0,.18)' }}
+        >
+          <Check className="h-4 w-4" />
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -2086,60 +2215,37 @@ function OrderCard({
         )}
       </div>
 
+      {group && (group.title || group.pickupBy || group.bigOrderPortions != null) && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
+          {group.title && (
+            <span className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-px font-semibold" style={{ background: '#EFE6FB', color: '#5E3A99' }}>
+              <Users className="h-3 w-3 shrink-0" aria-hidden />
+              <span className="truncate">{t('group.badge', { title: group.title })}</span>
+            </span>
+          )}
+          {group.bigOrderPortions != null && (
+            <span className="rounded-md px-1.5 py-px font-semibold" style={{ background: '#FBE1BC', color: '#8A4D00' }}>
+              {t('group.bigOrder', { portions: group.bigOrderPortions })}
+            </span>
+          )}
+          {group.pickupBy && (
+            <span className="font-medium" style={{ color: SUN.text }}>{t('group.pickupBy', { name: group.pickupBy })}</span>
+          )}
+        </div>
+      )}
+
       <div className="mt-1">
-        {items.map((it) => {
-          const mods = parseMods(it.modifiers);
-          const parts = comboParts(it);
-          const done = isLineDone(it);
-          const tickLabel = done ? t('card.markLineNotDone', { item: it.item_name }) : t('card.markLineDone', { item: it.item_name });
-          return (
-            <div key={it.id} className="mt-1.5 flex items-start gap-2.5">
-              <span className="text-[21px] font-medium leading-none tabular-nums" style={{ color: SUN.qty, opacity: done ? 0.5 : 1 }}>{it.quantity}×</span>
-              <div className="min-w-0 flex-1" style={done ? { opacity: 0.55 } : undefined}>
-                <div className={`text-[15px] font-medium leading-tight ${done ? 'line-through' : ''}`} style={{ color: SUN.text }}>{it.item_name}</div>
-                {/* A combo is cooked as its dishes: list them, each counted for the whole line.
-                    Under a station filter, the dishes made elsewhere (or with no station, under a
-                    station's own filter) are greyed. */}
-                {parts.length > 0 && (
-                  <ul className="mt-0.5">
-                    {parts.map((p, i) => {
-                      const here = partMatchesStation(p, station);
-                      return (
-                        <li key={`${p.menu_item_id ?? p.name}-${i}`} className="text-[13px] leading-snug" style={{ color: here ? SUN.text : SUN.faint }}>
-                          · {p.quantity * it.quantity}× {p.name}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {(mods.length > 0 || it.notes) && (
-                  <div className="mt-0.5">
-                    {mods.map((m, i) => (
-                      <span key={i} className="mr-1 mt-0.5 inline-block rounded-md px-2 py-px text-xs" style={m.remove ? { background: '#FBD9D6', color: '#C0382F' } : { background: '#FCEBCE', color: '#9A6A0A' }}>· {m.label}</span>
-                    ))}
-                    {it.notes && <span className="mr-1 mt-0.5 inline-block rounded-md px-2 py-px text-xs" style={{ background: '#F1ECE6', color: SUN.muted }}>· {it.notes}</span>}
-                  </div>
-                )}
+        {byPerson
+          ? people.map((p) => (
+            <div key={p.name ?? '\u0000'} role="group" aria-label={p.name ?? t('group.noName')} className="mt-2 border-t border-dashed pt-1 first:mt-1 first:border-t-0 first:pt-0" style={{ borderColor: SUN.cardBorder }}>
+              <div className="flex items-center gap-1 text-xs font-semibold" style={{ color: SUN.muted }}>
+                <UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{p.name ?? t('group.noName')}</span>
               </div>
-              {/* Tick a line off. It fills the progress dots above, on every tablet. */}
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onTogglePrep(it); }}
-                aria-label={tickLabel}
-                aria-pressed={done}
-                title={tickLabel}
-                // On a phone the tap area reaches 44px across and 36px down (invisible ::after):
-                // taller would overlap the next line's tick.
-                className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full max-sm:after:absolute max-sm:after:-inset-x-2 max-sm:after:-inset-y-1 max-sm:after:content-['']"
-                style={done
-                  ? { background: '#23C16B', color: '#fff', border: '1.5px solid #23C16B' }
-                  : { background: 'rgba(255,255,255,.7)', color: 'rgba(0,0,0,.18)', border: '1.5px solid rgba(0,0,0,.18)' }}
-              >
-                <Check className="h-4 w-4" />
-              </button>
+              {p.lines.map(renderLine)}
             </div>
-          );
-        })}
+          ))
+          : people.flatMap((p) => p.lines).map(renderLine)}
       </div>
 
       {noteRaw && (
@@ -2366,11 +2472,15 @@ function UndoToast({ text, onUndo, onClose }: { text: string; onUndo: (() => voi
   );
 }
 
-function ScheduledDrawer({ orders, leadMs, fmtDue, onClose }: {
+function ScheduledDrawer({ orders, leadFor, fmtDue, onSavePrep, onSendNow, onClose }: {
   orders: Order[];
-  /** The branch's kitchen lead: a booking is released at its booked time minus this. */
-  leadMs: number;
+  /** A booking's kitchen lead in ms: it is released at its booked time minus this (orderLeadMs). */
+  leadFor: (order: Order) => number;
   fmtDue: (iso: string | null | undefined) => string;
+  /** set_order_prep_minutes; true once saved. */
+  onSavePrep: (order: Order, minutes: number) => Promise<boolean>;
+  /** Asks, then release_order_now. */
+  onSendNow: (order: Order) => Promise<void>;
   onClose: () => void;
 }) {
   const t = useTranslations('kitchen');
@@ -2389,33 +2499,121 @@ function ScheduledDrawer({ orders, leadMs, fmtDue, onClose }: {
           <button onClick={onClose} aria-label={t('scheduled.close')} className="ml-auto max-sm:-my-3 max-sm:-mr-3 max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center"><X className="h-5 w-5" /></button>
         </div>
         <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-safe pt-3">
-          {orders.map((o) => {
-            // To the release (booked time − lead), when it reaches the board and chimes. This used
-            // to count to the booked time itself: at 11:00 a 11:30 booking with a 5-minute lead
-            // said "Releases in 30m" and then landed on the board at 11:25.
-            const mins = minutesToRelease(o, leadMs, now);
-            const due = fmtDue(o.scheduled_for);
-            return (
-              <div key={o.id} className="rounded-2xl p-3" style={{ background: SUN.card, border: `1px solid ${SUN.cardBorder}` }}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px]" style={{ color: SUN.faint }}>
-                    #{o.order_number.slice(-4)}
-                    {due && <span className="ml-1.5 font-semibold" style={{ color: SUN.muted }}>{t('card.due', { time: due })}</span>}
-                  </span>
-                  {mins != null && (
-                    <span className="shrink-0 rounded-lg px-2 py-0.5 text-xs font-medium" style={mins <= 10 ? { background: '#FBE1BC', color: '#A85F00' } : { background: '#F1ECE6', color: SUN.muted }}>
-                      {mins === 0 ? t('scheduled.releasingNow') : t('scheduled.releasesIn', { minutes: mins })}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1 text-sm" style={{ color: SUN.text }}>
-                  {o.order_items.map((it) => `${it.quantity}× ${it.item_name}`).join(' · ')}
-                </div>
-              </div>
-            );
-          })}
+          {orders.map((o) => (
+            <ScheduledRow
+              key={o.id}
+              order={o}
+              leadMs={leadFor(o)}
+              now={now}
+              due={fmtDue(o.scheduled_for)}
+              onSavePrep={onSavePrep}
+              onSendNow={onSendNow}
+            />
+          ))}
         </div>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** One booking in the Scheduled drawer: when it reaches the board, its prep time (a stepper, saved
+ *  on Save), and "Send to kitchen now". */
+function ScheduledRow({ order, leadMs, now, due, onSavePrep, onSendNow }: {
+  order: Order;
+  leadMs: number;
+  now: number;
+  due: string;
+  onSavePrep: (order: Order, minutes: number) => Promise<boolean>;
+  onSendNow: (order: Order) => Promise<void>;
+}) {
+  const t = useTranslations('kitchen');
+  // To the release (booked time − lead), when it reaches the board and chimes. This used
+  // to count to the booked time itself: at 11:00 a 11:30 booking with a 5-minute lead
+  // said "Releases in 30m" and then landed on the board at 11:25.
+  const mins = minutesToRelease(order, leadMs, now);
+  const saved = Math.round(leadMs / 60_000);
+  // null until the stepper is touched, so a change made elsewhere shows as it lands.
+  const [draft, setDraft] = React.useState<number | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const minutes = draft ?? saved;
+  const group = groupTicket(order);
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => run(async () => {
+    if (await onSavePrep(order, minutes)) setDraft(null);
+  });
+  const stepBtn = 'grid h-9 w-9 shrink-0 place-items-center rounded-lg disabled:opacity-40 max-sm:h-11 max-sm:w-11';
+  return (
+    <div className="rounded-2xl p-3" style={{ background: SUN.card, border: `1px solid ${SUN.cardBorder}` }}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px]" style={{ color: SUN.faint }}>
+          #{order.order_number.slice(-4)}
+          {due && <span className="ml-1.5 font-semibold" style={{ color: SUN.muted }}>{t('card.due', { time: due })}</span>}
+        </span>
+        {mins != null && (
+          <span className="shrink-0 rounded-lg px-2 py-0.5 text-xs font-medium" style={mins <= 10 ? { background: '#FBE1BC', color: '#A85F00' } : { background: '#F1ECE6', color: SUN.muted }}>
+            {mins === 0 ? t('scheduled.releasingNow') : t('scheduled.releasesIn', { minutes: mins })}
+          </span>
+        )}
+      </div>
+      {group?.title && (
+        <div className="mt-1 text-[11px] font-semibold" style={{ color: '#5E3A99' }}>{t('group.badge', { title: group.title })}</div>
+      )}
+      <div className="mt-1 text-sm" style={{ color: SUN.text }}>
+        {order.order_items.map((it) => `${it.quantity}× ${it.item_name}`).join(' · ')}
+      </div>
+      <div role="group" aria-label={t('scheduled.prep')} className="mt-2.5 flex items-center gap-1.5">
+        <span className="mr-auto text-xs font-medium" style={{ color: SUN.muted }}>{t('scheduled.prep')}</span>
+        <button
+          type="button"
+          disabled={busy || minutes <= 0}
+          onClick={() => setDraft(stepPrepMinutes(minutes, -PREP_STEP_MIN))}
+          aria-label={t('scheduled.prepLess', { minutes: PREP_STEP_MIN })}
+          title={t('scheduled.prepLess', { minutes: PREP_STEP_MIN })}
+          className={stepBtn}
+          style={{ background: SUN.page, color: SUN.text, border: `1px solid ${SUN.cardBorder}` }}
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <output aria-live="polite" className="min-w-[4.5rem] text-center text-sm font-semibold tabular-nums" style={{ color: SUN.text }}>
+          {t('scheduled.prepMin', { minutes })}
+        </output>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setDraft(stepPrepMinutes(minutes, PREP_STEP_MIN))}
+          aria-label={t('scheduled.prepMore', { minutes: PREP_STEP_MIN })}
+          title={t('scheduled.prepMore', { minutes: PREP_STEP_MIN })}
+          className={stepBtn}
+          style={{ background: SUN.page, color: SUN.text, border: `1px solid ${SUN.cardBorder}` }}
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          disabled={busy || minutes === saved}
+          onClick={() => void save()}
+          className="h-9 rounded-lg px-3 text-xs font-semibold disabled:opacity-40 max-sm:h-11"
+          style={{ background: SUN.accentBg, color: SUN.accentTx }}
+        >
+          {t('scheduled.prepSave')}
+        </button>
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(() => onSendNow(order))}
+        className="mt-2 flex w-full items-center justify-center gap-2 rounded-[10px] py-2 text-sm font-medium disabled:opacity-60 max-sm:min-h-touch"
+        style={{ background: 'linear-gradient(135deg,#FF9326,#FF5C5C)', color: '#fff' }}
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flame className="h-4 w-4" />}{t('scheduled.sendNow')}
+      </button>
+    </div>
   );
 }

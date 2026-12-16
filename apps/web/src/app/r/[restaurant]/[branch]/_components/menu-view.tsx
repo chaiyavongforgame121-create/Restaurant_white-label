@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Star,
   Store,
+  Users,
   Utensils,
   X,
 } from 'lucide-react';
@@ -276,9 +277,11 @@ interface MenuViewProps {
   /** Every dish's option groups (listBranchModifierTree), read with the menu so a dish sheet opens
    *  with no request of its own; a live refresh brings a fresh one. Null when the read failed. */
   modifierTree: ModifierTree | null;
+  /** status.features.group_ordering, from the status the page already read: no request of its own. */
+  groupOrdering?: boolean;
 }
 
-export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone, versionsLive = false, modifierTree }: MenuViewProps) {
+export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone, versionsLive = false, modifierTree, groupOrdering = false }: MenuViewProps) {
   const t = useTranslations();
   const canDeliver = canDeliverNow || canScheduleDelivery;
   const pickupNow = pickupOpenNow ?? isOpen;
@@ -485,6 +488,7 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
             canDeliver={canDeliver}
             deliveryOffered={deliveryOffered}
             lockedTableLabel={pinnedTable ? tableLabel(pinnedTable) : null}
+            groupOrdering={groupOrdering}
           />
 
           {closedBanner && (
@@ -679,6 +683,7 @@ function ChannelPicker({
   canDeliver,
   deliveryOffered,
   lockedTableLabel = null,
+  groupOrdering = false,
 }: {
   channel: OrderChannel | null;
   setChannel: (c: OrderChannel) => void;
@@ -687,8 +692,11 @@ function ChannelPicker({
   deliveryOffered: boolean;
   /** Set when the diner scanned a table code — the order type is no longer a choice. */
   lockedTableLabel?: string | null;
+  /** Show the "Group order" button beside the order type (wave2-group-ordering.md §9.5). */
+  groupOrdering?: boolean;
 }) {
   const t = useTranslations();
+  const base = useStorefrontBase();
   // Delivery is dropped from the options entirely rather than shown disabled —
   // a branch that does not deliver does not offer delivery at all, so a greyed
   // "Delivery" tab would only advertise something the customer cannot have.
@@ -712,11 +720,22 @@ function ChannelPicker({
       ) : (
         /* `channel` is null only while OrderTypeGate is covering the page; the
            empty value matches no option, so nothing shows as selected. */
-        <Segmented<string>
-          value={channel ?? ''}
-          onChange={(c) => setChannel(c as OrderChannel)}
-          options={options}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented<string>
+            value={channel ?? ''}
+            onChange={(c) => setChannel(c as OrderChannel)}
+            options={options}
+          />
+          {groupOrdering && (
+            <Link
+              href={`${base}/group/new`}
+              className="focus-ring inline-flex min-h-touch items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-semibold hover:bg-muted"
+            >
+              <Users className="h-4 w-4" aria-hidden />
+              {t('group.entry.start')}
+            </Link>
+          )}
+        </div>
       )}
       {/* Which of the two it is. "This branch does not deliver" is a fact about the
           branch; "not right now" is about today. Saying the wrong one sends the diner

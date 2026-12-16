@@ -24,7 +24,8 @@
     "testSound": "Test sound",
     "voice": "Read new orders aloud",
     "soundHelp": "A chime plays for every new order. It repeats every 30 seconds while a ticket in New has not been accepted. An accepted ticket reminds for up to 2 minutes, or until someone touches the screen. A low tone plays once when a ticket runs late.",
-    "dashboard": "Dashboard"
+    "dashboard": "Dashboard",
+    "production": "Production"
   },
   "stations": {
     "all": "All",
@@ -196,7 +197,14 @@
     "title": "Scheduled · {count}",
     "close": "Close",
     "releasesIn": "Releases in {minutes}m",
-    "releasingNow": "Going to the kitchen now"
+    "releasingNow": "Going to the kitchen now",
+    "prep": "Prep time",
+    "prepMin": "{minutes} min",
+    "prepLess": "{minutes} min less",
+    "prepMore": "{minutes} min more",
+    "prepSave": "Save",
+    "sendNow": "Send to kitchen now",
+    "sendNowConfirm": "Send this order to the kitchen now?"
   },
   "voice": {
     "newOrder": "New order, {channel}, number {ticket}",
@@ -232,5 +240,11 @@
     "markSoldOut": "Mark sold out",
     "markSoldOutItem": "Mark {item} sold out",
     "help": "Sold out lasts until the branch opens tomorrow, or until someone puts the dish back on sale. Stock counts are changed in Inventory, not here."
+  },
+  "group": {
+    "badge": "Group · {title}",
+    "pickupBy": "Pickup: {name}",
+    "bigOrder": "Big order · {portions} portions",
+    "noName": "Everyone"
   }
 }

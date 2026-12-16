@@ -24,7 +24,8 @@
     "testSound": "Probar sonido",
     "voice": "Leer en voz alta los pedidos nuevos",
     "soundHelp": "Suena un aviso con cada pedido nuevo. Se repite cada 30 segundos mientras haya una comanda en Nuevos sin aceptar. Una comanda ya aceptada avisa durante 2 minutos como máximo, o hasta que alguien toque la pantalla. Un tono grave suena una vez cuando una comanda se retrasa.",
-    "dashboard": "Panel"
+    "dashboard": "Panel",
+    "production": "Producción"
   },
   "stations": {
     "all": "Todas",
@@ -196,7 +197,14 @@
     "title": "Programados · {count}",
     "close": "Cerrar",
     "releasesIn": "Pasa a cocina en {minutes} min",
-    "releasingNow": "Pasa a cocina ahora"
+    "releasingNow": "Pasa a cocina ahora",
+    "prep": "Tiempo de preparación",
+    "prepMin": "{minutes} min",
+    "prepLess": "{minutes} min menos",
+    "prepMore": "{minutes} min más",
+    "prepSave": "Guardar",
+    "sendNow": "Enviar a cocina ahora",
+    "sendNowConfirm": "¿Enviar este pedido a la cocina ahora?"
   },
   "voice": {
     "newOrder": "Pedido nuevo, {channel}, número {ticket}",
@@ -232,5 +240,11 @@
     "markSoldOut": "Marcar agotado",
     "markSoldOutItem": "Marcar {item} como agotado",
     "help": "Un plato agotado vuelve a la venta cuando la sucursal abre mañana, o cuando alguien lo vuelve a poner a la venta. El stock se cambia en Inventario, no aquí."
+  },
+  "group": {
+    "badge": "Grupo · {title}",
+    "pickupBy": "Recoge: {name}",
+    "bigOrder": "Pedido grande · {portions} porciones",
+    "noName": "Todos"
   }
 }

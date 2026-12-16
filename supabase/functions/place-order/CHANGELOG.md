@@ -5,6 +5,52 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v12.3 — group split payments: a card group's order is paid by its people's card holds
+//   v12.3 (2026-12-xx): the money area A2 of docs/PHASE-2-ANALYSIS-2026-12-16.md (per-person split
+//        to the cent) and the owner's Q7/Q8 ★ก of docs/PHASE-2-DECISIONS-2026-12-16.md (card holds
+//        at confirm, captured at the cutoff; one tip percent for everyone, remainder cents to the
+//        Host), wired to group ordering. Spec:
+//        docs/phase2/wave2-money-core.md section 19.4 (the lane's slot LANE-GP). SQL half:
+//        20261221100000_money_core (orders.payment_plan, order_payment_outstanding for 'split',
+//        payments_lock_split) and 20261222100000_group_payments (G1 step 2).
+//        - Internal group mode gains two optional fields: payment_plan ('split') and
+//          group_tip_percent (a whole percent 0..30; absent = 0). splitPlanOf() in
+//          ../_shared/order-pricing.ts decides, right after the internal_only check:
+//            400 { error: 'bad_request', field: 'payment_plan' }       either field without the
+//                                                   service-role key, a tip percent without the plan,
+//                                                   or a plan other than 'split'
+//            400 { error: 'bad_request', field: 'payment_method' }     split not paid by 'card'
+//            400 { error: 'bad_request', field: 'group_tip_percent' }  not a whole number 0..30
+//            400 { error: 'bad_request', field: 'group_participant_id' } a line naming nobody (its
+//                                                   food could not be split)
+//            400 { error: 'bad_request', field: 'line_total' }         a person's food below zero
+//                                                   (a negative option bigger than its dish)
+//          A group still pays 'cash' without the plan (v12.2's group_field_refused otherwise);
+//          'transfer' is refused either way.
+//        - With the plan: the card entitlement, readyStripeAccount, the payment matrix ('scheduled'
+//          column) and the 50-cent minimum run as for any storefront card order, and the card fee
+//          applies. tip_amount from the body is ignored: tip = groupTipCents(
+//          foodCentsByParticipant(lines), group_tip_percent) / 100 (../_shared/money-split.ts), so the
+//          order's tip is exactly the sum of the people's tips splitOrderCharges gives them. No
+//          card payments row is written (the people's holds are the payments; nothing to cancel
+//          if it is missing). The order row gets payment_plan 'split' and awaiting_payment true;
+//          payments_lock_split, called by group-orders right after this answer, re-reads it.
+//        - The 201 answer adds group_food_cents ({participant_id: cents}, first-line order; the sum
+//          is the subtotal) and money ({total_cents, tax_cents, delivery_cents, service_fee_cents,
+//          tip_cents, discount_cents}, the amounts written on the row, orderMoneyCents()), so
+//          group-orders splits without reading the order back. payment_id is null.
+//        - v11, v12.0, v12.1 and v12.2 payloads carry neither field: splitPlanOf answers plan null
+//          and every changed line keeps its old value (tip, awaiting_payment, the payments insert,
+//          the cancel on a failed insert, the row and the answer). Pinned by SPLIT_PLAN_CASES (a
+//          body of each version), GROUP_FOOD_CASES, the money spec section 4 worked example priced
+//          here and split by money-split.ts, and 3000 generated group orders whose split adds up to
+//          their total and tip to the cent (../_shared/order-pricing.test.ts); the v11 sweeps pass.
+//        - DEPLOY ORDER: 20261222100000_group_payments applied, then this function, then
+//          group-orders step 2 (v12.3 is inert until a body sends the plan). Management API / MCP
+//          deploy adds ../_shared/money-split.ts (new for place-order; imports nothing): index.ts,
+//          card.ts, kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts,
+//          order-timing.ts, ../_shared/entitlements.ts, ../_shared/order-pricing.ts,
+//          ../_shared/money-split.ts.
 // place-order v12.2 — internal group mode: a locked group round becomes one order; per-order prep time
 //   v12.2 (2026-12-xx): the owner's requests A1 (group core) and A4 (group ordering) of
 //        docs/PHASE-2-ANALYSIS-2026-12-16.md, answered in docs/PHASE-2-DECISIONS-2026-12-16.md line 324

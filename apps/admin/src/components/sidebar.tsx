@@ -148,6 +148,8 @@ export function Sidebar({
     { href: `${base}/deliveries`, label: t('nav.liveDeliveries'), icon: RiderIcon, feature: 'delivery', windDown: 'runsOut', capability: 'delivery.manage', description: t('nav.liveDeliveriesHint') },
     { href: `${base}/menu`, label: t('nav.menu'), icon: ChefHat, capability: 'menu.manage' },
     { href: `/kitchen/${branchId}`, label: t('nav.kitchenDisplay'), icon: Monitor, capability: 'kitchen.access' },
+    // What the kitchen makes on a day, group picks included; only where the restaurant has group ordering.
+    { href: `${base}/production`, label: t('nav.production'), icon: ClipboardList, feature: 'group_ordering', capability: ['kitchen.access', 'reports.view'] },
     { href: `/counter/${branchId}`, label: t('nav.counter'), icon: Store, capability: 'counter.access' },
     // The storefront's menu code: printed and placed by whoever runs the menu.
     { href: `${base}/qr`, label: t('nav.qrCode'), icon: QrCode, capability: 'menu.manage' },

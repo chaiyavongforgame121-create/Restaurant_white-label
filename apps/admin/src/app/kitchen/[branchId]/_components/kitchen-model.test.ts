@@ -13,16 +13,19 @@ import {
   eightySixTargets,
   filterAfterStationsRead,
   fmtTimer,
+  groupTicket,
   heardOnTap,
   isLineDone,
   isOnBoard,
   lateTicketIds,
   lineMatchesStation,
   lineStationKeys,
+  linesByRecipient,
   linesInMenuOrder,
   mergeSoldOut,
   minutesToRelease,
   openingStation,
+  orderLeadMs,
   overlaySnapshot,
   parseComboContents,
   parseMods,
@@ -36,8 +39,10 @@ import {
   stationDeleted,
   stationPills,
   stationStats,
+  stepPrepMinutes,
   withDishStation,
   workStartedMs,
+  KITCHEN_ORDER_SELECT,
   type Delivery,
   type Order,
   type OrderItem,
@@ -638,5 +643,124 @@ describe('option labels', () => {
   it('prices an option with the shared money format', () => {
     expect(parseMods([{ name: 'Extra cheese', price: 1.5 }, { name: 'Big tray', price: 1234 }, 'No onion']).map((m) => m.label))
       .toEqual(['Extra cheese (+$1.50)', 'Big tray (+$1,234.00)', 'No onion']);
+  });
+});
+
+describe('group orders on the board (group spec §10.1)', () => {
+  const line = (id: string, name: string | null, extra: Partial<OrderItem> = {}): OrderItem => ({
+    id, item_name: `Dish ${id}`, quantity: 1, menu_item_id: `m-${id}`, station: 'hot', recipient_name: name, ...extra,
+  });
+
+  it('selects what the ticket needs: the group, its prep time and each line’s person', () => {
+    expect(KITCHEN_ORDER_SELECT).toContain('group_order_id, prep_minutes, group:group_orders(title, kind, organizer_name, pickup_person_name)');
+    expect(KITCHEN_ORDER_SELECT).toMatch(/order_items\([^)]*recipient_name\)/);
+  });
+
+  it('lists lines by person in name order, each in the ticket’s order, and nameless lines last', () => {
+    const o = order({
+      order_items: [
+        line('1', 'Bob'),
+        line('2', null),
+        line('3', ' Ann '),
+        line('4', 'bob ', { quantity: 2 }),
+        line('5', 'Bob'),
+        line('6', 'ก้อย'),
+      ],
+    });
+    const groups = linesByRecipient(o);
+    expect(groups.map((g) => [g.name, g.lines.map((l) => l.id)])).toEqual([
+      ['Ann', ['3']],
+      ['Bob', ['1', '5']],
+      ['bob', ['4']],
+      ['ก้อย', ['6']],
+      [null, ['2']],
+    ]);
+    // The rows' own order does not move anyone.
+    const reversed = linesByRecipient(order({ order_items: [...o.order_items].reverse() }));
+    expect(reversed.map((g) => g.name)).toEqual(['Ann', 'Bob', 'bob', 'ก้อย', null]);
+  });
+
+  it('keeps an ordinary ticket as one nameless list, exactly as it was', () => {
+    const plain = order({ order_items: [line('1', null), line('2', null, { recipient_name: undefined }), line('3', '  ')] });
+    expect(linesByRecipient(plain)).toEqual([{ name: null, lines: plain.order_items }]);
+  });
+
+  it('filters by station inside each person and leaves out a person with nothing there', () => {
+    const o = order({
+      order_items: [line('1', 'Ann'), line('2', 'Ann', { station: 'bar' }), line('3', 'Bob', { station: 'bar' }), line('4', null)],
+    });
+    expect(linesByRecipient(o, 'bar').map((g) => [g.name, g.lines.map((l) => l.id)])).toEqual([
+      ['Ann', ['2']],
+      ['Bob', ['3']],
+    ]);
+    expect(linesByRecipient(o, 'hot').map((g) => [g.name, g.lines.map((l) => l.id)])).toEqual([
+      ['Ann', ['1']],
+      [null, ['4']],
+    ]);
+    expect(linesByRecipient(o, 'dessert')).toEqual([]);
+  });
+
+  it('heads a group ticket with its title and pickup person, and calls it big past 10 portions', () => {
+    const group = { title: 'Sales lunch', kind: 'group', organizer_name: 'Ann', pickup_person_name: 'Joe' };
+    const ten = order({ group_order_id: 'g1', group, order_items: [line('1', 'Ann', { quantity: 4 }), line('2', 'Bob', { quantity: 6 })] });
+    expect(groupTicket(ten)).toEqual({ title: 'Sales lunch', pickupBy: 'Joe', bigOrderPortions: null });
+    const eleven = { ...ten, order_items: [...ten.order_items, line('3', 'Cy')] };
+    expect(groupTicket(eleven)?.bigOrderPortions).toBe(11);
+    // A delivery has no pickup person; a group this account cannot read still counts portions.
+    expect(groupTicket({ ...eleven, channel: 'delivery' })?.pickupBy).toBeNull();
+    expect(groupTicket({ ...eleven, group: null })).toEqual({ title: null, pickupBy: null, bigOrderPortions: 11 });
+    // Any other order, however big, reads as before.
+    expect(groupTicket(order({ order_items: [line('1', null, { quantity: 40 })] }))).toBeNull();
+  });
+
+  it('times a ticket by its own prep time when it has one, Busy or not', () => {
+    const ops = { prep_time_min: 20, busy_extra_prep_min: 10 };
+    expect(orderLeadMs({ prep_minutes: 45 }, ops)).toBe(45 * 60_000);
+    expect(orderLeadMs({ prep_minutes: 0 }, ops)).toBe(0);
+    // None, or one the release job would not read: the branch's lead, Busy included.
+    for (const prep_minutes of [null, undefined, -1, 10_081, 7.5]) expect(orderLeadMs({ prep_minutes }, ops)).toBe(30 * 60_000);
+    expect(orderLeadMs({}, {})).toBe(15 * 60_000);
+
+    // A big group booked for 13:00 with 45 minutes of its own goes to work at 12:15.
+    const booked = order({ created_at: '2026-10-25T09:00:00.000Z', scheduled_for: '2026-10-25T13:00:00.000Z', prep_minutes: 45 });
+    const lead = (o: { prep_minutes?: number | null }) => orderLeadMs(o, ops);
+    expect(workStartedMs(booked, lead)).toBe(Date.parse('2026-10-25T12:15:00Z'));
+    expect(minutesToRelease(booked, orderLeadMs(booked, ops), Date.parse('2026-10-25T12:00:00Z'))).toBe(15);
+    expect(workStartedMs({ ...booked, prep_minutes: null }, lead)).toBe(Date.parse('2026-10-25T12:30:00Z'));
+  });
+
+  it('steps the prep time by 5 within what the database takes', () => {
+    expect(stepPrepMinutes(30, 5)).toBe(35);
+    expect(stepPrepMinutes(3, -5)).toBe(0);
+    expect(stepPrepMinutes(10_080, 5)).toBe(10_080);
+    expect(stepPrepMinutes(12.4, 5)).toBe(17);
+  });
+
+  it('has every new sentence in all four languages, with the same placeholders', () => {
+    const keys: Record<string, string[]> = {
+      'header.production': [],
+      'group.badge': ['title'],
+      'group.pickupBy': ['name'],
+      'group.bigOrder': ['portions'],
+      'group.noName': [],
+      'scheduled.prep': [],
+      'scheduled.prepMin': ['minutes'],
+      'scheduled.prepLess': ['minutes'],
+      'scheduled.prepMore': ['minutes'],
+      'scheduled.prepSave': [],
+      'scheduled.sendNow': [],
+      'scheduled.sendNowConfirm': [],
+    };
+    for (const locale of ['en', 'th', 'es', 'vi']) {
+      const file = path.resolve(__dirname, `../../../../../messages/${locale}/kitchen.json`);
+      const messages = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
+      for (const [key, args] of Object.entries(keys)) {
+        const [section, name] = key.split('.') as [string, string];
+        const text = messages[section]?.[name];
+        expect(typeof text, `${locale} kitchen.${key}`).toBe('string');
+        const found = [...(text as string).matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+        expect(found, `${locale} kitchen.${key}`).toEqual(args);
+      }
+    }
   });
 });

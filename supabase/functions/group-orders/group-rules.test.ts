@@ -4,17 +4,28 @@
 // in packages/shared/src/utils/group-rules-edge.test.ts.
 import { ORDER_PRICING_CASES } from '../_shared/order-pricing.cases.ts';
 import { type CoreGroup, lineTotal } from '../_shared/order-pricing.ts';
+import { participantHoldCents, type ParticipantPayState, planSettlement } from '../_shared/payment-policy.ts';
 import {
   allowedOnRound,
   budgetRefusal,
   type ComboRow,
+  estimateOwedCents,
   type GroupLineIn,
+  groupMaxPeople,
+  type GroupOrderMoney,
+  guaranteeSizeCents,
+  holdStep,
   type MenuItemRow,
   type MenuLookup,
+  type PayPolicy,
+  payPolicyOf,
   placeOrderBody,
   portionsOf,
   priceGroupLines,
   type RoundLimits,
+  settlementHolds,
+  settlementOwed,
+  type SettlementRow,
   type SubmitClaim,
 } from './group-rules.ts';
 
@@ -266,4 +277,216 @@ Deno.test('placeOrderBody: delivery sends the saved address, notes and a capped 
   for (const k of ['promo_code', 'reward_id', 'gift_card_code', 'discount_percent', 'tip_amount', 'customer_locale']) {
     same(k in body, false, k);
   }
+});
+
+Deno.test('placeOrderBody: a card claim goes as the split plan with the group tip; cash never does', () => {
+  const card = { ...claim(), payment_method: 'card' as const };
+  const body = placeOrderBody(card, { tipPercent: 15 });
+  same([body.payment_method, body.payment_plan, body.group_tip_percent], ['card', 'split', 15]);
+  same('payment_plan' in placeOrderBody(claim(), { tipPercent: 15 }), false, 'cash');
+  same('payment_plan' in placeOrderBody(card), false, 'no split context');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Card pay (money §19.3)
+
+const H = id(100);
+const A = id(101);
+const B = id(102);
+const policy = (mode: PayPolicy['mode'], over: Partial<PayPolicy> = {}): PayPolicy => ({ mode, tipPercent: 15, hostCoversShared: false, capCents: null, ...over });
+
+Deno.test('payPolicyOf and groupMaxPeople read the columns and settings as the database does', () => {
+  same(payPolicyOf({ pay_mode: 'host_covers_per_person', tip_percent: 15, host_covers_shared: null, budget_per_person: '12.50' }), {
+    mode: 'host_covers_per_person',
+    tipPercent: 15,
+    hostCoversShared: false,
+    capCents: 1250,
+  });
+  same(payPolicyOf({ pay_mode: 'each_pays', tip_percent: null, host_covers_shared: true, budget_per_person: null }).capCents, null);
+  same([undefined, null, {}, { group_max_people: 1 }, { group_max_people: 150 }, { group_max_people: 7.5 }, { group_max_people: '20' }].map((s) => groupMaxPeople(s as Record<string, unknown>)), [
+    100, 100, 100, 2, 100, 8, 100,
+  ]);
+});
+
+Deno.test('estimateOwedCents per mode: food, tax and card fee by food (floor, rest to the Host), own tip', () => {
+  // Round food 39.99: tax r2(39.99 x 0.0825) = 3.30, fee r2(39.99 x 3%) = 1.20. A: 1250 + 103 + 37 + 188 tip.
+  const est = (p: PayPolicy, foodCents: Record<string, number> = { [A]: 1250, others: 2749 }) =>
+    estimateOwedCents({ meId: A, hostId: 'others', foodCents, taxRate: 0.0825, serviceFeePercent: 3, policy: p });
+  same(est(policy('each_pays')), 1578);
+  same(est(policy('each_pays', { hostCoversShared: true })), 1353, 'host covers shared: food and tax only');
+  same(est(policy('host_covers_per_person', { capCents: 1000 })), 578, 'the part above the cap');
+  same(est(policy('host_covers_per_person', { capCents: 2000 })), 0, 'under the cap');
+  same(est(policy('host_pays_all')), 0);
+  same(est(policy('pay_at_pickup')), 0);
+  same(est(policy('each_pays'), { others: 2749 }), 0, 'no picks yet');
+});
+
+Deno.test('guaranteeSizeCents: each_pays on the own estimate (floor 20.00), host modes on the budget', () => {
+  const size = (p: PayPolicy, over: { food?: Record<string, number>; bpp?: string | null; total?: string | null; max?: number; tax?: number; fee?: number } = {}) =>
+    guaranteeSizeCents({
+      policy: p,
+      hostId: H,
+      foodCents: over.food ?? { [H]: 1000, others: 3000 },
+      taxRate: over.tax ?? 0,
+      serviceFeePercent: over.fee ?? 0,
+      budgetPerPerson: over.bpp ?? null,
+      budgetTotal: over.total ?? null,
+      maxPeople: over.max ?? 100,
+    });
+  same(size(policy('each_pays', { tipPercent: 0 })), 2000, 'floor');
+  same(size(policy('each_pays', { tipPercent: 0 }), { food: { [H]: 5000 } }), 5500, 'own estimate + 10%');
+  same(size(policy('each_pays', { tipPercent: 0 }), { total: '500.00' }), 2000, 'each_pays ignores a budget');
+  // A full-budget order the Host pays alone: 10000 + tax 825 + fee 300 + tip 1000 = 12125, + 10% = 13338.
+  same(size(policy('host_pays_all', { tipPercent: 10 }), { total: '100.00', tax: 0.0825, fee: 3 }), 13338);
+  same(size(policy('host_covers_per_person', { tipPercent: 0, capCents: 1500 }), { bpp: '15.00', max: 4 }), 6600, '15.00 x 4 people');
+  same(size(policy('host_pays_all', { tipPercent: 0 }), { total: '200.00', bpp: '15.00', max: 4 }), 22000, 'budget_total first');
+  same(size(policy('host_pays_all', { tipPercent: 0 })), 4400, 'no budget: the Host covers what is picked');
+  let threw = '';
+  try {
+    size(policy('pay_at_pickup'));
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  same(threw, 'pay_mode_invalid');
+});
+
+Deno.test('holdStep: every state, owed under 50 cents and not', () => {
+  const row = { amountCents: 1000, authorizedCents: 1100 };
+  const rows: [ParticipantPayState, number, string][] = [
+    ['none', 49, 'none'],
+    ['none', 1000, 'create'],
+    ['authorizing', 49, 'release'],
+    ['authorizing', 1000, 'replace'],
+    ['declined', 49, 'release'],
+    ['declined', 1000, 'create'],
+    ['held', 49, 'release'],
+    ['held', 1000, 'keep'],
+    ['held', 1050, 'update:1050'],
+    ['held', 1100, 'update:1100'],
+    ['held', 900, 'update:900'],
+    ['held', 1101, 'replace'],
+    ['releasing', 49, 'none'],
+    ['releasing', 1000, 'create'],
+    ['released', 49, 'none'],
+    ['released', 1000, 'create'],
+    ['rehold_needed', 49, 'none'],
+    ['rehold_needed', 1000, 'create'],
+    ['refunding', 49, 'none'],
+    ['refunding', 1000, 'create'],
+    ['refunded', 49, 'none'],
+    ['refunded', 1000, 'create'],
+    ['captured_early', 49, 'refund'],
+    ['captured_early', 1000, 'keep'],
+    ['captured', 49, 'keep'],
+    ['captured', 1000, 'keep'],
+  ];
+  for (const [state, owed, want] of rows) {
+    const s = holdStep(state, row, owed);
+    same(s.kind === 'update' ? `update:${s.cents}` : s.kind, want, `${state} ${owed}`);
+  }
+  same(holdStep('held', { amountCents: 1000, authorizedCents: null }, 1000).kind, 'replace', 'held without an authorized amount');
+});
+
+// §4's worked example: food H 2000, A 1250, B 749; tax 355; delivery 499; fee 120; tip 15 % (600).
+const MONEY: GroupOrderMoney = { total_cents: 5573, tax_cents: 355, delivery_cents: 499, service_fee_cents: 120, tip_cents: 600, discount_cents: 0 };
+const FOOD = { [A]: 1250, [B]: 749, [H]: 2000 };
+const owedOf = (p: PayPolicy, money = MONEY) => settlementOwed({ money, foodByParticipant: FOOD, hostId: H, policy: p });
+
+Deno.test('settlementOwed: §4 worked example in every card mode', () => {
+  same(owedOf(policy('each_pays')), [{ participantId: A, cents: 1740 }, { participantId: B, cents: 1042 }, { participantId: H, cents: 2791 }]);
+  same(owedOf(policy('each_pays', { hostCoversShared: true })), [
+    { participantId: A, cents: 1360 },
+    { participantId: B, cents: 815 },
+    { participantId: H, cents: 3398 },
+  ]);
+  same(owedOf(policy('host_pays_all')), [{ participantId: H, cents: 5573 }]);
+  same(owedOf(policy('host_covers_per_person', { capCents: 1500 })), [{ participantId: A, cents: 240 }, { participantId: H, cents: 5333 }]);
+  // The Host with no food of their own still settles.
+  same(settlementOwed({ money: { ...MONEY, total_cents: 3094, tax_cents: 176, tip_cents: 300 }, foodByParticipant: { [A]: 1250, [B]: 749 }, hostId: H, policy: policy('each_pays') })
+    .reduce((a, o) => a + o.cents, 0), 3094);
+});
+
+Deno.test('settlementOwed: an order that does not add up is never split', () => {
+  for (const money of [{ ...MONEY, total_cents: 5574 }, { ...MONEY, tip_cents: 599 }]) {
+    let threw = '';
+    try {
+      owedOf(policy('each_pays'), money);
+    } catch (e) {
+      threw = (e as Error).message;
+    }
+    same(threw, 'split_total_mismatch');
+  }
+});
+
+const payRow = (over: Partial<SettlementRow> & { id: string; group_participant_id: string }): SettlementRow => ({
+  status: 'pending',
+  amount: 10,
+  authorized_amount: null,
+  release_requested_at: null,
+  refund_due: null,
+  is_guarantee: false,
+  captured_early: null,
+  amount_refunded: null,
+  payment_refunds: [],
+  ...over,
+});
+
+Deno.test('settlementHolds: open holds and unrefunded early captures, at what they still hold', () => {
+  same(
+    settlementHolds([
+      payRow({ id: id(1), group_participant_id: A, amount: 17.4, authorized_amount: 19.14 }),
+      payRow({ id: id(2), group_participant_id: B }),
+      payRow({ id: id(3), group_participant_id: B, status: 'failed', authorized_amount: 5 }),
+      payRow({ id: id(4), group_participant_id: B, authorized_amount: 11.47, release_requested_at: '2026-12-20T12:00:00Z' }),
+      payRow({
+        id: id(5),
+        group_participant_id: A,
+        status: 'completed',
+        amount: 10.42,
+        captured_early: true,
+        amount_refunded: '3.00',
+        payment_refunds: [{ amount: 2, status: 'succeeded' }, { amount: 1, status: 'failed' }],
+      }),
+      payRow({ id: id(6), group_participant_id: A, status: 'completed', captured_early: true, refund_due: 10 }),
+      payRow({ id: id(7), group_participant_id: A, status: 'voided', authorized_amount: 19.14 }),
+      payRow({ id: id(8), group_participant_id: A, status: 'completed' }),
+      payRow({ id: id(9), group_participant_id: H, is_guarantee: true, amount: 40, authorized_amount: 40 }),
+    ]),
+    [
+      { paymentId: id(1), participantId: A, guarantee: false, authorizedCents: 1914, capturedEarlyCents: null },
+      { paymentId: id(2), participantId: B, guarantee: false, authorizedCents: null, capturedEarlyCents: null },
+      { paymentId: id(3), participantId: B, guarantee: false, authorizedCents: null, capturedEarlyCents: null },
+      { paymentId: id(5), participantId: A, guarantee: false, authorizedCents: null, capturedEarlyCents: 742 },
+      { paymentId: id(9), participantId: H, guarantee: true, authorizedCents: 4000, capturedEarlyCents: null },
+    ],
+  );
+});
+
+Deno.test('settlementOwed feeds planSettlement: collected equals the order total', () => {
+  const sum = (plan: ReturnType<typeof planSettlement>, holds: ReturnType<typeof settlementHolds>) =>
+    plan.captures.reduce((a, c) => a + c.cents, 0) +
+    plan.attach.reduce((a, pid) => a + holds.find((h) => h.paymentId === pid)!.capturedEarlyCents!, 0) -
+    plan.refunds.reduce((a, r) => a + r.cents, 0) +
+    plan.hostShortfallCents +
+    plan.writeOffCents;
+  const guarantee = payRow({ id: id(9), group_participant_id: H, is_guarantee: true, amount: 40, authorized_amount: 40 });
+  // Everyone held at participantHoldCents(owed): each captured at what they owe, the Host from the guarantee.
+  const holds = settlementHolds([
+    payRow({ id: id(1), group_participant_id: A, amount: 17.4, authorized_amount: participantHoldCents(1740) / 100 }),
+    payRow({ id: id(2), group_participant_id: B, amount: 10.42, authorized_amount: participantHoldCents(1042) / 100 }),
+    guarantee,
+  ]);
+  const owed = owedOf(policy('each_pays'));
+  const plan = planSettlement({ owed, holds, hostParticipantId: H });
+  same(plan.captures, [{ paymentId: id(1), cents: 1740 }, { paymentId: id(2), cents: 1042 }, { paymentId: id(9), cents: 2791 }]);
+  same(sum(plan, holds), MONEY.total_cents);
+  // B never confirmed: B's share moves to the Host's guarantee, B's row is released.
+  const noB = settlementHolds([payRow({ id: id(1), group_participant_id: A, amount: 17.4, authorized_amount: 19.14 }), payRow({ id: id(2), group_participant_id: B }), guarantee]);
+  const plan2 = planSettlement({ owed, holds: noB, hostParticipantId: H });
+  same([plan2.captures, plan2.releases, plan2.hostShortfallCents], [[{ paymentId: id(1), cents: 1740 }, { paymentId: id(9), cents: 3833 }], [id(2)], 0]);
+  same(sum(plan2, noB), MONEY.total_cents);
+  // host_pays_all with a small guarantee: the rest by the Host's link.
+  const plan3 = planSettlement({ owed: owedOf(policy('host_pays_all')), holds: settlementHolds([guarantee]), hostParticipantId: H });
+  same([plan3.captures, plan3.hostShortfallCents], [[{ paymentId: id(9), cents: 4000 }], 1573]);
+  same(sum(plan3, settlementHolds([guarantee])), MONEY.total_cents);
 });

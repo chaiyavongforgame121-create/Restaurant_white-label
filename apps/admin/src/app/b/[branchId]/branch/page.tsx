@@ -148,6 +148,7 @@ export default async function BranchPage({ params }: Props) {
       }}
       openingHours={openingHours}
       canUseCard={hasFeature(entitlements, 'card_payment')}
+      groupOrdering={hasFeature(entitlements, 'group_ordering')}
       // Always true past the gate above; kept as a prop so the cards still lock themselves if this
       // page is ever opened wider again.
       canEditSettings={can('branch.settings')}

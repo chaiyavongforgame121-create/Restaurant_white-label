@@ -115,6 +115,23 @@ export const GROUP_CATALOG = {
     },
     cta: 'open',
   },
+  // Money §19.5: the payments worker, when the Host's guarantee would run out before picks close.
+  group_order_hold_renew: {
+    audience: 'customer',
+    title: {
+      en: 'Renew your card hold',
+      es: 'Renueva la retención de tu tarjeta',
+      vi: 'Gia hạn tạm giữ thẻ',
+      th: 'กันวงเงินบัตรใหม่',
+    },
+    body: {
+      en: 'Your card hold for {group_title} ran out before picks close. Open the group to renew it.',
+      es: 'La retención de tu tarjeta para {group_title} venció antes del cierre. Abre el grupo para renovarla.',
+      vi: 'Khoản tạm giữ thẻ cho {group_title} đã hết hạn trước giờ chốt. Mở nhóm để gia hạn.',
+      th: 'วงเงินที่กันไว้สำหรับ {group_title} หมดอายุก่อนปิดรับ เปิดกลุ่มเพื่อกันวงเงินใหม่',
+    },
+    cta: 'open',
+  },
 } as const;
 
 /** A path on the app's own origin ("/x", never "//host" or "/\host"), as notify-catalog's localPath. */

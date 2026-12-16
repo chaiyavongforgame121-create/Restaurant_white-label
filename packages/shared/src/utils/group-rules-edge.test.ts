@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ORDER_PRICING_CASES, type CaseGroup } from '../../../../supabase/functions/_shared/order-pricing.cases';
 import type { CoreGroup } from '../../../../supabase/functions/_shared/order-pricing';
 import * as rules from '../../../../supabase/functions/group-orders/group-rules';
+import { participantHoldCents, planSettlement } from '../../../../supabase/functions/_shared/payment-policy';
 import { modifierDelta, type ModifierGroup, type ModifierSelections } from './modifiers';
 import { lineTotal } from './money';
 
@@ -283,6 +284,13 @@ describe('placeOrderBody', () => {
     expect(JSON.parse(JSON.stringify(body.combos))).toEqual([{ combo_id: id(5), quantity: 1, group_participant_id: id(41), recipient_name: 'Cy' }]);
   });
 
+  it('a card claim goes as the split plan with the group tip; cash never does', () => {
+    const card = { ...claim(), payment_method: 'card' as const };
+    expect(rules.placeOrderBody(card, { tipPercent: 15 })).toMatchObject({ payment_method: 'card', payment_plan: 'split', group_tip_percent: 15 });
+    expect('payment_plan' in rules.placeOrderBody(claim(), { tipPercent: 15 })).toBe(false);
+    expect('group_tip_percent' in rules.placeOrderBody(card)).toBe(false);
+  });
+
   it('pickup omits the address, delivery sends it; no promo, reward, gift card, discount or tip', () => {
     expect('saved_address_id' in rules.placeOrderBody(claim())).toBe(false);
     const delivery = rules.placeOrderBody(claim({ channel: 'delivery', notes: ' Gate 4 ' }));
@@ -290,5 +298,113 @@ describe('placeOrderBody', () => {
     for (const k of ['promo_code', 'reward_id', 'gift_card_code', 'discount_percent', 'tip_amount', 'table_id', 'session_id']) {
       expect(k in delivery, k).toBe(false);
     }
+  });
+});
+
+// Card pay (money §19.3): the same rules the Deno tests pin, run from Node.
+describe('card pay rules', () => {
+  const H = id(100);
+  const A = id(101);
+  const B = id(102);
+  const policy = (mode: rules.PayPolicy['mode'], over: Partial<rules.PayPolicy> = {}): rules.PayPolicy => ({
+    mode,
+    tipPercent: 15,
+    hostCoversShared: false,
+    capCents: null,
+    ...over,
+  });
+  const MONEY: rules.GroupOrderMoney = { total_cents: 5573, tax_cents: 355, delivery_cents: 499, service_fee_cents: 120, tip_cents: 600, discount_cents: 0 };
+  const FOOD = { [A]: 1250, [B]: 749, [H]: 2000 };
+  const owedOf = (p: rules.PayPolicy) => rules.settlementOwed({ money: MONEY, foodByParticipant: FOOD, hostId: H, policy: p });
+
+  it('estimateOwedCents per mode', () => {
+    const est = (p: rules.PayPolicy) =>
+      rules.estimateOwedCents({ meId: A, hostId: 'others', foodCents: { [A]: 1250, others: 2749 }, taxRate: 0.0825, serviceFeePercent: 3, policy: p });
+    expect([
+      est(policy('each_pays')),
+      est(policy('each_pays', { hostCoversShared: true })),
+      est(policy('host_covers_per_person', { capCents: 1000 })),
+      est(policy('host_pays_all')),
+      est(policy('pay_at_pickup')),
+    ]).toEqual([1578, 1353, 578, 0, 0]);
+  });
+
+  it('holdStep: every state', () => {
+    const row = { amountCents: 1000, authorizedCents: 1100 };
+    const step = (state: Parameters<typeof rules.holdStep>[0], owed: number) => {
+      const s = rules.holdStep(state, row, owed);
+      return s.kind === 'update' ? `update:${s.cents}` : s.kind;
+    };
+    const states = ['none', 'authorizing', 'declined', 'held', 'releasing', 'released', 'rehold_needed', 'refunding', 'refunded', 'captured_early', 'captured'] as const;
+    expect(Object.fromEntries(states.map((s) => [s, [step(s, 49), step(s, 1000), step(s, 1050), step(s, 1101)]]))).toEqual({
+      none: ['none', 'create', 'create', 'create'],
+      authorizing: ['release', 'replace', 'replace', 'replace'],
+      declined: ['release', 'create', 'create', 'create'],
+      held: ['release', 'keep', 'update:1050', 'replace'],
+      releasing: ['none', 'create', 'create', 'create'],
+      released: ['none', 'create', 'create', 'create'],
+      rehold_needed: ['none', 'create', 'create', 'create'],
+      refunding: ['none', 'create', 'create', 'create'],
+      refunded: ['none', 'create', 'create', 'create'],
+      captured_early: ['refund', 'keep', 'keep', 'keep'],
+      captured: ['keep', 'keep', 'keep', 'keep'],
+    });
+  });
+
+  it('budget → guarantee size', () => {
+    const size = (p: rules.PayPolicy, i: { bpp?: string; total?: string; max?: number; food?: Record<string, number> }) =>
+      rules.guaranteeSizeCents({
+        policy: p,
+        hostId: H,
+        foodCents: i.food ?? { [H]: 1000 },
+        taxRate: 0.0825,
+        serviceFeePercent: 3,
+        budgetPerPerson: i.bpp ?? null,
+        budgetTotal: i.total ?? null,
+        maxPeople: i.max ?? rules.groupMaxPeople({}),
+      });
+    expect(size(policy('host_pays_all', { tipPercent: 10 }), { total: '100.00' })).toBe(13338);
+    expect(size(policy('host_covers_per_person', { tipPercent: 0, capCents: 1500 }), { bpp: '15.00', max: rules.groupMaxPeople({ group_max_people: 4 }) })).toBe(
+      // 6000 food + 495 tax + 180 fee = 6675, + 10 %
+      7343,
+    );
+    expect(size(policy('each_pays', { tipPercent: 0 }), { total: '500.00' })).toBe(2000);
+  });
+
+  it('settlementOwed: §4 worked example, and its plan collects exactly the order total', () => {
+    expect(owedOf(policy('each_pays'))).toEqual([
+      { participantId: A, cents: 1740 },
+      { participantId: B, cents: 1042 },
+      { participantId: H, cents: 2791 },
+    ]);
+    expect(owedOf(policy('each_pays', { hostCoversShared: true })).map((o) => o.cents)).toEqual([1360, 815, 3398]);
+    expect(() => rules.settlementOwed({ money: { ...MONEY, total_cents: 5574 }, foodByParticipant: FOOD, hostId: H, policy: policy('each_pays') })).toThrow(
+      'split_total_mismatch',
+    );
+    const row = (id_: string, pid: string, auth: number | null, guarantee = false): rules.SettlementRow => ({
+      id: id_,
+      group_participant_id: pid,
+      status: 'pending',
+      amount: 1,
+      authorized_amount: auth,
+      release_requested_at: null,
+      refund_due: null,
+      is_guarantee: guarantee,
+      captured_early: null,
+      amount_refunded: null,
+      payment_refunds: null,
+    });
+    const holds = rules.settlementHolds([
+      row(id(1), A, participantHoldCents(1740) / 100),
+      row(id(2), B, participantHoldCents(1042) / 100),
+      row(id(9), H, 40, true),
+    ]);
+    const plan = planSettlement({ owed: owedOf(policy('each_pays')), holds, hostParticipantId: H });
+    expect(plan.captures).toEqual([
+      { paymentId: id(1), cents: 1740 },
+      { paymentId: id(2), cents: 1042 },
+      { paymentId: id(9), cents: 2791 },
+    ]);
+    expect(plan.captures.reduce((a, c) => a + c.cents, 0) + plan.hostShortfallCents + plan.writeOffCents).toBe(MONEY.total_cents);
   });
 });

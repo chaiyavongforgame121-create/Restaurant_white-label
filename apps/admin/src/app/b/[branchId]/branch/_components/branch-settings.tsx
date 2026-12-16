@@ -23,6 +23,7 @@ import { PaymentMethodsCard } from './payment-methods-card';
 import { CardPaymentsCard, type CardPaymentsAccountRow } from './card-payments-card';
 import type { CardAccountState } from './card-payments-model';
 import { ChannelHoursCard } from './channel-hours-card';
+import { GroupOrdersCard } from './group-orders-card';
 import { DeliveryModeCard } from './delivery-mode-card';
 import { LocationCard } from './location-card';
 import { ScheduledOrdersCard } from './scheduled-orders-card';
@@ -56,6 +57,7 @@ export function BranchSettings({
   canUseCard,
   canEditSettings,
   cardPayments,
+  groupOrdering,
 }: {
   branch: Branch;
   restaurantStorefront: Record<string, unknown> | null;
@@ -84,6 +86,8 @@ export function BranchSettings({
     /** branch.settings: may see the account at all. */
     canView: boolean;
   };
+  /** hasFeature(entitlements, 'group_ordering'). */
+  groupOrdering: boolean;
 }) {
   const t = useTranslations('branch');
   const rawLocale = useLocale();
@@ -353,6 +357,7 @@ export function BranchSettings({
             uploader's included. */}
         <fieldset disabled={!canEditSettings} className="m-0 min-w-0 space-y-5 border-0 p-0">
           <ScheduledOrdersCard branchId={branch.id} settings={branch.settings} />
+          <GroupOrdersCard branchId={branch.id} settings={branch.settings} entitled={groupOrdering} />
 
           {/* Delivery is in the plan at every branch, so its settings are always here: a
               merchant can set fees, radius and hours before switching delivery on, and they
