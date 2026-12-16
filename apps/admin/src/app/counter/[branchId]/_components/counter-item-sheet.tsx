@@ -5,22 +5,24 @@ import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
 import { Minus, Plus } from 'lucide-react';
 import {
+  activeGroups,
   DEFAULT_UI_LOCALE,
   defaultSelections,
+  dishGroups,
   flattenSelections,
   formatCurrency,
   formatUnitPrice,
   isUiLocale,
   modifierDelta,
+  stepOption,
   toggleOption,
   unitPrice4,
   validateSelections,
   type MenuItem,
   type ModifierGroup,
+  type ModifierTree,
   type SelectedModifier,
 } from '@favornoms/shared';
-import { getBrowserClient } from '@favornoms/database/client';
-import { listItemModifierGroups } from '@favornoms/database/queries';
 import { Button, Sheet } from '@favornoms/ui';
 import { lineSubtotal } from './counter-pricing';
 
@@ -28,6 +30,8 @@ interface Props {
   /** The item being configured, or null when the sheet is closed. `price` is what it sells for
    *  right now, happy hour included. */
   item: MenuItem | null;
+  /** The branch's option groups from the page's render; null when that read failed. */
+  modifierTree: ModifierTree | null;
   /** The menu price, when a happy hour has it lower right now. */
   listPrice?: number | null;
   /** The happy hour's name, shown beside the struck-through menu price. */
@@ -54,51 +58,38 @@ interface Props {
  * without leaving the keyboard, because the queue does not stop while a cashier hunts for
  * a button.
  */
-export function CounterItemSheet({ item, listPrice, priceLabel, onClose, onAdd }: Props) {
+export function CounterItemSheet({ item, modifierTree, listPrice, priceLabel, onClose, onAdd }: Props) {
   const t = useTranslations('counter');
   const rawLocale = useLocale();
   const locale = isUiLocale(rawLocale) ? rawLocale : DEFAULT_UI_LOCALE;
-  const [groups, setGroups] = React.useState<ModifierGroup[]>([]);
+  const itemId = item?.id ?? null;
+  // From the page's render, so a tap opens with no request. A refresh (the merchant edited
+  // options) hands in a new tree; picks are kept by option id.
+  const groups = React.useMemo(
+    () => (itemId ? dishGroups(modifierTree, itemId) : []),
+    [modifierTree, itemId],
+  );
+  // A failed tree read still sells at the base price: refusing the sale is worse than a ticket
+  // with no options on it, and place-order judges the line either way.
+  const loadError = !!item && modifierTree === null;
+  // Selection state keeps picks in a group a rule hides again (Bowl -> Burrito -> Bowl brings
+  // the rice back); only the visible groups are priced and sent.
   const [selections, setSelections] = React.useState<Record<string, string[]>>({});
   const [qty, setQty] = React.useState(1);
   const [notes, setNotes] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
-  const [loadError, setLoadError] = React.useState(false);
 
-  // Keyed on the id, not the object: the till hands the sheet a fresh object whenever the menu
-  // or a happy-hour price is re-read, and that must not wipe the options being picked.
-  const itemId = item?.id ?? null;
-  React.useEffect(() => {
-    if (!itemId) return undefined;
-    // A second tap while the first item's groups are in flight must not paint that item's
-    // options over this one.
-    let cancelled = false;
+  // Reset when another dish opens, keyed on the id, not the object: the till hands the sheet a
+  // fresh object whenever the menu or a happy-hour price is re-read, and that must not wipe the
+  // options being picked. Done while rendering so the new dish never paints with the old picks.
+  const [openedFor, setOpenedFor] = React.useState<string | null>(null);
+  if (itemId !== openedFor) {
+    setOpenedFor(itemId);
     setQty(1);
     setNotes('');
-    setGroups([]);
-    setSelections({});
-    setLoadError(false);
-    setLoading(true);
-    void (async () => {
-      try {
-        const rows = await listItemModifierGroups(getBrowserClient(), itemId);
-        if (cancelled) return;
-        setGroups(rows);
-        setSelections(defaultSelections(rows));
-      } catch {
-        if (cancelled) return;
-        // Adding at the base price is still the right fallback -- refusing the sale because
-        // a modifier lookup failed is worse than a ticket with no options on it.
-        setLoadError(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [itemId]);
+    setSelections(defaultSelections(groups));
+  }
 
+  const shown = React.useMemo(() => activeGroups(groups, selections), [groups, selections]);
   const delta = React.useMemo(() => modifierDelta(groups, selections), [groups, selections]);
   const problem = React.useMemo(
     () => validateSelections(groups, selections, locale),
@@ -109,7 +100,16 @@ export function CounterItemSheet({ item, listPrice, priceLabel, onClose, onAdd }
   const unitPrice = unitPrice4((item?.price ?? 0) + delta);
   const lineTotal = lineSubtotal(unitPrice, qty);
   const soldOut = !!item?.outOfStock;
-  const blocked = loading || !!problem || soldOut;
+  const blocked = !!problem || soldOut;
+
+  /** "Required · up to 2", "Required · 2", "Required · 2 to 3", from an active group's limits. */
+  const legend = (g: ModifierGroup) => {
+    const { min_select: min, max_select: max, is_required: required } = g;
+    if (max <= 1) return t(required ? 'item.required' : 'item.optional');
+    if (required && min === max) return t('item.requiredExactly', { n: max });
+    if (required && min > 1) return t('item.requiredRange', { min, max });
+    return t(required ? 'item.requiredUpTo' : 'item.optionalUpTo', { max });
+  };
 
   const commit = React.useCallback(() => {
     if (!item || blocked) return;
@@ -189,46 +189,74 @@ export function CounterItemSheet({ item, listPrice, priceLabel, onClose, onAdd }
               {t('item.loadError')}
             </p>
           )}
-          {loading && <p className="text-muted-foreground text-sm">{t('item.loadingOptions')}</p>}
 
-          {groups.map((g) => {
+          {/* The groups the picks so far show (a rule can reveal or hide one), size first, each
+              with the limits in force: choosing Large turns "up to 1" into "up to 2" in place. */}
+          {shown.map((g) => {
             const picked = selections[g.id] ?? [];
+            const free = g.free_quantity ?? 0;
             return (
               <fieldset key={g.id} className="border-border rounded-2xl border p-3">
                 <legend className="px-1 text-sm font-semibold">
                   {g.name}
-                  <span className="text-muted-foreground ml-2 text-xs font-normal">
-                    {g.max_select > 1
-                      ? t(g.is_required ? 'item.requiredUpTo' : 'item.optionalUpTo', { max: g.max_select })
-                      : t(g.is_required ? 'item.required' : 'item.optional')}
-                  </span>
+                  <span className="text-muted-foreground ml-2 text-xs font-normal">{legend(g)}</span>
+                  {free > 0 && (
+                    <span className="bg-success/10 text-success ml-2 rounded-full px-2 py-0.5 text-xs font-semibold">
+                      {t('item.firstFree', { n: free })}
+                    </span>
+                  )}
                 </legend>
                 <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
                   {g.options.map((o) => {
-                    const on = picked.includes(o.id);
+                    const units = picked.filter((id) => id === o.id).length;
+                    const on = units > 0;
+                    // A counted option: each tap adds one (fast at a till), − takes one off.
+                    const counted =
+                      g.selection_type === 'multiple' && g.kind !== 'size' && (o.max_quantity ?? 1) > 1;
                     return (
-                      <button
-                        key={o.id}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          setSelections((curr) => ({
-                            ...curr,
-                            [g.id]: toggleOption(g, curr, o.id),
-                          }))
-                        }
-                        className={`focus-ring flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm ${
-                          on ? 'border-primary bg-primary/10 font-semibold' : 'border-border bg-card'
-                        }`}
-                      >
-                        <span>{o.name}</span>
-                        {o.price_delta !== 0 && (
-                          <span className="text-muted-foreground shrink-0 tabular-nums">
-                            {o.price_delta > 0 ? '+' : '−'}
-                            {formatCurrency(Math.abs(o.price_delta))}
+                      <div key={o.id} className="flex gap-1.5">
+                        <button
+                          type="button"
+                          // A counted option adds a unit per tap, so it is not a toggle; its ×n is in its name.
+                          aria-pressed={counted ? undefined : on}
+                          onClick={() =>
+                            setSelections((curr) => ({
+                              ...curr,
+                              [g.id]: counted ? stepOption(g, curr, o.id, 1) : toggleOption(g, curr, o.id),
+                            }))
+                          }
+                          className={`focus-ring flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm ${
+                            on ? 'border-primary bg-primary/10 font-semibold' : 'border-border bg-card'
+                          }`}
+                        >
+                          <span>
+                            {o.name}
+                            {counted && units > 0 && (
+                              <span className="bg-primary text-primary-foreground ml-2 rounded-full px-1.5 py-0.5 text-xs tabular-nums">
+                                ×{units}
+                              </span>
+                            )}
                           </span>
+                          {o.price_delta !== 0 && (
+                            <span className="text-muted-foreground shrink-0 tabular-nums">
+                              {o.price_delta > 0 ? '+' : '−'}
+                              {formatCurrency(Math.abs(o.price_delta))}
+                            </span>
+                          )}
+                        </button>
+                        {counted && units > 0 && (
+                          <button
+                            type="button"
+                            aria-label={t('item.removeOne', { name: o.name })}
+                            onClick={() =>
+                              setSelections((curr) => ({ ...curr, [g.id]: stepOption(g, curr, o.id, -1) }))
+                            }
+                            className="focus-ring border-border bg-card hover:bg-muted grid h-11 w-11 shrink-0 place-items-center self-center rounded-xl border"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

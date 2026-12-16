@@ -22,10 +22,11 @@
 
 import {
   comboLineSignature,
+  entryDelta,
+  lineSignature,
   lineTotal,
   MAX_LINE_QUANTITY,
   mergeIdenticalLines,
-  optionLineSignature,
   SERVICE_FEE_MAX_PERCENT,
   sumMoney,
   unitPrice4,
@@ -74,13 +75,17 @@ export function effectivePriceMap(
 
 /**
  * One unit of a dish with its options, to the four decimals place-order stores it at. Not money
- * yet, so never rounded to the cent: a happy-hour $7.995 with a $1.50 option is $9.495.
+ * yet, so never rounded to the cent: a happy-hour $7.995 with a $1.50 option is $9.495. Each
+ * option adds its unit delta times its units that are not free (entryDelta, place-order's entry).
  */
 export function unitPrice(
   basePrice: number,
-  modifiers?: ReadonlyArray<{ price_delta: number | string }> | null,
+  modifiers?: ReadonlyArray<{ price_delta: number | string; quantity?: number; free_quantity?: number }> | null,
 ): number {
-  const delta = (modifiers ?? []).reduce((sum, m) => sum + Number(m.price_delta), 0);
+  const delta = (modifiers ?? []).reduce(
+    (sum, m) => sum + entryDelta({ ...m, price_delta: Number(m.price_delta) }),
+    0,
+  );
   return unitPrice4(Number(basePrice) + delta);
 }
 
@@ -101,24 +106,21 @@ export interface CounterCartLine {
   /** One unit, options included (unitPrice() above). */
   unitPrice: number;
   quantity: number;
-  modifiers?: ReadonlyArray<{ option_id: string }> | null;
+  /** `quantity` absent = one unit (lines rung up before steppers). */
+  modifiers?: ReadonlyArray<{ option_id: string; quantity?: number }> | null;
   notes?: string | null;
 }
 
 /**
- * Which selection a till line is: the dish, the SET of options on it (in any order) and its
- * trimmed note, or the combo and its note. The key place-order consolidates the order on
- * (consolidateOrderLines in @favornoms/shared), so the till merges, quotes and prints lines the
- * way the bill will have them.
+ * Which selection a till line is: the dish, the SET of options on it (in any order) with their
+ * units, and its trimmed note, or the combo and its note. The key place-order consolidates the
+ * order on (consolidateOrderLines in @favornoms/shared), so the till merges, quotes and prints
+ * lines the way the bill will have them. One unit keys as before, so parked carts still fold.
  */
 export function counterLineKey(line: Pick<CounterCartLine, 'kind' | 'menuItemId' | 'modifiers' | 'notes'>): string {
   return line.kind === 'combo'
     ? comboLineSignature(line.menuItemId, line.notes)
-    : optionLineSignature(
-        line.menuItemId,
-        (line.modifiers ?? []).map((m) => m.option_id),
-        line.notes,
-      );
+    : lineSignature(line.menuItemId, line.modifiers ?? [], line.notes);
 }
 
 /**

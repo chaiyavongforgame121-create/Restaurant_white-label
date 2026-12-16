@@ -2,27 +2,36 @@
 
 import * as React from 'react';
 import Image from 'next/image';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Clock, Flame, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  activeGroups,
   defaultSelections,
+  dishGroups,
+  flattenSelections,
   formatCurrency,
   formatUnitPrice,
   lineTotal,
   MAX_LINE_QUANTITY,
+  modifierDelta,
+  stepOption,
+  toggleOption,
   validateSelections,
   type MenuItem,
+  type ModifierGroup,
+  type ModifierSelections,
+  type ModifierTree,
   type UiLocale,
 } from '@favornoms/shared';
-import { Badge, Button, DietaryBadge, QuantityStepper, Sheet } from '@favornoms/ui';
+import { Badge, Button, cn, DietaryBadge, QuantityStepper, Sheet } from '@favornoms/ui';
 import { getBrowserClient } from '@favornoms/database/client';
-import { listItemModifierGroups } from '@favornoms/database/queries';
-import { cartLineKey, cartQuantityOf, useCart, type CartLineModifier } from '@/store/cart';
+import { cartLineKey, cartQuantityOf, useCart } from '@/store/cart';
 import { useRequireAuth } from '@/components/auth/require-auth';
 import { stashPendingAdd } from '@/lib/pending-cart';
 import { resolveRecommendations, type RecommendationRow } from '@/lib/recommendations';
 import { canOptimizeImage } from './combo-sheet';
+import { FavoriteButton } from './favorites';
 import { useSoldOutText } from './sold-out';
 
 interface Props {
@@ -34,48 +43,24 @@ interface Props {
   items: MenuItem[];
   /** Swap the sheet to another item in place (a recommendation tap). */
   onOpenItem: (item: MenuItem) => void;
+  /** The branch's option groups (listBranchModifierTree), read with the menu: the sheet takes the
+   *  dish's groups from it and sends no request of its own for them. Null when that read failed:
+   *  no options, as a failed read showed before, and place-order judges. */
+  modifierTree: ModifierTree | null;
 }
 
-interface ModifierGroup {
-  id: string;
-  name: string;
-  min_select: number;
-  max_select: number;
-  is_required: boolean;
-  selection_type: 'single' | 'multiple';
-  display_order: number;
-  options: ModifierOption[];
+/** A group's picks (a repeated id is one more unit) among the options it still offers. */
+function offeredPicks(group: ModifierGroup, selections: Record<string, string[]>): string[] {
+  return (selections[group.id] ?? []).filter((id) => group.options.some((o) => o.id === id));
 }
 
-interface ModifierOption {
-  id: string;
-  name: string;
-  price_delta: number;
-  is_default: boolean;
-  is_active: boolean;
-}
-
-/** Each dish's option groups, so reopening one is instant. Only successful reads are kept. */
-const groupsCache = new Map<string, ModifierGroup[]>();
-/** Bumped by every clear, so a read that started before it is not stored after it. */
-let cacheGeneration = 0;
-
-/** Drops every cached option group. MenuView calls it on each live refresh of the menu. */
-export function clearItemSheetCache() {
-  groupsCache.clear();
-  cacheGeneration += 1;
-}
-
-export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
+export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }: Props) {
   const t = useTranslations();
   // A value that is not a UiLocale gives English in validateSelections.
   const locale = useLocale() as UiLocale;
+  const reduceMotion = useReducedMotion();
   const [qty, setQty] = React.useState(1);
   const [notes, setNotes] = React.useState('');
-  const [groups, setGroups] = React.useState<ModifierGroup[]>([]);
-  const [selections, setSelections] = React.useState<Record<string, Set<string>>>({});
-  /** The item whose option groups (and default picks) `groups` and `selections` hold. */
-  const [groupsFor, setGroupsFor] = React.useState<string | null>(null);
   const [recommended, setRecommended] = React.useState<RecommendationRow[]>([]);
   const add = useCart((s) => s.add);
   // Adding to the cart requires a signed-in diner; a guest is sent to sign-in
@@ -110,41 +95,9 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
       // Same reason for the scroll: the sheet keeps its offset across a swap, so put the
       // new item's photo back in view instead of leaving the diner at the bottom.
       heroRef.current?.scrollIntoView({ block: 'start' });
-      const showGroups = (groupRows: ModifierGroup[]) => {
-        setGroups(groupRows);
-        // The defaults the counter's sheet starts from too (defaultSelections), so a dish opened
-        // from any card, row or search result, on either surface, starts the same way.
-        const defaults = defaultSelections(groupRows);
-        const init: Record<string, Set<string>> = {};
-        for (const g of groupRows) init[g.id] = new Set(defaults[g.id] ?? []);
-        setSelections(init);
-        setGroupsFor(itemId);
-      };
-      const supabase = getBrowserClient();
-      const hit = groupsCache.get(itemId);
-      if (hit) {
-        showGroups(hit);
-      } else {
-        setGroups([]);
-        setSelections({});
-        setGroupsFor(null);
-        const generation = cacheGeneration;
-        // The same reader as the counter's item sheet, so both show the options in the order the
-        // merchant arranged them. This copy sorted them by price, which shuffled a group whose
-        // options all cost the same. A failed read shows no options, as the inline query did.
-        void listItemModifierGroups(supabase, itemId).then(
-          (groupRows: ModifierGroup[]) => {
-            if (generation === cacheGeneration) groupsCache.set(itemId, groupRows);
-            if (!cancelled) showGroups(groupRows);
-          },
-          (err) => {
-            console.error('[menu-item-sheet] loading option groups failed', err);
-            if (!cancelled) showGroups([]);
-          },
-        );
-      }
-      // Co-purchase recommendations, in the same round trip as the option groups.
-      void supabase
+      // Co-purchase recommendations: the one request opening a dish makes (its option groups came
+      // with the menu).
+      void getBrowserClient()
         .rpc('recommendations_for_item', { p_menu_item_id: itemId, p_limit: 4 })
         .then(({ data: recs }) => {
           if (cancelled) return;
@@ -158,28 +111,41 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
   }, [itemId]);
 
   const view = item ?? cached;
+  const viewId = view?.id ?? null;
   const soldOut = !!view?.outOfStock;
-  // Add waits for this item's options, as the counter's sheet does. Tapped before they arrived it
-  // added the dish with none -- not even a default the diner could see -- so the same dish added
-  // a moment later, with its default picked, landed on a separate line; and it skipped any group
-  // the merchant made required, which place-order does not check.
-  const optionsReady = !!view && groupsFor === view.id;
   // "Sold out until 5:00 PM" for a hand-set 86, in the branch's time zone.
   const soldOutText = useSoldOutText();
 
-  const modDelta = React.useMemo(() => {
-    let sum = 0;
-    for (const g of groups) {
-      const picked = selections[g.id] ?? new Set();
-      for (const optId of picked) {
-        const opt = g.options.find((o) => o.id === optId);
-        if (opt) sum += Number(opt.price_delta);
-      }
-    }
-    return sum;
-  }, [groups, selections]);
+  // The dish's groups in link order, out of the tree the menu page read. A live refresh hands over
+  // a fresh tree, so options and prices follow the merchant's edits while the sheet is open.
+  const groups = React.useMemo(
+    () => (viewId ? dishGroups(modifierTree, viewId) : []),
+    [modifierTree, viewId],
+  );
 
-  // Same rules as before (required minimum, then the maximum), phrased in the interface
+  // The picks, in the counter's shape: per group, a repeated id is one more unit. Each opening of a
+  // dish (a recommendation swap included) starts from its defaults -- the ones the counter's sheet
+  // starts from too -- set during render so no frame shows the last dish's picks or an Add that
+  // would skip a default. Keyed on the open id, like the effect above, so a live refresh keeps them.
+  // Picks in a group a rule hides again stay here (Bowl -> Burrito -> Bowl brings the rice back);
+  // they are not shown, priced or sent.
+  const [picks, setPicks] = React.useState<{ itemId: string | null; selections: Record<string, string[]> }>({
+    itemId: null,
+    selections: {},
+  });
+  if (picks.itemId !== itemId) {
+    // Closing keeps the picks, which the sheet still shows while it animates away.
+    setPicks({ itemId, selections: itemId ? defaultSelections(groups) : picks.selections });
+  }
+  const selections = picks.selections;
+
+  // The groups the picks make visible, size first, each with the limits in force.
+  const active = React.useMemo(() => activeGroups(groups, selections), [groups, selections]);
+
+  // Units in visible groups, less the group's free picks: what place-order adds to one dish.
+  const modDelta = React.useMemo(() => modifierDelta(groups, selections), [groups, selections]);
+
+  // The rules place-order checks (units against the limits in force), phrased in the interface
   // language with the group name exactly as the merchant typed it.
   const validation = React.useMemo(
     () => validateSelections(groups, selections, locale),
@@ -191,26 +157,9 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
     [recommended, items, view?.id],
   );
 
-  // The chosen options, in group order, with the price each adds right now: what goes on the line.
-  const chosen = React.useMemo(() => {
-    const out: CartLineModifier[] = [];
-    for (const g of groups) {
-      const picked = selections[g.id] ?? new Set();
-      for (const optId of picked) {
-        const opt = g.options.find((o) => o.id === optId);
-        if (opt) {
-          out.push({
-            group_id: g.id,
-            group_name: g.name,
-            option_id: opt.id,
-            option_name: opt.name,
-            price_delta: Number(opt.price_delta),
-          });
-        }
-      }
-    }
-    return out;
-  }, [groups, selections]);
+  // The chosen options of the visible groups with their units, free units and today's unit price:
+  // what goes on the line.
+  const chosen = React.useMemo(() => flattenSelections(groups, selections), [groups, selections]);
 
   // How many of exactly this selection the cart already holds: Add lands on that line, and
   // place-order refuses a line above MAX_LINE_QUANTITY. The stepper stops at what still fits, so
@@ -232,26 +181,38 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
   // $7.995 stays $7.995) plus options, times the quantity, rounded to the cent once.
   const total = lineTotal(view.price, modDelta, addQty);
 
-  const toggleOption = (group: ModifierGroup, optId: string) => {
-    setSelections((curr) => {
-      const next = { ...curr };
-      const set = new Set(next[group.id] ?? []);
-      if (group.selection_type === 'single' || group.max_select === 1) {
-        next[group.id] = set.has(optId) ? new Set() : new Set([optId]);
-      } else {
-        if (set.has(optId)) {
-          set.delete(optId);
-        } else if (set.size < group.max_select) {
-          set.add(optId);
-        }
-        next[group.id] = set;
-      }
-      return next;
+  /** One group's new picks, worked out against the limits in force when the tap lands. */
+  const changeGroup = (groupId: string, next: (group: ModifierGroup, s: ModifierSelections) => string[]) =>
+    setPicks((p) => {
+      const group = activeGroups(groups, p.selections).find((g) => g.id === groupId);
+      if (!group) return p;
+      // A pick of an option switched off by a live refresh must not keep taking a place in the group.
+      const s = { ...p.selections, [groupId]: offeredPicks(group, p.selections) };
+      return { ...p, selections: { ...s, [groupId]: next(group, s) } };
     });
+
+  // From the limits in force, so choosing Large turns "Pick 1" into "Pick 2" in place.
+  const pickLabel = (g: ModifierGroup) => {
+    if (g.max_select === 1) return t('menu.pickOne');
+    if (g.is_required && g.min_select === g.max_select) return t('menu.pickExactly', { n: g.max_select });
+    if (g.is_required && g.min_select > 1 && g.min_select < g.max_select) {
+      return t('menu.pickRange', { min: g.min_select, max: g.max_select });
+    }
+    return t('menu.pickUpTo', { max: g.max_select });
   };
 
+  // Only what the merchant filled in; nothing at all when none of it is.
+  const nutrition = [
+    view.servingSize ? t('menu.nutrition.serving', { size: view.servingSize }) : null,
+    view.proteinG != null ? t('menu.nutrition.protein', { n: view.proteinG }) : null,
+    view.carbsG != null ? t('menu.nutrition.carbs', { n: view.carbsG }) : null,
+    view.fatG != null ? t('menu.nutrition.fat', { n: view.fatG }) : null,
+    view.sugarG != null ? t('menu.nutrition.sugar', { n: view.sugarG }) : null,
+    view.sodiumMg != null ? t('menu.nutrition.sodium', { n: view.sodiumMg }) : null,
+  ].filter((line): line is string => !!line);
+
   const handleAdd = () => {
-    if (!optionsReady || validation || soldOut || lineFull) return;
+    if (validation || soldOut || lineFull) return;
     const modifiers = chosen.length > 0 ? chosen : undefined;
     requireAuthThen(
       () => {
@@ -302,7 +263,11 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
       <div className="px-5 pb-32 pt-2 lg:pb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-2xl font-bold leading-tight">{view.name}</h2>
+            {/* The heart renders nothing where no FavoritesProvider is around the sheet. */}
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="font-display text-2xl font-bold leading-tight">{view.name}</h2>
+              <FavoriteButton item={view} variant="inline" />
+            </div>
             {view.description && (
               <p className="mt-1 max-w-prose text-sm text-muted-foreground">{view.description}</p>
             )}
@@ -346,6 +311,13 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
           )}
         </div>
 
+        {nutrition.length > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">{t('menu.nutrition.title')}</span>{' '}
+            {nutrition.join(' · ')}
+          </p>
+        )}
+
         {view.dietaryTags && view.dietaryTags.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {view.dietaryTags.map((tag) => (
@@ -367,65 +339,119 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
           </div>
         )}
 
-        {/* Modifier groups */}
-        {optionsReady && groups.length > 0 && (
-          <div className="mt-6 space-y-5">
-            {groups.map((g) => {
-              const picked = selections[g.id] ?? new Set();
-              return (
-                <fieldset key={g.id} className="space-y-2">
-                  <legend className="flex items-baseline justify-between gap-3">
-                    <span className="font-display text-base font-semibold">
-                      {g.name}
-                      {g.is_required && (
-                        <span className="ml-1 text-xs font-normal text-destructive">{t('menu.required')}</span>
-                      )}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {g.max_select === 1 ? t('menu.pickOne') : t('menu.pickUpTo', { max: g.max_select })}
-                    </span>
-                  </legend>
-                  <div className="space-y-1.5">
-                    {g.options.map((opt) => {
-                      const selected = picked.has(opt.id);
-                      const disabled =
-                        !selected &&
-                        g.selection_type !== 'single' &&
-                        g.max_select > 1 &&
-                        picked.size >= g.max_select;
-                      return (
-                        <label
-                          key={opt.id}
-                          className={`focus-ring flex cursor-pointer items-center justify-between rounded-xl border px-4 py-3 transition ${
-                            selected
-                              ? 'border-primary bg-primary/5'
-                              : 'border-border bg-card hover:border-primary/40'
-                          } ${disabled ? 'opacity-50' : ''}`}
-                        >
-                          <span className="flex items-center gap-3">
-                            <input
-                              type={g.selection_type === 'single' || g.max_select === 1 ? 'radio' : 'checkbox'}
-                              name={`mod-${g.id}`}
-                              checked={selected}
-                              disabled={disabled}
-                              onChange={() => toggleOption(g, opt.id)}
-                              className="h-4 w-4 accent-primary"
-                            />
-                            <span className="text-sm">{opt.name}</span>
+        {/* Modifier groups: the ones the picks make visible, with the limits in force. A group a
+            pick reveals fades in at its place on the dish. */}
+        {groups.length > 0 && (
+          // Keyed on the dish: a recommendation swap shows the new dish's groups at once, not fading.
+          <div key={viewId} className="mt-6 space-y-5">
+            <AnimatePresence initial={false}>
+              {active.map((g) => {
+                const picked = offeredPicks(g, selections);
+                // Radio or checkbox follows the group as the merchant set it, not a limit rule: two
+                // radios of one name cannot both show checked (Large -> Small with 2 meats picked).
+                const own = groups.find((o) => o.id === g.id) ?? g;
+                const radio = own.selection_type === 'single' || own.max_select === 1;
+                const freePicks = g.free_quantity ?? 0;
+                return (
+                  <motion.fieldset
+                    key={g.id}
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: reduceMotion ? 0 : 0.2 }}
+                    className="space-y-2"
+                  >
+                    <legend className="flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span className="font-display text-base font-semibold">
+                        {g.name}
+                        {g.is_required && (
+                          <span className="ml-1 text-xs font-normal text-destructive">{t('menu.required')}</span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                        {freePicks > 0 && (
+                          <span className="rounded-full bg-success/10 px-2 py-0.5 font-semibold text-success">
+                            {t('menu.firstFree', { n: freePicks })}
                           </span>
-                          {Number(opt.price_delta) !== 0 && (
+                        )}
+                        {pickLabel(g)}
+                      </span>
+                    </legend>
+                    <div className={cn('grid gap-1.5', g.options.length > 4 && 'sm:grid-cols-2')}>
+                      {g.options.map((opt) => {
+                        const units = picked.filter((id) => id === opt.id).length;
+                        const delta = Number(opt.price_delta);
+                        // The unit price, also on a stepper row: "+$0.50" each.
+                        const price =
+                          delta !== 0 ? (
                             <span className="text-sm font-semibold tabular-nums">
-                              {Number(opt.price_delta) > 0 ? '+' : ''}
-                              {formatCurrency(Number(opt.price_delta))}
+                              {delta > 0 ? '+' : ''}
+                              {formatCurrency(delta)}
                             </span>
-                          )}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              );
-            })}
+                          ) : null;
+                        if (g.selection_type === 'multiple' && g.kind !== 'size' && (opt.max_quantity ?? 1) > 1) {
+                          // What it can still take: its own cap, and the room the group's max leaves.
+                          const max = Math.min(opt.max_quantity ?? 1, units + Math.max(0, g.max_select - picked.length));
+                          return (
+                            <div
+                              key={opt.id}
+                              role="group"
+                              aria-label={opt.name}
+                              className={`flex items-center justify-between gap-3 rounded-xl border py-1 pl-4 pr-1 transition ${
+                                units > 0 ? 'border-primary bg-primary/5' : 'border-border bg-card'
+                              }`}
+                            >
+                              <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                                <span className="text-sm">{opt.name}</span>
+                                {price}
+                              </span>
+                              <QuantityStepper
+                                value={units}
+                                onChange={(v) =>
+                                  changeGroup(g.id, (group, s) => stepOption(group, s, opt.id, v > units ? 1 : -1))
+                                }
+                                min={0}
+                                max={max}
+                                size="md"
+                              />
+                            </div>
+                          );
+                        }
+                        const selected = units > 0;
+                        const disabled =
+                          !selected &&
+                          g.selection_type !== 'single' &&
+                          g.max_select > 1 &&
+                          picked.length >= g.max_select;
+                        return (
+                          <label
+                            key={opt.id}
+                            className={`focus-ring flex cursor-pointer items-center justify-between rounded-xl border px-4 py-3 transition ${
+                              selected
+                                ? 'border-primary bg-primary/5'
+                                : 'border-border bg-card hover:border-primary/40'
+                            } ${disabled ? 'opacity-50' : ''}`}
+                          >
+                            <span className="flex items-center gap-3">
+                              <input
+                                type={radio ? 'radio' : 'checkbox'}
+                                name={`mod-${g.id}`}
+                                checked={selected}
+                                disabled={disabled}
+                                onChange={() => changeGroup(g.id, (group, s) => toggleOption(group, s, opt.id))}
+                                className="h-4 w-4 accent-primary"
+                              />
+                              <span className="text-sm">{opt.name}</span>
+                            </span>
+                            {price}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </motion.fieldset>
+                );
+              })}
+            </AnimatePresence>
           </div>
         )}
 
@@ -528,7 +554,7 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem }: Props) {
             size="xl"
             fullWidth
             onClick={handleAdd}
-            disabled={!optionsReady || !!validation || soldOut || lineFull}
+            disabled={!!validation || soldOut || lineFull}
           >
             {soldOut && view
               ? soldOutText.label(view)

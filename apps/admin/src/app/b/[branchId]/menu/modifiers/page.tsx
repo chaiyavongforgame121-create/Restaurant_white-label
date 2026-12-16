@@ -23,7 +23,9 @@ export default async function ModifiersPage({ params }: Props) {
       .from('modifier_groups')
       .select(
         `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
-         modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at)`,
+         kind, free_quantity,
+         modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+           modifier_option_rules(id, target_group_id, effect, min_select, max_select))`,
       )
       .eq('branch_id', branchId)
       // The library only. A dish's own copy of a group, or a group made in its editor, belongs to

@@ -141,9 +141,9 @@
   },
   "quote": {
     "calculating": "Calculando el envío…",
-    "distanceFee": "A {distance} mi · envío {fee}",
-    "distanceFeeEta": "A {distance} mi · envío {fee} · llega en unos {minutes} min",
-    "outOfRangeMax": "Lo sentimos, esta dirección está fuera del área de entrega (máx. {max} mi).",
+    "distanceFee": "A {distance} · envío {fee}",
+    "distanceFeeEta": "A {distance} · envío {fee} · llega en unos {minutes} min",
+    "outOfRangeMax": "Lo sentimos, esta dirección está fuera del área de entrega (máx. {max}).",
     "notSold": "Esta sucursal no ofrece entrega a domicilio. Elige recoger en tienda.",
     "pickSuggestion": "Elige tu dirección de las sugerencias para confirmar la entrega y ver el costo exacto."
   },
@@ -230,6 +230,6 @@
     "loadFailedOnly": "No se pudo cargar el formulario de tarjeta; puede pasar si un script está bloqueado o la conexión es débil. Recarga la página para volver a intentarlo.",
     "declinedTryAnother": "No se cobró tu tarjeta y no se hizo ningún pedido: {reason} Prueba con otra tarjeta o elige otra forma de pago.",
     "startFailedTryAnother": "No se pudo iniciar el pago con tarjeta, así que no se cobró nada ni se hizo ningún pedido. Inténtalo de nuevo o elige otra forma de pago.",
-    "belowMinimumTip": "Los pagos con tarjeta deben ser de al menos $0.50. Elige “Sin propina” o una propina que lleve el total a $0.50 o más."
+    "belowMinimumTip": "Los pagos con tarjeta deben ser de al menos {minimum}. Elige “Sin propina” o una propina que lleve el total a {minimum} o más."
   }
 }

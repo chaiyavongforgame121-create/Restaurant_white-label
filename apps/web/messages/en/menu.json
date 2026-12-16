@@ -39,5 +39,17 @@
   "required": "required",
   "pickOne": "Pick 1",
   "pickUpTo": "Pick up to {max}",
+  "pickExactly": "Pick {n}",
+  "pickRange": "Pick {min} to {max}",
+  "firstFree": "First {n} free",
+  "nutrition": {
+    "title": "Nutrition",
+    "serving": "Serving {size}",
+    "protein": "Protein {n} g",
+    "carbs": "Carbs {n} g",
+    "fat": "Fat {n} g",
+    "sugar": "Sugar {n} g",
+    "sodium": "Sodium {n} mg"
+  },
   "whatsIncluded": "What's included"
 }

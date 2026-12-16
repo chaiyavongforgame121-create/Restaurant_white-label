@@ -122,7 +122,16 @@ describe('orderLinesFromCart', () => {
       line({ id: 'l4' }),
     ]);
     expect(sent.items).toEqual([
-      { menu_item_id: SET_A, quantity: 3, notes: undefined, modifier_option_ids: ['egg', 'rice'] },
+      {
+        menu_item_id: SET_A,
+        quantity: 3,
+        notes: undefined,
+        modifier_option_ids: ['egg', 'rice'],
+        modifier_selections: [
+          { option_id: 'egg', quantity: 1 },
+          { option_id: 'rice', quantity: 1 },
+        ],
+      },
       { menu_item_id: SET_A, quantity: 1, notes: 'no chili', modifier_option_ids: [] },
       { menu_item_id: SET_A, quantity: 1, notes: undefined, modifier_option_ids: [] },
     ]);

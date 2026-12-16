@@ -11,21 +11,24 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowDown, ArrowUp, Layers, Tag, UtensilsCrossed } from 'lucide-react';
+import { ArrowDown, ArrowUp, Heart, Layers, Tag, UtensilsCrossed } from 'lucide-react';
 import { Card } from '@favornoms/ui';
 import { formatCurrency } from '@favornoms/shared';
 import { Kpi } from './kpi';
-import { Caption, EmptyNote, SectionFrame } from './section-frame';
-import type { MenuReport, SectionResult } from './report-queries';
+import { Caption, EmptyNote, ErrorDetail, SectionFrame } from './section-frame';
+import type { FavoriteCount, MenuReport, SectionResult } from './report-queries';
 
 type ItemSort = 'revenue' | 'quantity' | 'orders' | 'name';
 
 export function SectionMenu({
   result,
   currency,
+  favorites,
 }: {
   result: SectionResult<MenuReport>;
   currency: string;
+  /** Hearts on each dish right now (get_item_favorite_counts); not bound to the range. */
+  favorites?: SectionResult<FavoriteCount[]>;
 }) {
   const t = useTranslations('reports.menu');
   const data = result.data;
@@ -254,9 +257,48 @@ export function SectionMenu({
               <Caption>{t('promosCaption')}</Caption>
             </Card>
           </div>
+
+          {favorites && <FavoritesCard result={favorites} />}
         </>
       ) : null}
     </SectionFrame>
+  );
+}
+
+function FavoritesCard({ result }: { result: SectionResult<FavoriteCount[]> }) {
+  const t = useTranslations('marketing.favorites');
+  const top = (result.data ?? []).slice(0, 10);
+  return (
+    <Card className="mt-4 p-5">
+      <h3 className="flex items-center gap-2 font-display text-lg font-semibold">
+        <Heart className="h-4 w-4 text-primary" /> {t('reportTitle')}
+      </h3>
+      {result.error ? (
+        <ErrorDetail error={result.error} />
+      ) : top.length === 0 ? (
+        <EmptyNote>{t('none')}</EmptyNote>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted-foreground">
+                <th className="pb-1 font-normal">{t('colDish')}</th>
+                <th className="pb-1 text-right font-normal">{t('colFavorites')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {top.map((f) => (
+                <tr key={f.menu_item_id} className="border-t border-border">
+                  <td className="max-w-[16rem] truncate py-1.5 pr-2 font-medium">{f.name}</td>
+                  <td className="py-1.5 text-right font-semibold tabular-nums">{f.favorites}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Caption>{t('reportCaption')}</Caption>
+    </Card>
   );
 }
 

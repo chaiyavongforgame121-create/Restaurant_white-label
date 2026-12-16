@@ -29,14 +29,6 @@ export function bearingDeg(a: LatLng, b: LatLng): number {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-export function kmToMiles(km: number): number {
-  return km * 0.621371;
-}
-
-export function formatMiles(km: number): string {
-  return `${kmToMiles(km).toFixed(1)} mi`;
-}
-
 export function isValidLatLng(p: Partial<LatLng> | null | undefined): p is LatLng {
   return (
     !!p &&

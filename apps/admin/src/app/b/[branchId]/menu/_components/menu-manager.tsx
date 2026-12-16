@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChefHat, Copy, Edit3, FileSpreadsheet, LayoutGrid, Move, Plus, Save, Tags, Trash2 } from 'lucide-react';
+import { ChefHat, Copy, Edit3, FileSpreadsheet, Heart, LayoutGrid, Move, Plus, Save, Tags, Trash2 } from 'lucide-react';
 import type { MenuCategory, MenuItem } from '@favornoms/shared';
 import { DEFAULT_UI_LOCALE, formatCurrency, isUiLocale } from '@favornoms/shared';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -86,6 +86,8 @@ interface Props {
   timezone: string;
   /** branches.settings.currency. */
   currency: string;
+  /** Diners who saved each dish as a favorite (get_item_favorite_counts); {} when that read failed. */
+  favoriteCounts?: Record<string, number>;
 }
 
 /** Logs the raw failure and returns the translated message the merchant sees instead. */
@@ -105,6 +107,7 @@ export function MenuManager({
   stations: initStations,
   timezone,
   currency,
+  favoriteCounts = {},
 }: Props) {
   const t = useTranslations('menu');
   const rawLocale = useLocale();
@@ -472,6 +475,7 @@ export function MenuManager({
                             busy={busyIds.includes(item.id)}
                             onBackOnSale={() => void handleBackOnSale(item)}
                           />
+                          <FavoriteBadge count={favoriteCounts[item.id] ?? 0} />
                         </div>
                         <div className="mt-auto flex items-center gap-1">
                           <IconButton label={t('card.edit')} size="sm" onClick={() => setEditing(item)}>
@@ -617,6 +621,18 @@ function StockBadge({
   );
 }
 
+/** How many diners saved the dish as a favorite; counts only, never who (favorites spec D3). */
+function FavoriteBadge({ count }: { count: number }) {
+  const t = useTranslations('menu');
+  if (count <= 0) return null;
+  const label = t('card.favoritesBadge', { count });
+  return (
+    <Badge variant="muted" role="img" title={label} aria-label={label}>
+      <Heart className="h-3 w-3" aria-hidden /> {count}
+    </Badge>
+  );
+}
+
 /**
  * Quick-pick allergens. `value` is what gets saved on the item and shown to diners, so it stays
  * English exactly as before; `key` only picks the translated label on the picker button.
@@ -632,6 +648,54 @@ const COMMON_ALLERGENS = [
   { value: 'Wheat / Gluten', key: 'wheatGluten' },
   { value: 'Sesame', key: 'sesame' },
 ] as const;
+
+/** The optional nutrition inputs (wave1-modifiers-v2.md §7.4), as typed. */
+interface NutritionDraft {
+  servingSize: string;
+  calories: string;
+  protein: string;
+  carbs: string;
+  fat: string;
+  sugar: string;
+  sodium: string;
+}
+
+/** The number inputs in screen order; limits match menu_items_nutrition_check and the column types. */
+const NUTRITION_NUMBERS = [
+  { field: 'calories', label: 'calories', step: 1, max: 99999 },
+  { field: 'protein', label: 'protein', step: 0.1, max: 99999.9 },
+  { field: 'carbs', label: 'carbs', step: 0.1, max: 99999.9 },
+  { field: 'fat', label: 'fat', step: 0.1, max: 99999.9 },
+  { field: 'sugar', label: 'sugar', step: 0.1, max: 99999.9 },
+  { field: 'sodium', label: 'sodium', step: 1, max: 99999 },
+] as const satisfies readonly { field: keyof NutritionDraft; label: string; step: number; max: number }[];
+
+function nutritionDraft(item: MenuItem | null): NutritionDraft {
+  const text = (n: number | undefined) => (n == null ? '' : String(n));
+  return {
+    servingSize: item?.servingSize ?? '',
+    calories: text(item?.calories),
+    protein: text(item?.proteinG),
+    carbs: text(item?.carbsG),
+    fat: text(item?.fatG),
+    sugar: text(item?.sugarG),
+    sodium: text(item?.sodiumMg),
+  };
+}
+
+/** Blank saves null. The inputs' min, max and step already stop what the column check would refuse. */
+function nutritionColumns(n: NutritionDraft) {
+  const num = (raw: string) => (raw.trim() === '' ? null : Number(raw));
+  return {
+    serving_size: n.servingSize.trim() || null,
+    calories: num(n.calories),
+    protein_g: num(n.protein),
+    carbs_g: num(n.carbs),
+    fat_g: num(n.fat),
+    sugar_g: num(n.sugar),
+    sodium_mg: num(n.sodium),
+  };
+}
 
 function ItemEditor({
   branchId, categories, stations, item, initialStock, timezone, locale, onSaved, onCategoryCreated,
@@ -699,6 +763,11 @@ function ItemEditor({
   const [error, setError] = React.useState<string | null>(null);
   const [allergens, setAllergens] = React.useState<string[]>(item?.allergens ?? []);
   const [allergenDraft, setAllergenDraft] = React.useState('');
+  const [nutrition, setNutrition] = React.useState(() => nutritionDraft(item));
+  // Opened when the dish has any, so what is stored is seen; closed and empty otherwise.
+  const [nutritionOpen] = React.useState(() => Object.values(nutrition).some((v) => v !== ''));
+  const setNutritionField = (field: keyof NutritionDraft) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setNutrition((cur) => ({ ...cur, [field]: e.target.value }));
   const [showNewCat, setShowNewCat] = React.useState(false);
   const [newCatName, setNewCatName] = React.useState('');
   const [newCatEmoji, setNewCatEmoji] = React.useState('🍽️');
@@ -910,20 +979,22 @@ function ItemEditor({
         // is off, so switching it back on restores the merchant's own level.
         ...(trackStock ? { low_stock_threshold: threshold } : {}),
         allergens,
+        ...nutritionColumns(nutrition),
       };
       // Both branches ask for the id back. The insert needs it to attach any option
       // groups built inline (draft mode); the update needs it as proof. An update that
       // matches no row — a deleted item, an RLS write denial — comes back 204 with no
       // error, which was indistinguishable from a successful save, and the merchant was
       // told nothing either way.
+      // The nutrition columns are not in the generated types until slice Z.
       const res = item
         ? await supabase
             .from('menu_items')
-            .update(payload)
+            .update(payload as never)
             .eq('id', item.id)
             .select('id')
             .maybeSingle()
-        : await supabase.from('menu_items').insert(payload).select('id').single();
+        : await supabase.from('menu_items').insert(payload as never).select('id').single();
       if (res.error) {
         const { describePlanError } = await import('@favornoms/database/queries');
         const planErr = describePlanError(res.error);
@@ -1225,6 +1296,43 @@ function ItemEditor({
           </p>
         </div>
       </Field>
+      <details
+        open={nutritionOpen || undefined}
+        // A value the browser refuses must be in view, or the save is blocked with nothing on screen.
+        onInvalidCapture={(e) => {
+          e.currentTarget.open = true;
+        }}
+        className="rounded-xl border border-border p-3"
+      >
+        <summary className="cursor-pointer text-sm font-medium">{t('nutrition.title')}</summary>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-3">
+            <Field label={t('nutrition.servingSize')}>
+              <input
+                value={nutrition.servingSize}
+                onChange={setNutritionField('servingSize')}
+                maxLength={60}
+                placeholder={t('nutrition.servingSizePlaceholder')}
+                className="input"
+              />
+            </Field>
+          </div>
+          {NUTRITION_NUMBERS.map(({ field, label, step, max }) => (
+            <Field key={field} label={t(`nutrition.${label}`)}>
+              <input
+                type="number"
+                inputMode={step === 1 ? 'numeric' : 'decimal'}
+                min={0}
+                max={max}
+                step={step}
+                value={nutrition[field]}
+                onChange={setNutritionField(field)}
+                className="input"
+              />
+            </Field>
+          ))}
+        </div>
+      </details>
       <Field label={t('editor.image')}>
         <div className="space-y-2">
           {imageUrl && (

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ShoppingBag, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { formatCurrency } from '@favornoms/shared';
+import { entryDelta, entryLabel, formatCurrency } from '@favornoms/shared';
 import { Button, Card, EmptyState, IconButton, QuantityStepper } from '@favornoms/ui';
 import { cartLineTotal, useCart, useCartHydrated } from '@/store/cart';
 import { useAuth } from '@/components/auth/use-auth';
@@ -145,14 +145,16 @@ export function CartView({ branchId, storefrontVersion }: Props) {
                       )}
                       {line.modifiers && line.modifiers.length > 0 && (
                         <ul className="text-xs text-muted-foreground">
-                          {line.modifiers.map((m) => (
-                            <li key={m.option_id}>
-                              + {m.option_name}
-                              {Number(m.price_delta) !== 0 && (
-                                <span> ({m.price_delta > 0 ? '+' : ''}{formatCurrency(m.price_delta)})</span>
-                              )}
-                            </li>
-                          ))}
+                          {line.modifiers.map((m) => {
+                            // What the entry adds to one dish: its units less the free ones.
+                            const delta = entryDelta(m);
+                            return (
+                              <li key={m.option_id}>
+                                + {entryLabel(m)}
+                                {delta !== 0 && <span> ({delta > 0 ? '+' : ''}{formatCurrency(delta)})</span>}
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                       <div className="flex items-center justify-between">

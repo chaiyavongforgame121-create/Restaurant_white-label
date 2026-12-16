@@ -4,6 +4,7 @@ import * as React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { moveClickToSession } from '@/lib/link-click';
 
 const COOKIE = 'cookie_consent';
 
@@ -18,6 +19,8 @@ export function CookieBanner() {
 
   const setConsent = (value: 'accept' | 'reject') => {
     document.cookie = `${COOKIE}=${value}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`;
+    // A tracked-link click already in a cookie stays for this visit only.
+    if (value === 'reject') moveClickToSession();
     setOpen(false);
   };
 

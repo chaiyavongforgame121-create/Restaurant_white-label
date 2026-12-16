@@ -141,9 +141,9 @@
   },
   "quote": {
     "calculating": "Đang tính phí giao hàng…",
-    "distanceFee": "Cách {distance} mi · phí giao {fee}",
-    "distanceFeeEta": "Cách {distance} mi · phí giao {fee} · đến trong khoảng {minutes} phút",
-    "outOfRangeMax": "Rất tiếc, địa chỉ này nằm ngoài khu vực giao hàng (tối đa {max} mi).",
+    "distanceFee": "Cách {distance} · phí giao {fee}",
+    "distanceFeeEta": "Cách {distance} · phí giao {fee} · đến trong khoảng {minutes} phút",
+    "outOfRangeMax": "Rất tiếc, địa chỉ này nằm ngoài khu vực giao hàng (tối đa {max}).",
     "notSold": "Chi nhánh này không giao hàng. Vui lòng chọn đến lấy.",
     "pickSuggestion": "Hãy chọn địa chỉ từ gợi ý để xác nhận giao hàng và xem phí chính xác."
   },
@@ -230,6 +230,6 @@
     "loadFailedOnly": "Không tải được biểu mẫu thẻ — có thể do tập lệnh bị chặn hoặc kết nối yếu. Vui lòng tải lại trang để thử lại.",
     "declinedTryAnother": "Thẻ của bạn chưa bị trừ tiền và chưa có đơn hàng nào được tạo: {reason} Hãy thử thẻ khác hoặc chọn cách thanh toán khác.",
     "startFailedTryAnother": "Không thể bắt đầu thanh toán bằng thẻ, nên chưa bị trừ tiền và chưa có đơn hàng nào được tạo. Hãy thử lại hoặc chọn cách thanh toán khác.",
-    "belowMinimumTip": "Thanh toán bằng thẻ phải từ $0.50 trở lên. Chọn “Không tip” hoặc mức tip đưa tổng tiền lên $0.50 trở lên."
+    "belowMinimumTip": "Thanh toán bằng thẻ phải từ {minimum} trở lên. Chọn “Không tip” hoặc mức tip đưa tổng tiền lên {minimum} trở lên."
   }
 }

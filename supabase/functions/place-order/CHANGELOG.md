@@ -5,6 +5,130 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v12.1 — the diner's language and tracked-link attribution; no pricing change
+//   v12.1 (2026-12-xx): the two order facts the Phase 2 lane adds after v12.0, in one version
+//        (docs/phase2/wave1-modifiers-v2.md section 5.5). docs/PHASE-2-DECISIONS-2026-12-16.md:
+//        the owner's answer on line 332 ("ลิงก์ติดตาม: app.favornoms.com/l/<คำที่ร้านตั้ง>
+//        นับให้คลิกล่าสุดภายใน 30 วัน": tracked links credit the last click within 30 days) and the
+//        addition listed on line 343 ("ภาษา: ... แจ้งเตือนทุกแบบมี 4 ภาษา (en es vi th)": every
+//        notification in the person's own language).
+//        - customer_locale (docs/phase2/wave0-foundation.md section 3.2), optional: 'en', 'es',
+//          'vi' or 'th'; anything else, or nothing, is ignored, never refused. A diner's new
+//          customers row is created with it as preferred_language (it was always 'en'); an
+//          existing row is updated when its preferred_language differs (one more write only then).
+//          This is how a diner who never opened the language switcher, or ordered before having a
+//          row, gets notifications in the language they ordered in. Diner orders only: a till
+//          sale never creates or edits a customer row, so the cashier's language is never stored.
+//        - marketing_click_id (docs/phase2/wave1-favorites-links-units.md section 3.4, D7),
+//          optional: the fn_click id the checkout holds. For a storefront order (source 'web';
+//          counter and POS orders are never attributed) one indexed read of link_clicks with its
+//          link's branch starts right before the open check and is awaited just before the order
+//          insert, so it runs beside the existing reads (no added round trip). The order's new
+//          orders.marketing_link_id is that click's link when the click was confirmed by the
+//          storefront's JS, its link is on this branch, and it is at most 30 days old (5 minutes
+//          of clock skew allowed): attributedLinkId() in ../_shared/order-pricing.ts, under
+//          "Order attribution (not money)", pinned from
+//          apps/web/src/lib/link-attribution-edge.test.ts. A malformed, unknown, unconfirmed,
+//          foreign or stale click, or a failed read (logged as marketing_click_unreadable), credits
+//          nothing and never refuses the order. The column is written only when set, so an
+//          unattributed order's row is v12.0's. The response is unchanged.
+//        - The checkout forgets the click after a successful order (clearClickId, web), so one
+//          click credits one order. Until the web app sends the two fields (W-CART step 3) the
+//          function behaves as v12.0: both are optional, and v11/v12.0 payloads are read exactly
+//          as before.
+//        - DEPLOY ORDER: the migration 20261218110000_link_tracking FIRST (link_clicks,
+//          marketing_links, orders.marketing_link_id; live since 2026-12-16), then this function,
+//          then the web app's checkout. customers.preferred_language and its CHECK (en/es/vi/th)
+//          are live since 20261217100000_phase2_foundation. Should the click tables be missing,
+//          the read fails, nothing is credited and the column is never named, so orders still go
+//          through.
+//        - Management API / MCP deploy passes the same files as v12.0 (index.ts, card.ts,
+//          kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts, order-timing.ts,
+//          ../_shared/entitlements.ts, ../_shared/order-pricing.ts): no new file.
+//        - Still open from v12.0: the clients drop modifier_option_ids one release after every
+//          client sends modifier_selections.
+// place-order v12.0 — modifiers v2: quantities per option, free picks, show/limit rules, size first;
+//        every rule checked on the server; the pricing core moved to ../_shared/order-pricing.ts
+//   v12.0 (2026-12-xx): the owner's request, docs/PHASE-2-DECISIONS-2026-12-16.md line 323
+//        ("ปุ่มเพิ่มลดจำนวนต่อตัวเลือกพร้อมจำนวนสูงสุด ตั้ง "ฟรีกี่ชิ้น" ได้ ... กลุ่มซ้อนเงื่อนไข
+//        (เลือก Burrito แล้วจึงถามแป้ง) ขนาดขึ้นเป็นข้อแรกและเปลี่ยนจำนวนที่เลือกได้ในกลุ่มอื่น และตรวจ
+//        กติกาทั้งหมดที่เซิร์ฟเวอร์ (ตอนนี้ตรวจแค่ในเบราว์เซอร์)": a +/- stepper per option with a max,
+//        "how many free", nested conditional groups, size first and changing other groups' counts,
+//        and every rule checked on the server, not only in the browser). Spec:
+//        docs/phase2/wave1-modifiers-v2.md sections 3-5. SQL half: 20261218090000_modifiers_v2
+//        (modifier_groups.kind / free_quantity, modifier_options.max_quantity,
+//        public.modifier_option_rules), pinned by supabase/tests/modifiers_v2.sql.
+//        - New wire field, optional, per dish line: modifier_selections: [{ option_id, quantity }],
+//          quantity an integer 1..20. When present (even []), modifier_option_ids is ignored for that
+//          line; otherwise the ids are read as one unit each, a repeat counted once, as before. 400
+//          { error: 'invalid_modifiers', item_id } when modifier_selections is not an array, an
+//          element is not an object, option_id is not a non-empty string, quantity is not an
+//          integer 1..20, or one option_id appears twice on the line; also (new) when a legacy id is
+//          not a non-empty string (it used to reach the option read and answer 500).
+//        - A v11 payload (option ids, no selections) prices exactly as v11.14 did: same folded
+//          lines, same line subtotals, modifier_total, subtotal and totals, proven over generated
+//          orders against v11.14's own code in ../_shared/order-pricing.test.ts. Two things change
+//          for it: the rules below are now checked, and each stored entry carries four more keys.
+//        - Every dish line is held to its dish's option rules (checkSelection), whether or not it
+//          sends options, so a dish with a required group is refused without a pick in it. Groups:
+//          a group some 'show' rule on the dish targets is hidden until an option with that rule is
+//          picked in a visible group; picks in hidden groups are refused. Limits: min_select /
+//          coalesce(max_select, 1), lowered and raised by the 'limit' rules of picked options, in
+//          units; max each (max_quantity, read as 1 in single and size groups); one option in a
+//          single group. Size groups are checked first. New refusal, first failure wins:
+//            400 { error: 'modifier_selection_invalid', item_id, group_id, option_id?, reason:
+//                  'below_min' | 'above_max' | 'over_max_quantity' | 'hidden_group',
+//                  hint: 'modifier_inactive' }
+//          The hint holds a code every storefront and the till already explain ("no longer
+//          available"), for a client that predates this refusal. Unchanged: modifier_inactive
+//          (inactive or deleted option; reason not_on_item with item_id),
+//          modifier_branch_mismatch, invalid_modifiers, invalid_quantity. The order of refusals
+//          before it is unchanged.
+//        - Price: each pick is one entry; in a group with free_quantity F the F cheapest units
+//          priced above 0 are free (ties by option position); options at or below 0 neither use nor
+//          get the allowance. A dish's option delta is the sum of its entries, in whole
+//          ten-thousandths; the line is lineTotal(unit, delta, quantity) as before.
+//        - order_items.modifiers: one entry per pick, groups in check order (size first, then link
+//          order), options in position order (they used to follow the order sent):
+//            { group_id, option_id, name, price_delta, option_name, unit_price_delta, quantity,
+//              free_quantity }
+//          name ("Fried egg ×2" above one unit) and price_delta (what the pick adds to ONE dish,
+//          free units excluded) keep their meaning, so every reader (kitchen, receipts, admin
+//          order lines, the bill and tax invoice SQL, driver, order page) works unchanged; rows
+//          written before v12 lack the new keys and are read as quantity 1, free 0,
+//          option_name = name. modifier_total is r2(delta x line quantity) as before.
+//        - Lines fold by dish, options and note as before; an option above one unit keys as
+//          `id*units`, so a line of single units keys byte for byte as before and lines from old
+//          and new clients still fold together. Egg x2 and Egg stay apart.
+//        - Reads: the dish lines' groups (menu_item_modifiers with groups, active options and rules)
+//          and the named options are read beside the menu_items read, in one Promise.all. The
+//          separate menu_item_modifiers read is gone and the option read no longer waits for the
+//          dish checks: an order with options makes one round trip fewer. optionNotOnItem takes its
+//          links from the groups read.
+//        - Extraction: money (roundHalfUp, r2, unitPrice4, lineTotal, sumMoney), lineNotes,
+//          consolidateLines, the totals (staffDiscountOf, cardServiceFeeOf, taxOf,
+//          giftCardCreditOf, orderTotalOf, each the inline expression it replaces) and the modifier
+//          engine (picksOf, activeGroups, checkSelection, priceSelection, selectionDelta,
+//          dishGroupsOf) live in ../_shared/order-pricing.ts, which imports nothing. Case table:
+//          ../_shared/order-pricing.cases.ts; Deno test: ../_shared/order-pricing.test.ts; the
+//          clients' mirror (packages/shared modifiers.ts, money.ts) runs the same table in
+//          packages/shared/src/utils/order-pricing-parity.test.ts. index.ts keeps every read and write.
+//        - Clients send both ids and selections for one release (ids = the distinct option ids):
+//          a v11 function behind a new client bills each option once instead of dropping it. Drop
+//          the ids from the clients one release after every client sends selections (not v12.1:
+//          the lane uses v12.1 for customer_locale and link attribution).
+//        - Old clients (ids only) keep working: accepted unless the dish's rules or limits refuse
+//          them, then they show "no longer available". apps/pos (legacy, not deployed) sends no
+//          options and is refused for dishes with a required group.
+//        - DEPLOY ORDER: the migration 20261218090000_modifiers_v2 FIRST (the groups read selects
+//          kind, free_quantity, max_quantity and modifier_option_rules: without them every dish
+//          order answers 500 modifier_lookup_failed), then pre-flight query P1
+//          (wave1-modifiers-v2.md section 10) must return no rows or the owner has been told which
+//          dishes it lists (returned none on 2026-12-16), then this function, then web and admin.
+//        - Management API / MCP deploy passes index.ts, card.ts, kitchen-lead.ts, asap-delivery.ts,
+//          item-options.ts, closed-refusal.ts, order-timing.ts, ../_shared/entitlements.ts and
+//          ../_shared/order-pricing.ts (new); the CLI uploads the tree. The .cases.ts and .test.ts
+//          files are not imported by index.ts and need not be passed.
 // place-order v11.14 — pickup can have hours of its own; the till's pickups keep opening hours
 //   v11.14 (2026-12-12): the owner's request ("ในเรื่องของการ set เวลาของ pick up มันควรอยู่ในหัวข้อของ
 //        opening hour แบบเซ็ทค่าแยกได้เหมือน Delivery hours": pickup times should be settable

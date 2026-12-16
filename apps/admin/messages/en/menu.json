@@ -21,7 +21,8 @@
     "soldOut": "Sold out",
     "stockLeft": "{count} left",
     "soldOutUntil": "Sold out until {time}",
-    "backOnSale": "Back on sale"
+    "backOnSale": "Back on sale",
+    "favoritesBadge": "{count, plural, one {# customer saved this as a favorite} other {# customers saved this as a favorite}}"
   },
   "notices": {
     "savedTracking": "Saved “{name}” — tracking stock, {count} left.",
@@ -99,6 +100,17 @@
     "soy": "Soy",
     "wheatGluten": "Wheat / Gluten",
     "sesame": "Sesame"
+  },
+  "nutrition": {
+    "title": "Nutrition (optional)",
+    "servingSize": "Serving size",
+    "servingSizePlaceholder": "e.g. 1 bowl (450 g)",
+    "calories": "Calories (kcal)",
+    "protein": "Protein (g)",
+    "carbs": "Carbs (g)",
+    "fat": "Fat (g)",
+    "sodium": "Sodium (mg)",
+    "sugar": "Sugar (g)"
   },
   "modifiers": {
     "title": "Options",

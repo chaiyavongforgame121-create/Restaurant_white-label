@@ -5,14 +5,19 @@ import { createStore, useStore } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import {
   comboLineSignature,
+  dishGroups,
+  entryDelta,
+  flattenSelections,
   lineSignature,
   lineTotal,
   MAX_LINE_QUANTITY,
   mergeIdenticalLines,
   normalizeLineNotes,
+  selectionProblem,
   sumMoney,
   unitPrice4,
   type MenuItem,
+  type ModifierTree,
 } from '@favornoms/shared';
 
 export interface CartLineModifier {
@@ -20,7 +25,12 @@ export interface CartLineModifier {
   group_name: string;
   option_id: string;
   option_name: string;
+  /** The UNIT delta of one of this option; entryDelta() is what the entry adds to one dish. */
   price_delta: number;
+  /** Units picked (stepper). Absent on lines saved before steppers = 1. */
+  quantity?: number;
+  /** How many of those units the group's free picks cover. Absent = 0. */
+  free_quantity?: number;
 }
 
 export interface CartLine {
@@ -159,19 +169,61 @@ export function optionsOffTheirDish(
   return off;
 }
 
-/** What one cart line costs: place-order's own lineTotal (money.ts), options included. */
-export function cartLineTotal(line: Pick<CartLine, 'unitPrice' | 'quantity' | 'modifiers'>): number {
-  return lineTotal(
-    line.unitPrice,
-    (line.modifiers ?? []).map((m) => Number(m.price_delta ?? 0)),
-    line.quantity,
-  );
+/**
+ * By line id, each dish line's options as its dish's option rules judge and price them now (the
+ * branch's tree): `null` where place-order would refuse the line (modifier_selection_invalid: a
+ * group made required, a lower max, a pick left in a group the dish hides now), else the entries
+ * with today's unit deltas and free units. A line with no options and nothing wrong gets no entry.
+ * For reprice's `lineOptions`. An option the tree does not offer counts as not picked here; reprice
+ * takes those lines out first (unavailable, or off their dish).
+ */
+export function lineOptionsFromTree(
+  lines: readonly CartLine[],
+  tree: ModifierTree,
+): Map<string, CartLineModifier[] | null> {
+  const groupOf = new Map<string, string>();
+  for (const g of Object.values(tree.groups)) for (const o of g.options) groupOf.set(o.id, g.id);
+  const out = new Map<string, CartLineModifier[] | null>();
+  for (const l of lines) {
+    // A combo line sends place-order no options.
+    if (l.comboId) continue;
+    const groups = dishGroups(tree, l.menuItemId);
+    // The picks as a sheet holds them: per group, an option id once per unit.
+    const selections: Record<string, string[]> = {};
+    for (const m of l.modifiers ?? []) {
+      const group = groupOf.get(m.option_id);
+      const picked = group ? (selections[group] ??= []) : null;
+      // A repeated option counts once, as place-order reads it.
+      if (picked && !picked.includes(m.option_id)) {
+        picked.push(...Array.from({ length: m.quantity ?? 1 }, () => m.option_id));
+      }
+    }
+    if (selectionProblem(groups, selections)) {
+      out.set(l.id, null);
+      continue;
+    }
+    if (!l.modifiers?.length) continue;
+    const priced = flattenSelections(groups, selections);
+    const kept = new Set(priced.map((m) => m.option_id));
+    // A chosen option not priced back is in a group the dish hides now: place-order refuses it
+    // (hidden_group), and dropping just the option would sell a different dish.
+    out.set(l.id, l.modifiers.every((m) => kept.has(m.option_id)) ? priced : null);
+  }
+  return out;
 }
 
 /**
- * Which selection a line is: the dish, the SET of options chosen on it and its trimmed note, or
- * the combo and its note. Two lines with the same key are the same food at the same price, and
- * place-order bills them as one line (consolidateOrderLines in @favornoms/shared), so the cart
+ * What one cart line costs: place-order's own lineTotal (money.ts), options included, each option
+ * at its units less its free ones (entryDelta).
+ */
+export function cartLineTotal(line: Pick<CartLine, 'unitPrice' | 'quantity' | 'modifiers'>): number {
+  return lineTotal(line.unitPrice, (line.modifiers ?? []).map((m) => entryDelta(m)), line.quantity);
+}
+
+/**
+ * Which selection a line is: the dish, the options chosen on it (with their units) and its trimmed
+ * note, or the combo and its note. Two lines with the same key are the same food at the same price,
+ * and place-order bills them as one line (consolidateOrderLines in @favornoms/shared), so the cart
  * keeps them as one line too.
  */
 export function cartLineKey(line: Pick<CartLine, 'menuItemId' | 'comboId' | 'modifiers' | 'notes'>): string {
@@ -223,6 +275,14 @@ function distinctModifiers(modifiers: readonly CartLineModifier[] | undefined): 
     seen.add(m.option_id);
     return true;
   });
+}
+
+/** What a line's options charge, comparable as a string: each option's unit delta, units and free units. */
+function optionsCharge(modifiers: readonly CartLineModifier[] | undefined): string {
+  return (modifiers ?? [])
+    .map((m) => `${m.option_id}:${unitPrice4(Number(m.price_delta ?? 0))}:${m.quantity ?? 1}:${m.free_quantity ?? 0}`)
+    .sort()
+    .join('|');
 }
 
 /**
@@ -310,12 +370,19 @@ export interface CartState {
    * (optionsOffTheirDish): a dish given its own copy of a library group no longer offers the
    * library's options. Every line of that dish carrying one is removed and counted in `removed`,
    * exactly as for an unavailable option; the same option on another dish's line stays.
+   *
+   * `lineOptions` is, by line id, the line's options as the dish's rules price them now (free
+   * units, current unit deltas), or `null` where those rules refuse the line (a group made
+   * required, a lower max, a pick left in a hidden group: place-order's modifier_selection_invalid).
+   * `null` removes the line, counted in `removed`; an array replaces the line's options, counted in
+   * `changed` when what they charge moved. A line it has no entry for is left to `optionPrices`.
    */
   reprice: (
     current: Map<string, CurrentPrice>,
     unavailableOptionIds?: ReadonlySet<string>,
     optionPrices?: ReadonlyMap<string, number>,
     optionsOffDish?: ReadonlyMap<string, ReadonlySet<string>>,
+    lineOptions?: ReadonlyMap<string, CartLineModifier[] | null>,
   ) => { changed: number; removed: number };
   subtotal: () => number;
   itemCount: () => number;
@@ -667,13 +734,15 @@ export function createCartStore(branchId: string) {
                   ),
           }),
         clear: () => set({ lines: [], notes: '' }),
-        reprice: (current, unavailableOptionIds, optionPrices, optionsOffDish) => {
+        reprice: (current, unavailableOptionIds, optionPrices, optionsOffDish, lineOptions) => {
           let changed = 0;
           let removed = 0;
           const lines = get().lines.flatMap((l) => {
             // Options this line's dish no longer shows. A combo line sends place-order no options.
             const offDish = l.comboId ? undefined : optionsOffDish?.get(l.menuItemId);
+            const options = l.comboId ? undefined : lineOptions?.get(l.id);
             if (
+              options === null ||
               (l.modifiers ?? []).some(
                 (m) => !!unavailableOptionIds?.has(m.option_id) || !!offDish?.has(m.option_id),
               )
@@ -694,8 +763,11 @@ export function createCartStore(branchId: string) {
               const price = unitPrice4(now.price);
               if (price !== unitPrice4(l.unitPrice)) next = { ...next, unitPrice: price };
             }
-            // What each chosen option adds today. Combo lines send place-order no options.
-            if (optionPrices && optionPrices.size > 0 && !l.comboId && l.modifiers && l.modifiers.length > 0) {
+            // The options as the dish's rules price them now (free units included).
+            if (options) {
+              if (optionsCharge(options) !== optionsCharge(l.modifiers)) next = { ...next, modifiers: options };
+            } else if (optionPrices && optionPrices.size > 0 && !l.comboId && l.modifiers && l.modifiers.length > 0) {
+              // What each chosen option adds today. Combo lines send place-order no options.
               let moved = false;
               const modifiers = l.modifiers.map((m) => {
                 const live = optionPrices.get(m.option_id);

@@ -1,4 +1,5 @@
 import { compareByPosition } from '@favornoms/database/queries';
+import type { NewOptionRule, OptionRuleRow } from './modifier-v2-fields';
 
 /**
  * The option groups of the dish editor (item-modifier-editor.tsx), kept apart from React and
@@ -31,6 +32,10 @@ export interface MOption {
   display_order: number;
   /** Breaks position ties the way the storefront does; absent on a draft option. */
   created_at?: string | null;
+  /** Units one line may take (a − / + counter above 1); read as 1 in a single or size group. */
+  max_quantity: number;
+  /** While this option is picked: show another group, or change how many it takes (modifier_option_rules). */
+  rules: OptionRuleRow[];
 }
 
 export interface MGroup {
@@ -44,6 +49,10 @@ export interface MGroup {
   max_select: number;
   /** Position on this dish (menu_item_modifiers.display_order). */
   display_order: number;
+  /** 'size': shown first, exactly one required pick (modifier_groups_size_shape_check). */
+  kind: 'options' | 'size';
+  /** Units of the group's priced options that cost nothing, cheapest first. */
+  free_quantity: number;
   options: MOption[];
   /**
    * The group belongs to this dish only (owner_menu_item_id = the dish, or made in the editor of a
@@ -55,9 +64,11 @@ export interface MGroup {
 }
 
 /** The fields of a group the editor changes. */
-export type GroupPatch = Partial<Pick<MGroup, 'name' | 'selection_type' | 'is_required' | 'min_select' | 'max_select'>>;
+export type GroupPatch = Partial<
+  Pick<MGroup, 'name' | 'selection_type' | 'is_required' | 'min_select' | 'max_select' | 'kind' | 'free_quantity'>
+>;
 /** The fields of an option the editor changes. */
-export type OptionPatch = Partial<Pick<MOption, 'name' | 'price_delta' | 'is_default' | 'is_active'>>;
+export type OptionPatch = Partial<Pick<MOption, 'name' | 'price_delta' | 'is_default' | 'is_active' | 'max_quantity'>>;
 
 /**
  * `patch` without the fields `row` already holds. A click that changes nothing (the segment already
@@ -91,6 +102,8 @@ export interface OptionRow {
   is_active: boolean | null;
   display_order: number | null;
   created_at?: string | null;
+  max_quantity?: number | null;
+  modifier_option_rules?: readonly OptionRuleRow[] | null;
 }
 
 /** A modifier_groups row with its options, as the editor reads it. */
@@ -105,6 +118,8 @@ export interface GroupRow {
   created_at?: string | null;
   owner_menu_item_id?: string | null;
   source_group_id?: string | null;
+  kind?: string | null;
+  free_quantity?: number | null;
   modifier_options?: readonly OptionRow[] | null;
 }
 
@@ -129,6 +144,8 @@ export function groupFromRow(row: GroupRow, position: number, itemId: string | n
     min_select: row.min_select ?? 0,
     max_select: row.max_select ?? 1,
     display_order: position,
+    kind: row.kind === 'size' ? 'size' : 'options',
+    free_quantity: row.free_quantity ?? 0,
     options: (row.modifier_options ?? [])
       .slice()
       .sort(compareByPosition)
@@ -141,6 +158,8 @@ export function groupFromRow(row: GroupRow, position: number, itemId: string | n
         is_active: !!o.is_active,
         display_order: o.display_order ?? 0,
         created_at: o.created_at ?? null,
+        max_quantity: o.max_quantity ?? 1,
+        rules: (o.modifier_option_rules ?? []).slice(),
       })),
     own,
     sourceGroupId: own ? (row.source_group_id ?? null) : null,
@@ -544,6 +563,8 @@ export type DraftStep =
         is_required: boolean;
         min_select: number;
         max_select: number;
+        kind: 'options' | 'size';
+        free_quantity: number;
       };
       options: {
         name: string;
@@ -551,6 +572,9 @@ export type DraftStep =
         is_default: boolean;
         is_active: boolean;
         display_order: number;
+        max_quantity: number;
+        /** The rules a picked library group's option had, which its copy keeps (as customize_item_modifier_group does). */
+        rules: NewOptionRule[];
       }[];
     };
 
@@ -575,6 +599,13 @@ export function draftSteps(groups: readonly MGroup[]): DraftStep[] {
         is_default: o.is_default,
         is_active: o.is_active,
         display_order: index,
+        max_quantity: o.max_quantity,
+        rules: o.rules.map((r) => ({
+          target_group_id: r.target_group_id,
+          effect: r.effect,
+          min_select: r.min_select,
+          max_select: r.max_select,
+        })),
       }));
     if (!name && options.length === 0) continue;
     steps.push({
@@ -587,6 +618,8 @@ export function draftSteps(groups: readonly MGroup[]): DraftStep[] {
         is_required: g.is_required,
         min_select: g.min_select,
         max_select: g.max_select,
+        kind: g.kind,
+        free_quantity: g.free_quantity,
       },
       options,
     });

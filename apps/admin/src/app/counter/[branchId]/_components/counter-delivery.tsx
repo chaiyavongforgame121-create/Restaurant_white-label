@@ -4,8 +4,14 @@ import * as React from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import { MapPin, X } from 'lucide-react';
-import { DEFAULT_UI_LOCALE, formatCurrency, isUiLocale } from '@favornoms/shared';
-import { hasMapboxToken, kmToMiles, type ResolvedAddress } from '@favornoms/maps';
+import {
+  DEFAULT_UI_LOCALE,
+  formatCurrency,
+  formatDistance,
+  isUiLocale,
+  type DistanceUnit,
+} from '@favornoms/shared';
+import { hasMapboxToken, type ResolvedAddress } from '@favornoms/maps';
 import { getBrowserClient } from '@favornoms/database/client';
 import { Sheet } from '@favornoms/ui';
 
@@ -154,6 +160,7 @@ export function CounterDeliveryFields({
   flatFee,
   branchCenter,
   showErrors,
+  distanceUnit,
 }: {
   value: CounterDelivery;
   onChange: (next: CounterDelivery) => void;
@@ -161,6 +168,8 @@ export function CounterDeliveryFields({
   flatFee: number;
   branchCenter: { lat: number; lng: number } | null;
   showErrors: boolean;
+  /** The branch's display unit (settings.distance_unit); quotes stay in km. */
+  distanceUnit: DistanceUnit;
 }) {
   const t = useTranslations('counter');
   const rawLocale = useLocale();
@@ -219,6 +228,7 @@ export function CounterDeliveryFields({
         flatFee={flatFee}
         pinned={!!value.pin}
         onClearPin={() => onChange({ ...value, pin: null })}
+        distanceUnit={distanceUnit}
       />
 
       <Sheet
@@ -254,11 +264,13 @@ function DeliveryFeeLine({
   flatFee,
   pinned,
   onClearPin,
+  distanceUnit,
 }: {
   quote: DeliveryQuoteState;
   flatFee: number;
   pinned: boolean;
   onClearPin: () => void;
+  distanceUnit: DistanceUnit;
 }) {
   const t = useTranslations('counter');
   let body: React.ReactNode;
@@ -272,7 +284,7 @@ function DeliveryFeeLine({
         quote.distanceKm != null
           ? t('delivery.quoted', {
               fee: formatCurrency(quote.fee),
-              distance: kmToMiles(quote.distanceKm).toFixed(1),
+              distance: formatDistance(quote.distanceKm, distanceUnit),
               eta: quote.etaMin ?? 0,
             })
           : t('delivery.quotedNoDistance', { fee: formatCurrency(quote.fee) });
@@ -281,7 +293,7 @@ function DeliveryFeeLine({
       tone = 'text-danger';
       body =
         quote.radiusKm != null
-          ? t('delivery.outOfRangeMax', { max: kmToMiles(quote.radiusKm).toFixed(1) })
+          ? t('delivery.outOfRangeMax', { max: formatDistance(quote.radiusKm, distanceUnit) })
           : t('delivery.outOfRange');
       break;
     case 'not_entitled':

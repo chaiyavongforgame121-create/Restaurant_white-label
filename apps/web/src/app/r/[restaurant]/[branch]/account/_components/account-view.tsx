@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Award, Check, ChevronRight, LogOut, MapPin, Receipt, Settings,
+  Award, Check, ChevronRight, Heart, LogOut, MapPin, Receipt, Settings,
   ShieldCheck, Sparkles,
 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -44,6 +44,7 @@ export function AccountView({
   const { user, loading } = useAuth();
   const router = useRouter();
   const t = useTranslations('account');
+  const tf = useTranslations('favorites');
   const rawLocale = useLocale();
   const numberLocale = intlLocaleFor(isUiLocale(rawLocale) ? rawLocale : DEFAULT_UI_LOCALE);
   const [loyalty, setLoyalty] = React.useState<LoyaltyBalance | null>(null);
@@ -229,6 +230,7 @@ export function AccountView({
 
       <ul className="space-y-2">
         <Row icon={Receipt} label={t('sections.orderHistory')} href={`${base}/orders`} />
+        <Row icon={Heart} label={tf('account.row')} meta={tf('account.meta')} href={`${base}/account/favorites`} />
         <Row
           icon={MapPin}
           label={t('sections.addresses')}

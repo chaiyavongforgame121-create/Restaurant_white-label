@@ -1,0 +1,39 @@
+{
+  "heart": {
+    "add": "Lưu {name} vào yêu thích",
+    "remove": "Bỏ {name} khỏi yêu thích"
+  },
+  "row": {
+    "title": "❤️ Món yêu thích của bạn",
+    "subtitle": "{count, plural, other {# món đã lưu}}",
+    "seeAll": "Xem tất cả"
+  },
+  "guest": {
+    "body": "Đã lưu trên thiết bị này. Đăng nhập để giữ món yêu thích trên mọi thiết bị.",
+    "signIn": "Đăng nhập",
+    "dismiss": "Để sau"
+  },
+  "errors": {
+    "save": "Không lưu được. Vui lòng thử lại.",
+    "limit": "Bạn đã có 200 món yêu thích ở đây. Hãy bỏ bớt một món để thêm món khác."
+  },
+  "page": {
+    "title": "Yêu thích",
+    "subtitle": "Các món bạn đã lưu tại {brand}",
+    "add": "Thêm",
+    "chooseOptions": "Chọn tùy chọn",
+    "inCart": "Trong giỏ · {count}",
+    "soldOut": "Hết hàng",
+    "added": "Đã thêm {name} vào giỏ",
+    "emptyTitle": "Chưa có món yêu thích",
+    "emptyBody": "Chạm vào trái tim trên món bất kỳ để lưu vào đây.",
+    "browse": "Xem thực đơn",
+    "signedOutTitle": "Đăng nhập để xem món yêu thích",
+    "signedOutBody": "Các món bạn đã lưu sẽ theo bạn trên mọi thiết bị.",
+    "signIn": "Đăng nhập"
+  },
+  "account": {
+    "row": "Yêu thích",
+    "meta": "Các món bạn đã lưu"
+  }
+}

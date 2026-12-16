@@ -4,12 +4,31 @@ import type {
   MenuCategory,
   MenuItem,
   ModifierGroup,
+  ModifierTree,
+  OptionRule,
 } from '@favornoms/shared';
 import type { Database } from '../types';
 import type { FavornomsClient } from '../client-type';
 
+export type { ModifierTree } from '@favornoms/shared';
+
 type RowCat = Database['public']['Tables']['menu_categories']['Row'];
-type RowItem = Database['public']['Tables']['menu_items']['Row'];
+// shortcut: the nutrition columns (modifiers v2) are typed by hand until types.ts is regenerated (slice Z).
+type RowItem = Database['public']['Tables']['menu_items']['Row'] & {
+  serving_size?: string | null;
+  protein_g?: number | string | null;
+  carbs_g?: number | string | null;
+  fat_g?: number | string | null;
+  sodium_mg?: number | null;
+  sugar_g?: number | string | null;
+};
+
+const ITEM_COLUMNS = `
+      id, branch_id, category_id, name, name_translations,
+      description, description_translations, price, image_url,
+      is_recommended, is_new, dietary_tags, allergens, rating, review_count,
+      prep_time_minutes, calories, serving_size, protein_g, carbs_g, fat_g, sodium_mg, sugar_g,
+      display_order, out_of_stock, sold_out_until`;
 
 /**
  * Fetch all active categories for a branch, ordered. Two categories saved with the same position
@@ -46,21 +65,13 @@ export async function listMenuItems(
 ): Promise<MenuItem[]> {
   let query = supabase
     .from('menu_items')
-    .select(
-      `
-      id, branch_id, category_id, name, name_translations,
-      description, description_translations, price, image_url,
-      is_recommended, is_new, dietary_tags, allergens, rating, review_count,
-      prep_time_minutes, calories, display_order, out_of_stock,
-      sold_out_until, is_active
-    `,
-    )
+    .select(`${ITEM_COLUMNS}, is_active`)
     .eq('branch_id', branchId);
   if (!options?.includeInactive) query = query.eq('is_active', true);
   const { data, error } = await query.order('display_order', { ascending: true });
 
   if (error) throw error;
-  return (data ?? []).map(mapItem);
+  return ((data ?? []) as unknown as Partial<RowItem>[]).map(mapItem);
 }
 
 /** Single item — for the detail sheet, if you want SSR-fetched data. */
@@ -70,24 +81,19 @@ export async function getMenuItem(
 ): Promise<MenuItem | null> {
   const { data, error } = await supabase
     .from('menu_items')
-    .select(
-      `
-      id, branch_id, category_id, name, name_translations,
-      description, description_translations, price, image_url,
-      is_recommended, is_new, dietary_tags, allergens, rating, review_count,
-      prep_time_minutes, calories, display_order, out_of_stock,
-      sold_out_until
-    `,
-    )
+    .select(ITEM_COLUMNS)
     .eq('id', itemId)
     .eq('is_active', true)
     .maybeSingle();
 
   if (error) throw error;
-  return data ? mapItem(data) : null;
+  return data ? mapItem(data as unknown as Partial<RowItem>) : null;
 }
 
 // ---------- Mappers ----------
+
+/** A postgres numeric arrives as a string over PostgREST; null stays absent. */
+const numberOrUndefined = (v: number | string | null | undefined) => (v == null ? undefined : Number(v));
 
 function mapCategory(row: Partial<RowCat>): MenuCategory {
   return {
@@ -122,6 +128,12 @@ function mapItem(row: Partial<RowItem>): MenuItem {
     reviewCount: row.review_count ?? 0,
     prepTimeMinutes: row.prep_time_minutes ?? undefined,
     calories: row.calories ?? undefined,
+    servingSize: row.serving_size ?? undefined,
+    proteinG: numberOrUndefined(row.protein_g),
+    carbsG: numberOrUndefined(row.carbs_g),
+    fatG: numberOrUndefined(row.fat_g),
+    sodiumMg: row.sodium_mg ?? undefined,
+    sugarG: numberOrUndefined(row.sugar_g),
     displayOrder: row.display_order ?? 0,
     // Sold out has two halves, and reading only the stock counter meant a manual 86 -- which
     // writes sold_out_until and touches nothing else -- reached no client at all: the cashier
@@ -165,92 +177,100 @@ export function compareByPosition(a: PositionedRow, b: PositionedRow): number {
   );
 }
 
+/** A modifier_groups row as listBranchModifierTree selects it (hand-typed until slice Z). */
+interface RawTreeGroup {
+  id: string;
+  name: string;
+  min_select: number | null;
+  max_select: number | null;
+  is_required: boolean | null;
+  selection_type: string | null;
+  display_order: number | null;
+  created_at: string | null;
+  kind: string | null;
+  free_quantity: number | null;
+  source_group_id: string | null;
+  modifier_options: Array<{
+    id: string;
+    name: string;
+    price_delta: number | string | null;
+    is_default: boolean | null;
+    is_active: boolean | null;
+    display_order: number | null;
+    created_at: string | null;
+    max_quantity: number | null;
+    modifier_option_rules: OptionRule[] | null;
+  }> | null;
+  menu_item_modifiers: Array<{ menu_item_id: string; display_order: number | null }> | null;
+}
+
 /**
- * The option groups attached to one menu item, ordered, with dead options dropped.
+ * Every option group the branch's dishes show, read once for the whole menu, so a dish sheet opens
+ * with no request of its own (dishGroups in @favornoms/shared picks one dish's groups out of it).
  *
- * Shared rather than inlined at the call site: the storefront's item sheet and the
- * counter's both ask this question, and a till that reads the groups differently from the
- * phone at the table is a till that prices the same burger differently. `price_delta` is a
- * postgres numeric, which arrives as a string over PostgREST -- coercing it here is what
- * keeps `modifierDelta` doing arithmetic instead of string concatenation.
- *
- * Order is the merchant's, as arranged in the back office: groups by their position on this
- * item, options by their position in the group. Options used to be sorted cheapest first, and
- * PostgREST returns an embedded list in no particular order, so a group whose options all cost
- * the same (Not Spicy / Mild / Medium / Thai Hot) came out shuffled on the storefront. Ties
- * (two rows saved with the same position) fall back to creation time and id (compareByPosition),
- * so the order is stable and matches the back office.
+ * Normalized rather than nested per dish: a library group shown on 30 dishes is sent once.
+ * max_select null reads as 1; price_delta (a numeric, a string over PostgREST) becomes a number so
+ * modifierDelta adds rather than concatenates; inactive options are dropped; options and ties are
+ * in compareByPosition order, the back office's; a dish's groups are in link order
+ * (menu_item_modifiers.display_order, then the group's own position). Groups no dish shows are
+ * left out; `rules` only where an option has some. Throws on a failed read.
  */
-export async function listItemModifierGroups(
+export async function listBranchModifierTree(
   supabase: FavornomsClient,
-  menuItemId: string,
-): Promise<ModifierGroup[]> {
+  branchId: string,
+): Promise<ModifierTree> {
   const { data, error } = await supabase
-    .from('menu_item_modifiers')
+    .from('modifier_groups')
     .select(
-      `display_order,
-       modifier_group_id,
-       modifier_groups!inner(
-         id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
-         modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at)
-       )`,
+      `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
+       kind, free_quantity, source_group_id,
+       modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+         modifier_option_rules(target_group_id, effect, min_select, max_select)),
+       menu_item_modifiers(menu_item_id, display_order)`,
     )
-    .eq('menu_item_id', menuItemId)
-    .order('display_order');
+    .eq('branch_id', branchId);
 
   if (error) throw error;
 
-  return (data ?? [])
-    .map((row) => {
-      // A many-to-one embed comes back as an object, but PostgREST types it as an array.
-      const g = (Array.isArray(row.modifier_groups) ? row.modifier_groups[0] : row.modifier_groups) as
-        | {
-            id: string;
-            name: string;
-            min_select: number | null;
-            max_select: number | null;
-            is_required: boolean | null;
-            selection_type: string | null;
-            display_order: number | null;
-            created_at: string | null;
-            modifier_options: Array<{
-              id: string;
-              name: string;
-              price_delta: number | string | null;
-              is_default: boolean | null;
-              is_active: boolean | null;
-              display_order: number | null;
-              created_at: string | null;
-            }> | null;
-          }
-        | null
-        | undefined;
-      if (!g) return null;
-      const group: ModifierGroup = {
-        id: g.id,
-        name: g.name,
-        min_select: g.min_select ?? 0,
-        max_select: g.max_select ?? 1,
-        is_required: !!g.is_required,
-        selection_type: g.selection_type === 'multiple' ? 'multiple' : 'single',
-        display_order: g.display_order ?? 0,
-        options: (g.modifier_options ?? [])
-          .filter((o) => o.is_active)
-          .sort(compareByPosition)
-          .map((o) => ({
-            id: o.id,
-            name: o.name,
-            price_delta: Number(o.price_delta ?? 0),
-            is_default: !!o.is_default,
-            is_active: true,
-          })),
-      };
-      return { group, link: row.display_order ?? 0, own: g };
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-    // Position on this item first; the group's own order and age only break ties.
-    .sort((a, b) => a.link - b.link || compareByPosition(a.own, b.own))
-    .map((entry) => entry.group);
+  const rows = (data ?? []) as unknown as RawTreeGroup[];
+  const groups: Record<string, ModifierGroup> = {};
+  const linked: Record<string, Array<{ link: number; own: RawTreeGroup }>> = {};
+  for (const g of rows) {
+    const links = g.menu_item_modifiers ?? [];
+    if (links.length === 0) continue;
+    groups[g.id] = {
+      id: g.id,
+      name: g.name,
+      min_select: g.min_select ?? 0,
+      max_select: g.max_select ?? 1,
+      is_required: !!g.is_required,
+      selection_type: g.selection_type === 'multiple' ? 'multiple' : 'single',
+      display_order: g.display_order ?? 0,
+      kind: g.kind === 'size' ? 'size' : 'options',
+      free_quantity: g.free_quantity ?? 0,
+      source_group_id: g.source_group_id,
+      options: (g.modifier_options ?? [])
+        .filter((o) => o.is_active)
+        .sort(compareByPosition)
+        .map((o) => ({
+          id: o.id,
+          name: o.name,
+          price_delta: Number(o.price_delta ?? 0),
+          is_default: !!o.is_default,
+          is_active: true,
+          max_quantity: o.max_quantity ?? 1,
+          ...(o.modifier_option_rules?.length ? { rules: o.modifier_option_rules } : {}),
+        })),
+    };
+    for (const l of links) (linked[l.menu_item_id] ??= []).push({ link: l.display_order ?? 0, own: g });
+  }
+
+  const links: Record<string, string[]> = {};
+  for (const [itemId, entries] of Object.entries(linked)) {
+    // Position on the dish first; the group's own order and age only break ties.
+    links[itemId] = entries.sort((a, b) => a.link - b.link || compareByPosition(a.own, b.own)).map((e) => e.own.id);
+  }
+  return { groups, links };
 }
 
 /** A combo as the till and the storefront both need it: the deal, and what is in it. */

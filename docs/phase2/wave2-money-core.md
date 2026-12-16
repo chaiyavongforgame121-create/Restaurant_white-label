@@ -1307,7 +1307,8 @@ Risks:
   with a live key would be a real charge.
 - The 4 re-created SQL functions are the payment backbone of every card order; a wrong delta breaks checkout for
   everyone. The `payment_plan is null` branch must stay byte-identical; the equivalence query is the guard.
-- Database size: live stood above 500 MB on 2026-12-16; the migration cannot run until it is back under.
+- Database size: live was purged from 642 MB to about 40 MB on 2026-12-16 (nightly purge job since); the
+  under-500 MB gate still applies to each apply.
 - Worker secret and URL depend on the owner; without them releases are never sent and a hold lingers until the bank
   drops it (about 7 days).
 - Brevo key absent: payment links and receipts by e-mail are skipped; push and the share link are the only channels,

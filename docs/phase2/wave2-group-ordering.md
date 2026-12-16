@@ -1261,7 +1261,7 @@ step 2, LANE-GP, G3 step 2, G4 step 1) and 3-B (G4 step 2, G5, G6).
 
 | Risk | Mitigation |
 |---|---|
-| Live database is over the 500 MB Free limit (642 MB at the speed audit) | migrations wait until it is under; small tables; 60-day purge; no Participant auth rows; dry runs read only the catalog |
+| Database size: live was purged from 642 MB to about 40 MB on 2026-12-16 (nightly purge job since) | the under-500 MB gate still applies to each apply; small tables; 60-day purge; no Participant auth rows; dry runs read only the catalog |
 | Cash-only until the money spec lands: no-shows on big unpaid groups | only demo 3333 has the key; money spec's holds replace it |
 | Stock moved to release: booked orders no longer hold stock at booking | production page warning; oversold alert at release; this applies to every booked order (owner's decision) |
 | The tick's kick depends on `notify_worker_url` | §13.3 step 4; "Send now" works without it |
@@ -1278,7 +1278,7 @@ Owner summary (Thai):
 - ก่อนระบบเงินเสร็จ กลุ่มจ่ายตอนรับอาหารหรือตอนได้รับอาหารเท่านั้น ยังไม่ตัดบัตร
 - ตัดสต็อกตอนออเดอร์เข้าครัวทุกออเดอร์จองล่วงหน้า ไม่ใช่ตอนจอง หน้าสรุปการผลิตจะเตือนถ้ายอดจองเกินสต็อก
 - คนในกลุ่มไม่ต้องมีบัญชี ใส่ชื่ออย่างเดียว อีเมลเฉพาะคนไปรับหรือคนจ่าย ทุกข้อความมีลิงก์ให้คัดลอกส่งเองได้เสมอ
-- ฐานข้อมูลต้องลดให้ต่ำกว่า 500 MB ก่อนจึงจะเพิ่มตารางใหม่ได้
+- ฐานข้อมูลถูกล้างจาก 642 MB เหลือประมาณ 40 MB แล้วเมื่อ 2026-12-16 (มีงานล้างอัตโนมัติทุกคืน) ทีมยังตรวจว่าต่ำกว่า 500 MB ก่อนเพิ่มตารางใหม่ทุกครั้ง
 - การทดสอบจริงบนร้าน 3333 จะสร้างข้อมูลจริง ต้องให้เจ้าของอนุญาตก่อน
 
 ---

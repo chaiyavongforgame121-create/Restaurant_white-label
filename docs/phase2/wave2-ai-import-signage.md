@@ -1458,8 +1458,8 @@ applied after it. It is data only and depends on nothing in between, the same as
 
 ## 13. Risks
 
-1. **DB over 500 MB (642 MB on 2026-12-16)**: wave 0 makes migrations wait until it is under the limit;
-   this area adds almost nothing but cannot apply before then.
+1. **DB size**: live was purged from 642 MB to about 40 MB on 2026-12-16 (nightly purge job since); wave 0's
+   under-500 MB gate still applies to each apply, and this area adds almost nothing.
 2. **Edge 150 s wall clock on Free**: units are sized for ~60 s; a dense 2-page PDF can still
    truncate (handled by the 1-page split) and a very dense single page fails with `unit_truncated`.
 3. **Haiku extraction quality**: stylized or handwritten menus and small print can misread prices.

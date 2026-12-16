@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consolidateOrderLines, lineTotal, sumMoney } from '@favornoms/shared';
+import { consolidateOrderLines, lineSignature, lineTotal, optionLineSignature, sumMoney } from '@favornoms/shared';
 import {
   addCounterLine,
   counterLineKey,
@@ -47,6 +47,20 @@ describe('unitPrice / lineSubtotal', () => {
     expect(unitPrice(7.475)).toBe(7.475);
     expect(unitPrice(7.475, [{ price_delta: '1.5' }, { price_delta: 0.25 }])).toBe(9.225);
     expect(unitPrice(15.99 * 0.5)).toBe(7.995);
+  });
+
+  it('adds each option per unit, less its free units (modifiers v2)', () => {
+    // Fried egg x2 at $1.00, Ranch x3 at $0.50 with 2 free, a legacy entry with no quantity.
+    const mods = [
+      { price_delta: 1, quantity: 2 },
+      { price_delta: '0.5', quantity: 3, free_quantity: 2 },
+      { price_delta: 0.25 },
+    ];
+    expect(unitPrice(7.475, mods)).toBe(10.225);
+    // Every unit free: the option adds nothing.
+    expect(unitPrice(10, [{ price_delta: 0.5, quantity: 2, free_quantity: 2 }])).toBe(10);
+    // A discount option stays a discount per unit.
+    expect(unitPrice(10, [{ price_delta: -0.25, quantity: 2 }])).toBe(9.5);
   });
 
   it('rounds the line once, after the quantity (place-order lineTotal)', () => {
@@ -191,6 +205,20 @@ describe('counterLineKey', () => {
     const parked = { menuItemId: 'set-a', modifiers: undefined, notes: undefined };
     expect(counterLineKey(parked)).toBe(counterLineKey(dish('a')));
   });
+
+  it('keys one unit exactly as before steppers, and more units apart', () => {
+    // A cart parked before modifiers v2 has no quantity on its options; it must still fold.
+    expect(counterLineKey(dish('a', ['egg', 'bacon'], ' no salt '))).toBe(
+      optionLineSignature('set-a', ['bacon', 'egg'], 'no salt'),
+    );
+    const oneEgg = { menuItemId: 'set-a', modifiers: [{ option_id: 'egg', quantity: 1 }] };
+    const twoEggs = { menuItemId: 'set-a', modifiers: [{ option_id: 'egg', quantity: 2 }] };
+    expect(counterLineKey(oneEgg)).toBe(counterLineKey(dish('a', ['egg'])));
+    expect(counterLineKey(twoEggs)).not.toBe(counterLineKey(oneEgg));
+    expect(counterLineKey(twoEggs)).toBe(
+      lineSignature('set-a', [{ option_id: 'egg', quantity: 2 }]),
+    );
+  });
 });
 
 describe('addCounterLine', () => {
@@ -296,5 +324,30 @@ describe('counterLineSubtotals', () => {
       ...sent.combos.map((c) => lineTotal(9.99, 0, c.quantity)),
     ]);
     expect(quoteCounterCart({ ...base, itemSubtotals, comboSubtotals }).subtotal).toBe(charged);
+  });
+
+  it('folds option units the way place-order v12 does: egg x2 is its own line', () => {
+    const eggs = (id: string, units: number, quantity = 1): TestLine => ({
+      id,
+      menuItemId: 'set-a',
+      unitPrice: 7.995 + units,
+      quantity,
+      modifiers: [{ option_id: 'egg', quantity: units }],
+    });
+    const lines = [eggs('1', 2), eggs('2', 1), eggs('3', 2, 2)];
+    const { itemSubtotals } = counterLineSubtotals(lines);
+    // 3 x $9.995 = $29.99 (one line), 1 x $8.995 = $9.00.
+    expect(itemSubtotals).toEqual([29.99, 9]);
+    const sent = consolidateOrderLines(
+      lines.map((l) => ({
+        menu_item_id: l.menuItemId,
+        quantity: l.quantity,
+        modifier_selections: (l.modifiers ?? []).map((m) => ({ option_id: m.option_id, quantity: m.quantity ?? 1 })),
+      })),
+    );
+    expect(sent.items.map((l) => [l.modifier_selections?.[0]?.quantity, l.quantity])).toEqual([
+      [2, 3],
+      [1, 1],
+    ]);
   });
 });

@@ -21,7 +21,8 @@
     "soldOut": "Agotado",
     "stockLeft": "{count, plural, one {Queda #} other {Quedan #}}",
     "soldOutUntil": "Agotado hasta {time}",
-    "backOnSale": "Volver a vender"
+    "backOnSale": "Volver a vender",
+    "favoritesBadge": "{count, plural, one {# cliente guardó esto como favorito} other {# clientes guardaron esto como favorito}}"
   },
   "notices": {
     "savedTracking": "Se guardó “{name}”: con control de inventario, {count, plural, one {queda #} other {quedan #}}.",
@@ -99,6 +100,17 @@
     "soy": "Soya",
     "wheatGluten": "Trigo / gluten",
     "sesame": "Sésamo"
+  },
+  "nutrition": {
+    "title": "Nutrición (opcional)",
+    "servingSize": "Tamaño de la porción",
+    "servingSizePlaceholder": "p. ej. 1 tazón (450 g)",
+    "calories": "Calorías (kcal)",
+    "protein": "Proteína (g)",
+    "carbs": "Carbohidratos (g)",
+    "fat": "Grasa (g)",
+    "sodium": "Sodio (mg)",
+    "sugar": "Azúcar (g)"
   },
   "modifiers": {
     "title": "Opciones",

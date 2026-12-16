@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import { getBrowserClient } from '@favornoms/database/client';
+import { listBranchModifierTree } from '@favornoms/database/queries';
 import {
-  groupsOnDishes,
+  lineOptionsFromTree,
   optionsOffTheirDish,
   useCart,
   useCartStoreApi,
@@ -51,7 +52,8 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
   // noise, but adding or removing a line, or the same dish with other options, is worth a look.
   const idsKey = lines
     .map((l) =>
-      l.comboId ?? [l.menuItemId, ...(l.modifiers ?? []).map((m) => m.option_id).sort()].join('+'),
+      l.comboId ??
+      [l.menuItemId, ...(l.modifiers ?? []).map((m) => `${m.option_id}*${m.quantity ?? 1}`).sort()].join('+'),
     )
     .sort()
     .join('|');
@@ -92,7 +94,7 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
 
     void (async () => {
       const supabase = getBrowserClient();
-      const [itemRows, comboRows, effectiveRows, optionRows, linkRows] = await Promise.all([
+      const [itemRows, comboRows, effectiveRows, tree] = await Promise.all([
         itemIds.length
           ? supabase
               .from('menu_items')
@@ -110,35 +112,18 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
         // Happy hour prices, the same source the menu page renders from — the stored unit
         // price is already the discounted one when a promotion was live.
         itemIds.length ? supabase.rpc('get_effective_prices', { p_branch_id: branchId }) : null,
-        // The options chosen on those lines. place-order refuses the WHOLE order for an option
-        // that was switched off, deleted or belongs to another branch's group (modifier_inactive /
-        // modifier_branch_mismatch), so a line still carrying one is as unorderable as a dish that
-        // is gone — better taken out here, with the notice, than found out at the button.
-        optionIds.length
-          ? supabase
-              .from('modifier_options')
-              .select('id, group_id, is_active, price_delta, modifier_groups!inner(branch_id)')
-              .in('id', optionIds)
-          : null,
-        // The groups those dishes show now. A dish offers an option only through a group linked to
-        // it, and place-order refuses an option sent on any other dish (modifier_inactive, reason
-        // not_on_item): a dish given its own copy of a library group no longer offers the library's
-        // options, though the library group, and every other dish showing it, still do.
-        optionItemIds.length
-          ? supabase
-              .from('menu_item_modifiers')
-              .select('menu_item_id, modifier_group_id')
-              .in('menu_item_id', optionItemIds)
-          : null,
+        // The branch's option groups as dishes show them now (active options, links, rules), in
+        // one read, only when a line carries options: place-order refuses the WHOLE order for an
+        // option switched off, deleted, at another branch (modifier_inactive /
+        // modifier_branch_mismatch), off its dish (not_on_item: a dish given its own copy of a
+        // library group no longer offers the library's options), or against the dish's rules
+        // (modifier_selection_invalid). A line still carrying one is as unorderable as a dish that
+        // is gone — better taken out here, with the notice, than found out at the button. A cart
+        // with no options pays for no extra read; place-order judges its lines.
+        optionIds.length ? listBranchModifierTree(supabase, branchId).catch(() => null) : undefined,
       ]);
       // A failed read tells us nothing, and nothing is exactly what it should change.
-      if (
-        cancelled ||
-        itemRows?.error ||
-        comboRows?.error ||
-        optionRows?.error ||
-        linkRows?.error
-      ) {
+      if (cancelled || itemRows?.error || comboRows?.error || tree === null) {
         return;
       }
 
@@ -175,29 +160,29 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
       }
 
       // The same tests place-order applies, so the cart takes out exactly what the server would
-      // refuse: no row (deleted), switched off, or a group at another branch; then an option on
-      // offer whose group the line's dish does not show.
+      // refuse: an option no dish group of this branch offers now (deleted, switched off, another
+      // branch's, or in a group no dish shows); then an option on offer whose group the line's dish
+      // does not show; then a line the dish's rules refuse.
       const unavailableOptions = new Set(optionIds);
       // What each option still on offer adds today: place-order charges the current delta, not the
       // one the line was added with, so a fried egg that went up must move the cart's quote too.
       const optionPrices = new Map<string, number>();
       // The group each option on offer is in now, for the dish test.
       const optionGroups = new Map<string, string>();
-      for (const row of optionRows?.data ?? []) {
-        const group = Array.isArray(row.modifier_groups) ? row.modifier_groups[0] : row.modifier_groups;
-        if (row.is_active && group?.branch_id === branchId) {
-          unavailableOptions.delete(row.id);
-          optionPrices.set(row.id, Number(row.price_delta));
-          optionGroups.set(row.id, row.group_id);
+      for (const group of Object.values(tree?.groups ?? {})) {
+        for (const option of group.options) {
+          unavailableOptions.delete(option.id);
+          optionPrices.set(option.id, option.price_delta);
+          optionGroups.set(option.id, group.id);
         }
       }
-      const offDish = optionsOffTheirDish(
-        current,
-        optionGroups,
-        groupsOnDishes(optionItemIds, linkRows?.data ?? []),
-      );
+      const offDish = tree
+        ? optionsOffTheirDish(current, optionGroups, new Map(optionItemIds.map((id) => [id, new Set(tree.links[id])])))
+        : undefined;
+      // Each dish line's options re-judged and re-priced by the dish's rules now (free units too).
+      const lineOptions = tree ? lineOptionsFromTree(current, tree) : undefined;
 
-      const { changed, removed } = reprice(live, unavailableOptions, optionPrices, offDish);
+      const { changed, removed } = reprice(live, unavailableOptions, optionPrices, offDish, lineOptions);
       if (cancelled) return;
       // The words are the cart view's: a hook has no business picking a language.
       setNotice(removed > 0 || changed > 0 ? { removed, changed } : null);

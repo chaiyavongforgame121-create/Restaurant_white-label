@@ -7,6 +7,19 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { Badge, Button, cn, IconButton, useConfirm } from '@favornoms/ui';
 import { menuErrorKey } from './menu-errors';
 import {
+  GroupRuleNotes,
+  GroupV2Fields,
+  OptionMaxQuantityField,
+  OptionRulesEditor,
+  optionRulesTable,
+  revealedBy,
+  ruleErrorKey,
+  unsatisfiable,
+  type NewOptionRule,
+  type OptionRuleRow,
+  type RuleGroup,
+} from './modifier-v2-fields';
+import {
   changeDraftGroup,
   changedFields,
   copyErrorKey,
@@ -25,6 +38,7 @@ import {
   showCopy,
   type GroupPatch,
   type GroupRow,
+  type LinkRow,
   type MGroup,
   type OptionPatch,
   type WriteResult,
@@ -40,14 +54,16 @@ import {
 
 const GROUP_SELECT = `display_order, modifier_groups!inner(
   id, name, selection_type, is_required, min_select, max_select, display_order, created_at,
-  owner_menu_item_id, source_group_id,
-  modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at)
+  owner_menu_item_id, source_group_id, kind, free_quantity,
+  modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+    modifier_option_rules(id, target_group_id, effect, min_select, max_select))
 )`;
 
 // The library's groups, with their options: a dish not saved yet shows a picked group as it is.
 const LIBRARY_SELECT = `id, name, selection_type, is_required, min_select, max_select, display_order, created_at,
-  owner_menu_item_id, source_group_id,
-  modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at)`;
+  owner_menu_item_id, source_group_id, kind, free_quantity,
+  modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+    modifier_option_rules(id, target_group_id, effect, min_select, max_select))`;
 
 // Imperative handle the parent item form uses to validate + flush draft option
 // groups once a brand-new menu item has been inserted and finally has an id to
@@ -180,6 +196,7 @@ export const ItemModifierEditor = React.forwardRef<
   { branchId: string; itemId: string | null }
 >(function ItemModifierEditor({ branchId, itemId }, ref) {
   const t = useTranslations('menu');
+  const tRules = useTranslations('menuExtras.modifiers.v2');
   const isDraft = !itemId;
   const [groups, setGroups] = React.useState<MGroup[]>([]);
   const [loading, setLoading] = React.useState(!isDraft);
@@ -201,6 +218,14 @@ export const ItemModifierEditor = React.forwardRef<
     },
     [t],
   );
+
+  /** errorText, with the rule guard's refusals in their own words. */
+  const ruleErrorText = (context: string, err: unknown) => {
+    const key = ruleErrorKey(err);
+    if (!key) return errorText(context, err);
+    console.error(`[menu] ${context} failed`, err);
+    return tRules(key);
+  };
 
   /** errorText, with the copy and reset functions' own refusals in their own words. */
   const copyErrorText = React.useCallback(
@@ -261,7 +286,8 @@ export const ItemModifierEditor = React.forwardRef<
         setLoading(false);
         return;
       }
-      const fresh = groupsFromLinks(data ?? [], itemId);
+      // Modifiers v2 columns are not in the generated types until slice Z.
+      const fresh = groupsFromLinks((data ?? []) as unknown as LinkRow[], itemId);
       // Keyed like the rows on screen, so a card being typed in keeps the focus.
       setGroups((current) => keepKeys(fresh, current));
       setLoaded(true);
@@ -380,7 +406,7 @@ export const ItemModifierEditor = React.forwardRef<
               source_group_id: sourceGroupId,
               ...step.group,
               display_order: step.position,
-            })
+            } as never)
             .select('id')
             .single();
         let { data: gRow, error: ge } = await insertGroup(step.sourceGroupId);
@@ -394,16 +420,38 @@ export const ItemModifierEditor = React.forwardRef<
           return { error: ge ? errorText('save option group', ge) : t('modifiers.groupSaveFailed') };
         }
         const groupId = gRow.id;
+        // The copy keeps its library options' rules, so the options' ids are minted here to name them.
+        const ids = step.options.some((o) => o.rules.length > 0) ? step.options.map(() => crypto.randomUUID()) : null;
         if (step.options.length) {
           const { error: oe } = await supabase
             .from('modifier_options')
-            .insert(step.options.map((o) => ({ group_id: groupId, ...o })));
+            .insert(
+              step.options.map(({ rules: _rules, ...o }, i) => ({
+                ...(ids ? { id: ids[i] } : {}),
+                group_id: groupId,
+                ...o,
+              })) as never,
+            );
           if (oe) return { error: errorText('save options', oe) };
+        }
+        let ruleWarning: string | undefined;
+        const rules = ids ? step.options.flatMap((o, i) => o.rules.map((r) => ({ ...r, option_id: ids[i] }))) : [];
+        if (rules.length) {
+          let { error: re } = await optionRulesTable().insert(rules as never);
+          // One refused row fails the whole insert. As customize_item_modifier_group does, the rules
+          // the guard still takes are kept and only the refused ones stay behind.
+          if (re) {
+            const each = await Promise.all(rules.map((rule) => optionRulesTable().insert(rule as never)));
+            re = each.find((r) => r.error)?.error ?? null;
+          }
+          // The group still goes on the dish; the merchant re-adds the rule the guard refused.
+          if (re) ruleWarning = ruleErrorText('copy option rules', re);
         }
         const { error: le } = await supabase
           .from('menu_item_modifiers')
           .insert({ menu_item_id: newItemId, modifier_group_id: groupId, display_order: step.position });
-        return le ? { error: errorText('link option group', le) } : {};
+        if (le) return { error: errorText('link option group', le) };
+        return ruleWarning ? { skipped: ruleWarning } : {};
       }));
       // Reported as the one-at-a-time loop did: the first failure in step order, else the first skip.
       let skipped: string | undefined;
@@ -414,6 +462,8 @@ export const ItemModifierEditor = React.forwardRef<
       }
       return skipped ? { error: skipped } : {};
     },
+    // ruleErrorText only wraps errorText and tRules.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [groups, branchId, errorText, t],
   );
 
@@ -449,6 +499,8 @@ export const ItemModifierEditor = React.forwardRef<
           min_select: 0,
           max_select: 1,
           display_order: nextPosition(cur),
+          kind: 'options',
+          free_quantity: 0,
           options: [],
           own: true,
           sourceGroupId: null,
@@ -525,12 +577,13 @@ export const ItemModifierEditor = React.forwardRef<
     group: MGroup,
     context: string,
     write: (to: WriteTarget, menuItemId: string) => PromiseLike<WriteResult>,
+    describe: (context: string, err: unknown) => string = errorText,
   ): Promise<WriteResult | null> => {
     const writes = getWrites();
     if (!writes || !itemId) return null;
     const menuItemId = itemId;
     const result = await writes.run(group, (to) => write(to, menuItemId), { copy: true });
-    if (result?.error) setError(errorText(context, result.error));
+    if (result?.error) setError(describe(context, result.error));
     return result;
   };
 
@@ -544,7 +597,11 @@ export const ItemModifierEditor = React.forwardRef<
     showChange(group.id, (g) => ({ ...g, ...patch }));
     if (isDraft) return;
     void writeChange(group, 'update option group', (to, menuItemId) =>
-      getBrowserClient().from('modifier_groups').update(patch).eq('id', to.groupId).eq('owner_menu_item_id', menuItemId),
+      getBrowserClient()
+        .from('modifier_groups')
+        .update(patch as never)
+        .eq('id', to.groupId)
+        .eq('owner_menu_item_id', menuItemId),
     );
   };
 
@@ -638,7 +695,7 @@ export const ItemModifierEditor = React.forwardRef<
         } else if (!data) {
           setError(t('modifiers.copyErrors.sourceMissing'));
         } else {
-          const library = groupFromRow(data, group.display_order, null);
+          const library = groupFromRow(data as unknown as GroupRow, group.display_order, null);
           setGroups((cur) => cur.map((g) => (g.key === group.key ? { ...library, key: g.key } : g)));
         }
         return;
@@ -701,6 +758,8 @@ export const ItemModifierEditor = React.forwardRef<
             is_default: false,
             is_active: true,
             display_order: nextPosition(g.options),
+            max_quantity: 1,
+            rules: [],
           },
         ],
       }));
@@ -742,10 +801,41 @@ export const ItemModifierEditor = React.forwardRef<
     void writeChange(group, 'update option', (to) =>
       getBrowserClient()
         .from('modifier_options')
-        .update(patch)
+        .update(patch as never)
         .eq('id', to.optionId(optId))
         .eq('group_id', to.groupId),
     );
+  };
+
+  // Rules go through the same queue as any option edit: on a library group the dish's copy is made
+  // first (it copies the rules already there) and the rule is written on the copy's option.
+  const addRule = async (group: MGroup, optId: string, rule: NewOptionRule): Promise<boolean> => {
+    if (isDraft) return false;
+    const result = await writeChange(
+      group,
+      'add option rule',
+      (to) => optionRulesTable().insert({ ...rule, option_id: to.optionId(optId) } as never),
+      ruleErrorText,
+    );
+    if (result) await fetchGroups();
+    return !!result && !result.error;
+  };
+
+  const removeRule = async (group: MGroup, optId: string, rule: OptionRuleRow) => {
+    if (isDraft) return;
+    // By its unique key rather than its id: the dish's copy holds a library option's rule under a new id.
+    const result = await writeChange(
+      group,
+      'remove option rule',
+      (to) =>
+        optionRulesTable()
+          .delete()
+          .eq('option_id', to.optionId(optId))
+          .eq('target_group_id', rule.target_group_id)
+          .eq('effect', rule.effect),
+      ruleErrorText,
+    );
+    if (result) await fetchGroups();
   };
 
   // "Default" behaves like a radio in single-select groups: turning one on clears the others.
@@ -899,7 +989,7 @@ export const ItemModifierEditor = React.forwardRef<
       setLibraryOpen(false);
       return;
     }
-    setLibrary(data ?? []);
+    setLibrary((data ?? []) as unknown as GroupRow[]);
   };
 
   const toggleLibrary = () => {
@@ -947,6 +1037,16 @@ export const ItemModifierEditor = React.forwardRef<
   };
 
   const choices = library && loaded ? libraryChoices(library, groups) : [];
+
+  // A rule may name any group the dish shows (§7.3); a library group counts for its copy here.
+  const ruleGroups: RuleGroup[] = groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    is_required: g.is_required,
+    kind: g.kind,
+    source_group_id: g.sourceGroupId,
+  }));
+  const allOptions = groups.flatMap((g) => g.options);
 
   // Stop Enter inside these inputs from submitting the parent item form.
   const noEnterSubmit = (e: React.KeyboardEvent) => {
@@ -1081,6 +1181,11 @@ export const ItemModifierEditor = React.forwardRef<
               onRemoveOption={(optId) => removeOption(group, optId)}
               addingOption={addingOptionTo.has(group.key)}
               onAddOption={() => addOption(group)}
+              // A draft's options have no ids to hang a rule on yet; its copies keep the library's rules.
+              ruleGroups={isDraft ? null : ruleGroups}
+              hiddenUntil={revealedBy({ id: group.id, source_group_id: group.sourceGroupId }, allOptions)}
+              onAddRule={(optId, rule) => addRule(group, optId, rule)}
+              onRemoveRule={(optId, rule) => void removeRule(group, optId, rule)}
             />
           ))}
         </div>
@@ -1140,6 +1245,10 @@ function ModifierGroupCard({
   onRemoveOption,
   addingOption,
   onAddOption,
+  ruleGroups,
+  hiddenUntil,
+  onAddRule,
+  onRemoveRule,
 }: {
   group: MGroup;
   /** A Remove or "Use the library version" is on its way: nothing in the card can be changed. */
@@ -1157,9 +1266,17 @@ function ModifierGroupCard({
   /** An option is being added to this group; the button stays disabled until the list is read back. */
   addingOption: boolean;
   onAddOption: () => void;
+  /** The groups an option's rule may name; null hides the rules (a dish not saved yet). */
+  ruleGroups: RuleGroup[] | null;
+  /** Names of the options that show this group when picked. */
+  hiddenUntil: string[];
+  onAddRule: (optId: string, rule: NewOptionRule) => Promise<boolean>;
+  onRemoveRule: (optId: string, rule: OptionRuleRow) => void;
 }) {
   const t = useTranslations('menu');
   const isMulti = g.selection_type === 'multiple';
+  // A size group's type, required and limits are fixed (modifier_groups_size_shape_check).
+  const isSize = g.kind === 'size';
   // Names are the merchant's own words and go into the labels untouched; a blank one gets a generic label.
   const groupName = g.name.trim();
   return (
@@ -1200,32 +1317,38 @@ function ModifierGroupCard({
         </div>
 
         <GroupSource group={g} onReset={onReset} />
+        <div className="px-3 pt-2 empty:hidden">
+          <GroupRuleNotes hiddenUntil={hiddenUntil} cannotOrder={unsatisfiable(g, g.options)} />
+        </div>
 
         {/* Rules: selection type + required + max */}
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-          <div className="inline-flex rounded-full bg-muted p-0.5">
-            <SegBtn active={!isMulti} onClick={() => onGroupChange({ selection_type: 'single', max_select: 1, min_select: g.is_required ? 1 : 0 })}>
-              {t('modifiers.pickOne')}
-            </SegBtn>
-            <SegBtn active={isMulti} onClick={() => onGroupChange({ selection_type: 'multiple', max_select: Math.max(2, g.max_select) })}>
-              {t('modifiers.pickMany')}
-            </SegBtn>
-          </div>
-
-          {isMulti && (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-1 text-xs">
-              <span className="text-muted-foreground">{t('modifiers.upTo')}</span>
-              <Stepper
-                value={g.max_select}
-                min={1}
-                onChange={(v) => onGroupChange({ max_select: v })}
-              />
+          <fieldset disabled={isSize} className="flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-60">
+            <div className="inline-flex rounded-full bg-muted p-0.5">
+              <SegBtn active={!isMulti} onClick={() => onGroupChange({ selection_type: 'single', max_select: 1, min_select: g.is_required ? 1 : 0 })}>
+                {t('modifiers.pickOne')}
+              </SegBtn>
+              <SegBtn active={isMulti} onClick={() => onGroupChange({ selection_type: 'multiple', max_select: Math.max(2, g.max_select) })}>
+                {t('modifiers.pickMany')}
+              </SegBtn>
             </div>
-          )}
 
-          <TogglePill on={g.is_required} onClick={() => onGroupChange({ is_required: !g.is_required, min_select: !g.is_required ? Math.max(1, g.min_select) : 0 })}>
-            {g.is_required ? t('modifiers.required') : t('modifiers.optional')}
-          </TogglePill>
+            {isMulti && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-1 text-xs">
+                <span className="text-muted-foreground">{t('modifiers.upTo')}</span>
+                <Stepper
+                  value={g.max_select}
+                  min={1}
+                  onChange={(v) => onGroupChange({ max_select: v })}
+                />
+              </div>
+            )}
+
+            <TogglePill on={g.is_required} onClick={() => onGroupChange({ is_required: !g.is_required, min_select: !g.is_required ? Math.max(1, g.min_select) : 0 })}>
+              {g.is_required ? t('modifiers.required') : t('modifiers.optional')}
+            </TogglePill>
+          </fieldset>
+          <GroupV2Fields group={g} onChange={onGroupChange} />
         </div>
 
         {/* Options */}
@@ -1289,6 +1412,22 @@ function ModifierGroupCard({
                   <TogglePill on={opt.is_active} onClick={() => onOptionChange(opt.id, { is_active: !opt.is_active })}>
                     {opt.is_active ? t('modifiers.active') : t('modifiers.hidden')}
                   </TogglePill>
+                </div>
+                <div className="mt-2 space-y-2 empty:hidden">
+                  <OptionMaxQuantityField
+                    option={opt}
+                    group={g}
+                    onChange={(maxQuantity) => onOptionChange(opt.id, { max_quantity: maxQuantity })}
+                  />
+                  {ruleGroups && (
+                    <OptionRulesEditor
+                      option={opt}
+                      groupId={g.id}
+                      groups={ruleGroups}
+                      onAdd={(rule) => onAddRule(opt.id, rule)}
+                      onRemove={(rule) => onRemoveRule(opt.id, rule)}
+                    />
+                  )}
                 </div>
               </div>
             );

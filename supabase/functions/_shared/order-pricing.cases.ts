@@ -1,0 +1,783 @@
+// The order-pricing case table: what place-order must answer for a dish's option groups and picks,
+// for a request line's options, for folding lines, and for the order's money. One table for every
+// reader of these rules, so none can drift:
+//   - ./order-pricing.test.ts (deno test) runs it against ./order-pricing.ts, the server;
+//   - packages/shared/src/utils/order-pricing-parity.test.ts (vitest) runs it against the same file
+//     and the clients' copies in packages/shared (modifiers.ts, money.ts).
+// Expected values are written out by hand (the totals and line money were computed with the
+// expressions place-order v11.14 used inline), never produced by the code under test.
+//
+// Imports nothing (Node and Deno both load it), so the engine's shapes are restated below; they
+// match CoreGroup, PricedPick and SelectionRefusal in ./order-pricing.ts. Test data only: index.ts
+// does not import it, so it is not part of the deployed function.
+
+export interface CaseRule {
+  target_group_id: string;
+  effect: 'show' | 'limit';
+  min_select: number | null;
+  max_select: number | null;
+}
+export interface CaseOption {
+  id: string;
+  name: string;
+  price_delta: number;
+  max_quantity: number;
+  rules: readonly CaseRule[];
+}
+export interface CaseGroup {
+  id: string;
+  name: string;
+  source_group_id: string | null;
+  kind: 'options' | 'size';
+  selection_type: 'single' | 'multiple';
+  is_required: boolean;
+  min_select: number;
+  max_select: number | null;
+  free_quantity: number;
+  options: readonly CaseOption[];
+}
+export interface CaseEntry {
+  group_id: string;
+  option_id: string;
+  option_name: string;
+  name: string;
+  unit_price_delta: number;
+  quantity: number;
+  free_quantity: number;
+  price_delta: number;
+}
+export interface CaseRefusal {
+  group_id: string;
+  option_id?: string;
+  reason: 'below_min' | 'above_max' | 'over_max_quantity' | 'hidden_group';
+}
+
+export interface SelectionCase {
+  name: string;
+  /** The dish's groups in link order, active options in position order. */
+  groups: readonly CaseGroup[];
+  /** Option id -> units, in the order sent (the answer must not depend on it). */
+  picks: ReadonlyArray<readonly [optionId: string, units: number]>;
+  /** activeGroups(): [group id, effective min, effective max], size first, then link order. */
+  active: ReadonlyArray<readonly [groupId: string, min: number, max: number]>;
+  expect: { refusal: CaseRefusal } | { entries: readonly CaseEntry[]; delta: number };
+}
+
+// Builders. A group is multiple-choice, optional, 0..1 unless told otherwise (the database's defaults).
+const opt = (id: string, name: string, price_delta: number, more: Partial<CaseOption> = {}): CaseOption => ({
+  id,
+  name,
+  price_delta,
+  max_quantity: 1,
+  rules: [],
+  ...more,
+});
+const grp = (id: string, name: string, options: readonly CaseOption[], more: Partial<CaseGroup> = {}): CaseGroup => ({
+  id,
+  name,
+  source_group_id: null,
+  kind: 'options',
+  selection_type: 'multiple',
+  is_required: false,
+  min_select: 0,
+  max_select: 1,
+  free_quantity: 0,
+  options,
+  ...more,
+});
+const pickOne = { selection_type: 'single', is_required: true, min_select: 1, max_select: 1 } as const;
+const show = (target: string): CaseRule => ({ target_group_id: target, effect: 'show', min_select: null, max_select: null });
+const limit = (target: string, max: number, min: number | null = null): CaseRule => ({
+  target_group_id: target,
+  effect: 'limit',
+  min_select: min,
+  max_select: max,
+});
+/** An expected entry; `name` defaults to the option name (one unit). */
+const e = (
+  group_id: string,
+  option_id: string,
+  option_name: string,
+  unit_price_delta: number,
+  quantity: number,
+  free_quantity: number,
+  price_delta: number,
+  name = option_name,
+): CaseEntry => ({ group_id, option_id, option_name, name, unit_price_delta, quantity, free_quantity, price_delta });
+const refuse = (group_id: string, reason: CaseRefusal['reason'], option_id?: string) => ({
+  refusal: option_id ? { group_id, option_id, reason } : { group_id, reason },
+});
+
+// The owner's dishes.
+const EXTRAS = grp('g-extras', 'Extras', [
+  opt('o-egg', 'Fried egg', 1, { max_quantity: 2 }),
+  opt('o-bacon', 'Bacon', 2),
+], { max_select: 5 });
+
+const SAUCES = grp('g-sauces', 'Sauces', [
+  opt('o-ranch', 'Ranch', 0.5, { max_quantity: 3 }),
+  opt('o-bbq', 'BBQ', 0.5, { max_quantity: 3 }),
+  opt('o-honey', 'Honey mustard', 0.5, { max_quantity: 3 }),
+], { max_select: 6, free_quantity: 2 });
+
+const BURRITO = [
+  grp('g-style', 'Style', [
+    opt('o-bowl', 'Bowl', 0, { rules: [show('g-rice')] }),
+    opt('o-burrito', 'Burrito', 1, { rules: [show('g-tortilla')] }),
+  ], pickOne),
+  grp('g-tortilla', 'Tortilla', [opt('o-flour', 'Flour', 0), opt('o-corn', 'Corn', 0)], pickOne),
+  grp('g-rice', 'Rice', [opt('o-white', 'White rice', 0), opt('o-brown', 'Brown rice', 0.5)], pickOne),
+];
+
+// Size listed after Meats on the dish: still checked, and stored, first. A limit rule only lowers a
+// group's own max (section 3.3: least), so Meats allows the most any size does (2) and Small lowers it.
+const TRAY = [
+  grp('g-meats', 'Meats', [opt('o-chicken', 'Chicken', 0), opt('o-beef', 'Beef', 1.5), opt('o-pork', 'Pork', 0)], {
+    is_required: true,
+    min_select: 1,
+    max_select: 2,
+  }),
+  grp('g-size', 'Tray size', [
+    opt('o-small', 'Small tray', 0, { rules: [limit('g-meats', 1)] }),
+    opt('o-large', 'Large tray', 12, { rules: [limit('g-meats', 2)] }),
+  ], { ...pickOne, kind: 'size' }),
+];
+
+const DEAL = [
+  grp('g-deal', 'Deal', [
+    opt('o-party', 'Party', 5, { rules: [limit('g-sides', 3, 3)] }),
+    opt('o-lunch', 'Lunch', 2, { rules: [limit('g-sides', 2)] }),
+  ], { max_select: 2 }),
+  grp('g-sides', 'Sides', [opt('o-fries', 'Fries', 0), opt('o-salad', 'Salad', 0), opt('o-slaw', 'Slaw', 0)], {
+    is_required: true,
+    min_select: 1,
+    max_select: 3,
+  }),
+];
+
+// The rule names the library Tortilla; this dish shows its own copy of it.
+const COPY = [
+  grp('g-style', 'Style', [
+    opt('o-bowl', 'Bowl', 0),
+    opt('o-burrito', 'Burrito', 1, { rules: [show('g-lib-tortilla')] }),
+  ], pickOne),
+  grp('g-own-tortilla', 'Tortilla', [opt('o-own-flour', 'Flour', 0)], { ...pickOne, source_group_id: 'g-lib-tortilla' }),
+];
+
+const LOOP = [
+  grp('g-a', 'A', [opt('o-a1', 'A1', 0, { rules: [show('g-b')] })], pickOne),
+  grp('g-b', 'B', [opt('o-b1', 'B1', 0, { rules: [show('g-a')] })], pickOne),
+  grp('g-c', 'Cutlery', [opt('o-fork', 'Fork', 0)]),
+];
+
+const CHAIN = [
+  grp('g-a', 'Plate', [opt('o-a1', 'Combo plate', 3, { rules: [show('g-b')] })]),
+  grp('g-b', 'Side', [opt('o-b1', 'Soup', 0, { rules: [show('g-c')] })]),
+  grp('g-c', 'Soup base', [opt('o-c1', 'Clear', 0), opt('o-c2', 'Spicy', 0)], pickOne),
+];
+
+export const ORDER_PRICING_CASES: readonly SelectionCase[] = [
+  // 1. Legacy: no rules, one unit each: today's delta and today's names, in position order.
+  {
+    name: 'legacy: egg +1.00 and bacon +2.00 at one unit each',
+    groups: [EXTRAS],
+    picks: [['o-bacon', 1], ['o-egg', 1]],
+    active: [['g-extras', 0, 5]],
+    expect: { entries: [e('g-extras', 'o-egg', 'Fried egg', 1, 1, 0, 1), e('g-extras', 'o-bacon', 'Bacon', 2, 1, 0, 2)], delta: 3 },
+  },
+  // 2.
+  {
+    name: 'two fried eggs at 1.00: one entry, 2.00, "Fried egg ×2"',
+    groups: [EXTRAS],
+    picks: [['o-egg', 2]],
+    active: [['g-extras', 0, 5]],
+    expect: { entries: [e('g-extras', 'o-egg', 'Fried egg', 1, 2, 0, 2, 'Fried egg ×2')], delta: 2 },
+  },
+  // 3.
+  {
+    name: 'Ranch ×3 at 0.50 with 2 free: 0.50',
+    groups: [SAUCES],
+    picks: [['o-ranch', 3]],
+    active: [['g-sauces', 0, 6]],
+    expect: { entries: [e('g-sauces', 'o-ranch', 'Ranch', 0.5, 3, 2, 0.5, 'Ranch ×3')], delta: 0.5 },
+  },
+  // 4.
+  {
+    name: 'Ranch, BBQ, Honey at 0.50 with 2 free: the last in position is charged',
+    groups: [SAUCES],
+    picks: [['o-honey', 1], ['o-bbq', 1], ['o-ranch', 1]],
+    active: [['g-sauces', 0, 6]],
+    expect: {
+      entries: [
+        e('g-sauces', 'o-ranch', 'Ranch', 0.5, 1, 1, 0),
+        e('g-sauces', 'o-bbq', 'BBQ', 0.5, 1, 1, 0),
+        e('g-sauces', 'o-honey', 'Honey mustard', 0.5, 1, 0, 0.5),
+      ],
+      delta: 0.5,
+    },
+  },
+  // 5.
+  {
+    name: 'Guac 2.00 and Cheese 1.00 with 1 free: the cheaper is free whatever its position',
+    groups: [grp('g-top', 'Toppings', [opt('o-guac', 'Guac', 2), opt('o-cheese', 'Cheese', 1)], { max_select: 3, free_quantity: 1 })],
+    picks: [['o-guac', 1], ['o-cheese', 1]],
+    active: [['g-top', 0, 3]],
+    expect: { entries: [e('g-top', 'o-guac', 'Guac', 2, 1, 0, 2), e('g-top', 'o-cheese', 'Cheese', 1, 1, 1, 0)], delta: 2 },
+  },
+  // 6.
+  {
+    name: 'a discount and a $0 option do not use the free pick',
+    groups: [grp('g-top', 'Toppings', [
+      opt('o-no-onion', 'No onion', -0.25),
+      opt('o-ketchup', 'Ketchup', 0),
+      opt('o-ranch', 'Ranch', 0.5),
+    ], { max_select: 3, free_quantity: 1 })],
+    picks: [['o-ranch', 1], ['o-ketchup', 1], ['o-no-onion', 1]],
+    active: [['g-top', 0, 3]],
+    expect: {
+      entries: [
+        e('g-top', 'o-no-onion', 'No onion', -0.25, 1, 0, -0.25),
+        e('g-top', 'o-ketchup', 'Ketchup', 0, 1, 0, 0),
+        e('g-top', 'o-ranch', 'Ranch', 0.5, 1, 1, 0),
+      ],
+      delta: -0.25,
+    },
+  },
+  // 7.
+  {
+    name: 'Burrito shows Tortilla (required): nothing picked in it is below_min',
+    groups: BURRITO,
+    picks: [['o-burrito', 1]],
+    active: [['g-style', 1, 1], ['g-tortilla', 1, 1]],
+    expect: refuse('g-tortilla', 'below_min'),
+  },
+  {
+    name: 'Burrito with a tortilla: Rice stays hidden and is not required',
+    groups: BURRITO,
+    picks: [['o-flour', 1], ['o-burrito', 1]],
+    active: [['g-style', 1, 1], ['g-tortilla', 1, 1]],
+    expect: { entries: [e('g-style', 'o-burrito', 'Burrito', 1, 1, 0, 1), e('g-tortilla', 'o-flour', 'Flour', 0, 1, 0, 0)], delta: 1 },
+  },
+  // 8.
+  {
+    name: 'Bowl: Tortilla hidden, its requirement not enforced',
+    groups: BURRITO,
+    picks: [['o-bowl', 1], ['o-white', 1]],
+    active: [['g-style', 1, 1], ['g-rice', 1, 1]],
+    expect: { entries: [e('g-style', 'o-bowl', 'Bowl', 0, 1, 0, 0), e('g-rice', 'o-white', 'White rice', 0, 1, 0, 0)], delta: 0 },
+  },
+  {
+    name: 'Bowl with a tortilla sent: hidden_group',
+    groups: BURRITO,
+    picks: [['o-bowl', 1], ['o-white', 1], ['o-flour', 1]],
+    active: [['g-style', 1, 1], ['g-rice', 1, 1]],
+    expect: refuse('g-tortilla', 'hidden_group', 'o-flour'),
+  },
+  {
+    name: 'nothing picked: only the visible Style is required',
+    groups: BURRITO,
+    picks: [],
+    active: [['g-style', 1, 1]],
+    expect: refuse('g-style', 'below_min'),
+  },
+  // 9.
+  {
+    name: 'Large tray (Meats max 2): two meats, size listed first',
+    groups: TRAY,
+    picks: [['o-beef', 1], ['o-chicken', 1], ['o-large', 1]],
+    active: [['g-size', 1, 1], ['g-meats', 1, 2]],
+    expect: {
+      entries: [
+        e('g-size', 'o-large', 'Large tray', 12, 1, 0, 12),
+        e('g-meats', 'o-chicken', 'Chicken', 0, 1, 0, 0),
+        e('g-meats', 'o-beef', 'Beef', 1.5, 1, 0, 1.5),
+      ],
+      delta: 13.5,
+    },
+  },
+  {
+    name: 'Small tray (Meats max 1): two meats are above_max',
+    groups: TRAY,
+    picks: [['o-small', 1], ['o-chicken', 1], ['o-beef', 1]],
+    active: [['g-size', 1, 1], ['g-meats', 1, 1]],
+    expect: refuse('g-meats', 'above_max'),
+  },
+  {
+    name: 'no size and three meats: both fail, the size group first',
+    groups: TRAY,
+    picks: [['o-chicken', 1], ['o-beef', 1], ['o-pork', 1]],
+    active: [['g-size', 1, 1], ['g-meats', 1, 2]],
+    expect: refuse('g-size', 'below_min'),
+  },
+  {
+    name: 'Large tray with three meats: above_max',
+    groups: TRAY,
+    picks: [['o-large', 1], ['o-chicken', 1], ['o-beef', 1], ['o-pork', 1]],
+    active: [['g-size', 1, 1], ['g-meats', 1, 2]],
+    expect: refuse('g-meats', 'above_max'),
+  },
+  // 10.
+  {
+    name: 'two limit rules: smallest max (2), largest min (3) clamped to 2: one side is below_min',
+    groups: DEAL,
+    picks: [['o-party', 1], ['o-lunch', 1], ['o-fries', 1]],
+    active: [['g-deal', 0, 2], ['g-sides', 2, 2]],
+    expect: refuse('g-sides', 'below_min'),
+  },
+  {
+    name: 'two limit rules: two sides are right',
+    groups: DEAL,
+    picks: [['o-party', 1], ['o-lunch', 1], ['o-fries', 1], ['o-salad', 1]],
+    active: [['g-deal', 0, 2], ['g-sides', 2, 2]],
+    expect: {
+      entries: [
+        e('g-deal', 'o-party', 'Party', 5, 1, 0, 5),
+        e('g-deal', 'o-lunch', 'Lunch', 2, 1, 0, 2),
+        e('g-sides', 'o-fries', 'Fries', 0, 1, 0, 0),
+        e('g-sides', 'o-salad', 'Salad', 0, 1, 0, 0),
+      ],
+      delta: 7,
+    },
+  },
+  {
+    name: 'two limit rules: three sides are above_max',
+    groups: DEAL,
+    picks: [['o-party', 1], ['o-lunch', 1], ['o-fries', 1], ['o-salad', 1], ['o-slaw', 1]],
+    active: [['g-deal', 0, 2], ['g-sides', 2, 2]],
+    expect: refuse('g-sides', 'above_max'),
+  },
+  {
+    name: 'one limit rule raises min to 3: two sides are below_min',
+    groups: DEAL,
+    picks: [['o-party', 1], ['o-fries', 1], ['o-salad', 1]],
+    active: [['g-deal', 0, 2], ['g-sides', 3, 3]],
+    expect: refuse('g-sides', 'below_min'),
+  },
+  // 11.
+  {
+    name: 'a rule on the library group hides the dish’s copy until picked',
+    groups: COPY,
+    picks: [['o-bowl', 1]],
+    active: [['g-style', 1, 1]],
+    expect: { entries: [e('g-style', 'o-bowl', 'Bowl', 0, 1, 0, 0)], delta: 0 },
+  },
+  {
+    name: 'a rule on the library group reveals the dish’s copy',
+    groups: COPY,
+    picks: [['o-burrito', 1]],
+    active: [['g-style', 1, 1], ['g-own-tortilla', 1, 1]],
+    expect: refuse('g-own-tortilla', 'below_min'),
+  },
+  // 12.
+  {
+    name: 'three eggs where max each is 2: over_max_quantity',
+    groups: [EXTRAS],
+    picks: [['o-egg', 3]],
+    active: [['g-extras', 0, 5]],
+    expect: refuse('g-extras', 'over_max_quantity', 'o-egg'),
+  },
+  // 13.
+  {
+    name: 'two options in a single group: above_max even where max_select says 2',
+    groups: [grp('g-spice', 'Spice level', [opt('o-mild', 'Mild', 0), opt('o-hot', 'Hot', 0)], { selection_type: 'single', max_select: 2 })],
+    picks: [['o-mild', 1], ['o-hot', 1]],
+    active: [['g-spice', 0, 2]],
+    expect: refuse('g-spice', 'above_max'),
+  },
+  // 14.
+  {
+    name: 'max_select null reads as 1: two picks are above_max',
+    groups: [{ ...EXTRAS, max_select: null }],
+    picks: [['o-egg', 1], ['o-bacon', 1]],
+    active: [['g-extras', 0, 1]],
+    expect: refuse('g-extras', 'above_max'),
+  },
+  {
+    name: 'max_select null reads as 1: one pick is fine',
+    groups: [{ ...EXTRAS, max_select: null }],
+    picks: [['o-bacon', 1]],
+    active: [['g-extras', 0, 1]],
+    expect: { entries: [e('g-extras', 'o-bacon', 'Bacon', 2, 1, 0, 2)], delta: 2 },
+  },
+  // 15.
+  {
+    name: 'a required group and no options sent: below_min',
+    groups: [grp('g-temp', 'Doneness', [opt('o-rare', 'Rare', 0), opt('o-medium', 'Medium', 0)], pickOne)],
+    picks: [],
+    active: [['g-temp', 1, 1]],
+    expect: refuse('g-temp', 'below_min'),
+  },
+  // 16.
+  {
+    name: 'A and B reveal each other and nothing else does: both hidden, not required',
+    groups: LOOP,
+    picks: [],
+    active: [['g-c', 0, 1]],
+    expect: { entries: [], delta: 0 },
+  },
+  {
+    name: 'a pick in a group of the loop: hidden_group',
+    groups: LOOP,
+    picks: [['o-a1', 1]],
+    active: [['g-c', 0, 1]],
+    expect: refuse('g-a', 'hidden_group', 'o-a1'),
+  },
+  // More edges.
+  {
+    name: 'a chain: a pick in a revealed group reveals the next',
+    groups: CHAIN,
+    picks: [['o-a1', 1]],
+    active: [['g-a', 0, 1], ['g-b', 0, 1]],
+    expect: { entries: [e('g-a', 'o-a1', 'Combo plate', 3, 1, 0, 3)], delta: 3 },
+  },
+  {
+    name: 'a chain: the third level is required once revealed',
+    groups: CHAIN,
+    picks: [['o-a1', 1], ['o-b1', 1]],
+    active: [['g-a', 0, 1], ['g-b', 0, 1], ['g-c', 1, 1]],
+    expect: refuse('g-c', 'below_min'),
+  },
+  {
+    name: 'a chain: a pick in a hidden group reveals nothing',
+    groups: CHAIN,
+    picks: [['o-b1', 1]],
+    active: [['g-a', 0, 1]],
+    expect: refuse('g-b', 'hidden_group', 'o-b1'),
+  },
+  {
+    name: 'two show rules on one group: either reveals it',
+    groups: [
+      grp('g-style', 'Style', [
+        opt('o-bowl', 'Bowl', 0, { rules: [show('g-rice')] }),
+        opt('o-plate', 'Plate', 2, { rules: [show('g-rice')] }),
+      ], pickOne),
+      grp('g-rice', 'Rice', [opt('o-white', 'White rice', 0)], pickOne),
+    ],
+    picks: [['o-plate', 1], ['o-white', 1]],
+    active: [['g-style', 1, 1], ['g-rice', 1, 1]],
+    expect: { entries: [e('g-style', 'o-plate', 'Plate', 2, 1, 0, 2), e('g-rice', 'o-white', 'White rice', 0, 1, 0, 0)], delta: 2 },
+  },
+  {
+    name: 'a rule aimed at a group not on this dish is ignored',
+    groups: [grp('g-style', 'Style', [opt('o-burrito', 'Burrito', 1, { rules: [show('g-gone')] })], pickOne)],
+    picks: [['o-burrito', 1]],
+    active: [['g-style', 1, 1]],
+    expect: { entries: [e('g-style', 'o-burrito', 'Burrito', 1, 1, 0, 1)], delta: 1 },
+  },
+  {
+    name: 'max each reads as 1 in a single group',
+    groups: [grp('g-spice', 'Spice level', [opt('o-mild', 'Mild', 0, { max_quantity: 3 })], { selection_type: 'single' })],
+    picks: [['o-mild', 2]],
+    active: [['g-spice', 0, 1]],
+    expect: refuse('g-spice', 'over_max_quantity', 'o-mild'),
+  },
+  {
+    name: 'max each reads as 1 in a size group, whatever its selection type says',
+    groups: [grp('g-size', 'Size', [opt('o-big', 'Big', 2, { max_quantity: 3 })], {
+      kind: 'size',
+      is_required: true,
+      min_select: 1,
+      max_select: 1,
+    })],
+    picks: [['o-big', 2]],
+    active: [['g-size', 1, 1]],
+    expect: refuse('g-size', 'over_max_quantity', 'o-big'),
+  },
+  {
+    name: 'a free pick in a single group: the one pick is free',
+    groups: [grp('g-bread', 'Bread', [opt('o-naan', 'Garlic naan', 1.5), opt('o-roti', 'Roti', 1)], {
+      selection_type: 'single',
+      free_quantity: 1,
+    })],
+    picks: [['o-naan', 1]],
+    active: [['g-bread', 0, 1]],
+    expect: { entries: [e('g-bread', 'o-naan', 'Garlic naan', 1.5, 1, 1, 0)], delta: 0 },
+  },
+  {
+    name: 'two free: both units of Ranch ×2 (0.50) are free before Guac (2.00)',
+    groups: [grp('g-top', 'Toppings', [opt('o-ranch', 'Ranch', 0.5, { max_quantity: 3 }), opt('o-guac', 'Guac', 2)], {
+      max_select: 5,
+      free_quantity: 2,
+    })],
+    picks: [['o-guac', 1], ['o-ranch', 2]],
+    active: [['g-top', 0, 5]],
+    expect: {
+      entries: [e('g-top', 'o-ranch', 'Ranch', 0.5, 2, 2, 0, 'Ranch ×2'), e('g-top', 'o-guac', 'Guac', 2, 1, 0, 2)],
+      delta: 2,
+    },
+  },
+  {
+    name: 'two free split across picks: BBQ (0.50) free, one of Ranch ×3 (0.75) free',
+    groups: [grp('g-sauces', 'Sauces', [opt('o-ranch', 'Ranch', 0.75, { max_quantity: 3 }), opt('o-bbq', 'BBQ', 0.5, { max_quantity: 3 })], {
+      max_select: 6,
+      free_quantity: 2,
+    })],
+    picks: [['o-ranch', 3], ['o-bbq', 1]],
+    active: [['g-sauces', 0, 6]],
+    expect: {
+      entries: [e('g-sauces', 'o-ranch', 'Ranch', 0.75, 3, 1, 1.5, 'Ranch ×3'), e('g-sauces', 'o-bbq', 'BBQ', 0.5, 1, 1, 0)],
+      delta: 1.5,
+    },
+  },
+  {
+    name: 'a discount at three units: -0.10 ×3 is -0.30',
+    groups: [grp('g-drink', 'Drink', [opt('o-ice', 'Less ice', -0.1, { max_quantity: 3 })], { max_select: 3 })],
+    picks: [['o-ice', 3]],
+    active: [['g-drink', 0, 3]],
+    expect: { entries: [e('g-drink', 'o-ice', 'Less ice', -0.1, 3, 0, -0.3, 'Less ice ×3')], delta: -0.3 },
+  },
+  {
+    name: '0.10 + 0.20 is 0.30, not 0.30000000000000004',
+    groups: [grp('g-extras', 'Extras', [opt('o-lime', 'Lime', 0.1), opt('o-chili', 'Chili', 0.2)], { max_select: 2 })],
+    picks: [['o-chili', 1], ['o-lime', 1]],
+    active: [['g-extras', 0, 2]],
+    expect: { entries: [e('g-extras', 'o-lime', 'Lime', 0.1, 1, 0, 0.1), e('g-extras', 'o-chili', 'Chili', 0.2, 1, 0, 0.2)], delta: 0.3 },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// A request line's options (picksOf): the picks as [option id, units], or 'invalid' (400).
+
+export const PICKS_OF_CASES: ReadonlyArray<{
+  name: string;
+  line: { modifier_selections?: unknown; modifier_option_ids?: unknown };
+  expect: ReadonlyArray<readonly [string, number]> | 'invalid';
+}> = [
+  { name: 'no options', line: {}, expect: [] },
+  { name: 'legacy ids, one unit each, a repeat counted once', line: { modifier_option_ids: ['a', 'b', 'a'] }, expect: [['a', 1], ['b', 1]] },
+  { name: 'legacy ids null', line: { modifier_option_ids: null }, expect: [] },
+  { name: 'legacy ids as a string', line: { modifier_option_ids: 'a' }, expect: 'invalid' },
+  { name: 'legacy id not a string', line: { modifier_option_ids: ['a', 7] }, expect: 'invalid' },
+  { name: 'legacy id empty', line: { modifier_option_ids: [''] }, expect: 'invalid' },
+  { name: 'selections', line: { modifier_selections: [{ option_id: 'a', quantity: 2 }, { option_id: 'b', quantity: 1 }] }, expect: [['a', 2], ['b', 1]] },
+  { name: 'selections win over ids', line: { modifier_selections: [{ option_id: 'b', quantity: 3 }], modifier_option_ids: ['a'] }, expect: [['b', 3]] },
+  { name: 'empty selections win over ids', line: { modifier_selections: [], modifier_option_ids: ['a'] }, expect: [] },
+  { name: 'null selections fall back to ids', line: { modifier_selections: null, modifier_option_ids: ['a'] }, expect: [['a', 1]] },
+  { name: 'selections not an array', line: { modifier_selections: { option_id: 'a', quantity: 1 } }, expect: 'invalid' },
+  { name: 'a selection that is a string', line: { modifier_selections: ['a'] }, expect: 'invalid' },
+  { name: 'a selection that is null', line: { modifier_selections: [null] }, expect: 'invalid' },
+  { name: 'a selection that is an array', line: { modifier_selections: [['a', 1]] }, expect: 'invalid' },
+  { name: 'option_id empty', line: { modifier_selections: [{ option_id: '', quantity: 1 }] }, expect: 'invalid' },
+  { name: 'option_id a number', line: { modifier_selections: [{ option_id: 5, quantity: 1 }] }, expect: 'invalid' },
+  { name: 'quantity 0', line: { modifier_selections: [{ option_id: 'a', quantity: 0 }] }, expect: 'invalid' },
+  { name: 'quantity 21', line: { modifier_selections: [{ option_id: 'a', quantity: 21 }] }, expect: 'invalid' },
+  { name: 'quantity 20', line: { modifier_selections: [{ option_id: 'a', quantity: 20 }] }, expect: [['a', 20]] },
+  { name: 'quantity 1.5', line: { modifier_selections: [{ option_id: 'a', quantity: 1.5 }] }, expect: 'invalid' },
+  { name: 'quantity as text', line: { modifier_selections: [{ option_id: 'a', quantity: '2' }] }, expect: 'invalid' },
+  { name: 'quantity missing', line: { modifier_selections: [{ option_id: 'a' }] }, expect: 'invalid' },
+  { name: 'one option twice', line: { modifier_selections: [{ option_id: 'a', quantity: 1 }, { option_id: 'a', quantity: 1 }] }, expect: 'invalid' },
+];
+
+// ---------------------------------------------------------------------------------------------
+// One line per selection (consolidateLines). `keys` are the folded dish lines' keys (lineKey).
+
+interface CaseItemLine {
+  menu_item_id: string;
+  quantity: number;
+  notes?: string;
+  modifier_option_ids?: string[];
+  modifier_selections?: Array<{ option_id: string; quantity: number }>;
+}
+interface CaseComboLine {
+  combo_id: string;
+  quantity: number;
+  notes?: string;
+}
+
+export const CONSOLIDATION_CASES: ReadonlyArray<{
+  name: string;
+  items: readonly CaseItemLine[];
+  combos: readonly CaseComboLine[];
+  expect: { items: readonly CaseItemLine[]; combos: readonly CaseComboLine[]; keys: readonly string[] };
+}> = [
+  {
+    name: 'legacy: options in any order, a repeated id, a padded note: one line',
+    items: [
+      { menu_item_id: 'd1', quantity: 2, notes: ' no ice ', modifier_option_ids: ['o-b', 'o-a'] },
+      { menu_item_id: 'd1', quantity: 3, notes: 'no ice', modifier_option_ids: ['o-a', 'o-b', 'o-a'] },
+    ],
+    combos: [],
+    expect: {
+      items: [{
+        menu_item_id: 'd1',
+        quantity: 5,
+        notes: 'no ice',
+        modifier_option_ids: ['o-b', 'o-a'],
+        modifier_selections: [{ option_id: 'o-b', quantity: 1 }, { option_id: 'o-a', quantity: 1 }],
+      }],
+      combos: [],
+      keys: ['d1|o-a,o-b|no ice'],
+    },
+  },
+  {
+    name: 'legacy: a blank note is no note, no options is a key too',
+    items: [{ menu_item_id: 'd1', quantity: 1, notes: '   ' }, { menu_item_id: 'd1', quantity: 1 }],
+    combos: [],
+    expect: { items: [{ menu_item_id: 'd1', quantity: 2, modifier_option_ids: [], modifier_selections: [] }], combos: [], keys: ['d1||'] },
+  },
+  {
+    name: 'egg ×1 by ids and by selections fold into one line; egg ×2 stays apart',
+    items: [
+      { menu_item_id: 'd1', quantity: 1, modifier_option_ids: ['o-egg'] },
+      { menu_item_id: 'd1', quantity: 2, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 1 }] },
+      { menu_item_id: 'd1', quantity: 1, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 2 }] },
+    ],
+    combos: [],
+    expect: {
+      items: [
+        { menu_item_id: 'd1', quantity: 3, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 1 }] },
+        { menu_item_id: 'd1', quantity: 1, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 2 }] },
+      ],
+      combos: [],
+      keys: ['d1|o-egg|', 'd1|o-egg*2|'],
+    },
+  },
+  {
+    name: 'empty selections win over ids',
+    items: [{ menu_item_id: 'd1', quantity: 1, modifier_option_ids: ['o-egg'], modifier_selections: [] }],
+    combos: [],
+    expect: { items: [{ menu_item_id: 'd1', quantity: 1, modifier_option_ids: [], modifier_selections: [] }], combos: [], keys: ['d1||'] },
+  },
+  {
+    name: 'units in any order: same picks, same line',
+    items: [
+      { menu_item_id: 'd1', quantity: 1, modifier_selections: [{ option_id: 'o-b', quantity: 3 }, { option_id: 'o-a', quantity: 1 }] },
+      { menu_item_id: 'd1', quantity: 1, modifier_selections: [{ option_id: 'o-a', quantity: 1 }, { option_id: 'o-b', quantity: 3 }] },
+    ],
+    combos: [],
+    expect: {
+      items: [{
+        menu_item_id: 'd1',
+        quantity: 2,
+        modifier_option_ids: ['o-b', 'o-a'],
+        modifier_selections: [{ option_id: 'o-b', quantity: 3 }, { option_id: 'o-a', quantity: 1 }],
+      }],
+      combos: [],
+      keys: ['d1|o-a,o-b*3|'],
+    },
+  },
+  {
+    name: 'other dishes and notes stay apart; the first line keeps its place; combos fold by note',
+    items: [
+      { menu_item_id: 'd2', quantity: 1 },
+      { menu_item_id: 'd1', quantity: 1 },
+      { menu_item_id: 'd2', quantity: 2, notes: 'x' },
+      { menu_item_id: 'd2', quantity: 4 },
+    ],
+    combos: [{ combo_id: 'c1', quantity: 1, notes: ' ' }, { combo_id: 'c2', quantity: 1, notes: 'extra napkins' }, { combo_id: 'c1', quantity: 2 }],
+    expect: {
+      items: [
+        { menu_item_id: 'd2', quantity: 5, modifier_option_ids: [], modifier_selections: [] },
+        { menu_item_id: 'd1', quantity: 1, modifier_option_ids: [], modifier_selections: [] },
+        { menu_item_id: 'd2', quantity: 2, notes: 'x', modifier_option_ids: [], modifier_selections: [] },
+      ],
+      combos: [{ combo_id: 'c1', quantity: 3 }, { combo_id: 'c2', quantity: 1, notes: 'extra napkins' }],
+      keys: ['d2||', 'd1||', 'd2||x'],
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Line money: [unit, modDelta, quantity, lineTotal]; [n, unitPrice4]; [amounts, sumMoney].
+
+export const LINE_TOTAL_CASES: ReadonlyArray<readonly [unit: number, modDelta: number, quantity: number, total: number]> = [
+  [7.995, 0, 7, 55.97], // half of SET A's 15.99: never rounded to 8.00 first
+  [8, 0, 7, 56],
+  [10, 0.1 + 0.2, 3, 30.9],
+  [4.995, 0, 1, 5],
+  [1.0049, 0, 1, 1],
+  [0.125, 0, 1, 0.13],
+  [2.675, 0, 1, 2.68],
+  [12.5, -0.25, 2, 24.5],
+  [7.995, 0.5, 3, 25.49],
+  [3.3333, 0.33, 3, 10.99],
+  [0, 0, 1, 0],
+  [19.99, 1.15, 99, 2092.86],
+];
+
+export const UNIT_PRICE_CASES: ReadonlyArray<readonly [n: number, unit4: number]> = [
+  [7.995, 7.995],
+  [15.99 / 2, 7.995],
+  [1 / 3, 0.3333],
+  [2 / 3, 0.6667],
+  [-0.00005, -0.0001],
+  [1.00005, 1.0001],
+  [2.675, 2.675],
+];
+
+export const SUM_MONEY_CASES: ReadonlyArray<readonly [amounts: readonly number[], sum: number]> = [
+  [[0.1, 0.2], 0.3],
+  [[55.97, 0.03], 56],
+  [[], 0],
+  [[1.15, 1.15, 1.15], 3.45],
+];
+
+// ---------------------------------------------------------------------------------------------
+// The order's money, in index.ts's order: staff discount, card fee, tax, gift card, total.
+
+export const TOTALS_CASES: ReadonlyArray<{
+  name: string;
+  input: {
+    subtotal: number;
+    staffPercent: number;
+    isCard: boolean;
+    serviceFeePercent: number;
+    loyaltyOff: number;
+    promoOff: number;
+    taxRate: number;
+    deliveryFee: number;
+    tip: number;
+    /** null: no gift card on the order. */
+    giftBalance: number | null;
+  };
+  expect: {
+    staffDiscount: number;
+    serviceFee: number;
+    taxableBase: number;
+    tax: number;
+    discountAmount: number;
+    giftCardCredit: number;
+    total: number;
+  };
+}> = [
+  {
+    name: 'staff 10% of 23.50, card fee 3%, tax 8.875%, gift card 5.00',
+    input: { subtotal: 23.5, staffPercent: 10, isCard: true, serviceFeePercent: 3, loyaltyOff: 0, promoOff: 0, taxRate: 0.08875, deliveryFee: 0, tip: 0, giftBalance: 5 },
+    expect: { staffDiscount: 2.35, serviceFee: 0.63, taxableBase: 21.15, tax: 1.88, discountAmount: 2.35, giftCardCredit: 5, total: 18.66 },
+  },
+  {
+    name: 'delivery with a promo, a reward and a tip, by card',
+    input: { subtotal: 41.37, staffPercent: 0, isCard: true, serviceFeePercent: 3, loyaltyOff: 3.5, promoOff: 5, taxRate: 0.0725, deliveryFee: 3.99, tip: 4, giftBalance: null },
+    expect: { staffDiscount: 0, serviceFee: 1.24, taxableBase: 32.87, tax: 2.38, discountAmount: 8.5, giftCardCredit: 0, total: 44.48 },
+  },
+  {
+    name: 'cash pays no card fee',
+    input: { subtotal: 41.37, staffPercent: 0, isCard: false, serviceFeePercent: 3, loyaltyOff: 0, promoOff: 0, taxRate: 0.0725, deliveryFee: 3.99, tip: 0, giftBalance: null },
+    expect: { staffDiscount: 0, serviceFee: 0, taxableBase: 41.37, tax: 3, discountAmount: 0, giftCardCredit: 0, total: 48.36 },
+  },
+  {
+    name: 'a 100% till discount leaves the tip',
+    input: { subtotal: 18.75, staffPercent: 100, isCard: true, serviceFeePercent: 3, loyaltyOff: 0, promoOff: 0, taxRate: 0.08875, deliveryFee: 0, tip: 2, giftBalance: null },
+    expect: { staffDiscount: 18.75, serviceFee: 0, taxableBase: 0, tax: 0, discountAmount: 18.75, giftCardCredit: 0, total: 2 },
+  },
+  {
+    name: 'a gift card covers the food, not the delivery, fee or tax',
+    input: { subtotal: 12.4, staffPercent: 0, isCard: true, serviceFeePercent: 2.5, loyaltyOff: 0, promoOff: 0, taxRate: 0.1, deliveryFee: 3.99, tip: 0, giftBalance: 50 },
+    expect: { staffDiscount: 0, serviceFee: 0.31, taxableBase: 12.4, tax: 1.24, discountAmount: 0, giftCardCredit: 12.4, total: 5.54 },
+  },
+  {
+    name: 'discounts above the food: the base stops at 0, the card fee is on the food',
+    input: { subtotal: 10, staffPercent: 0, isCard: true, serviceFeePercent: 3, loyaltyOff: 5, promoOff: 8, taxRate: 0.07, deliveryFee: 0, tip: 0, giftBalance: null },
+    expect: { staffDiscount: 0, serviceFee: 0.3, taxableBase: 0, tax: 0, discountAmount: 13, giftCardCredit: 0, total: 0.3 },
+  },
+  {
+    name: 'staff 33% of 0.10',
+    input: { subtotal: 0.1, staffPercent: 33, isCard: true, serviceFeePercent: 3, loyaltyOff: 0, promoOff: 0, taxRate: 0.0825, deliveryFee: 0, tip: 0, giftBalance: null },
+    expect: { staffDiscount: 0.03, serviceFee: 0, taxableBase: 0.07, tax: 0.01, discountAmount: 0.03, giftCardCredit: 0, total: 0.08 },
+  },
+  {
+    name: 'staff 12.5% of 99.99, card fee 2.9%, tip 7.50',
+    input: { subtotal: 99.99, staffPercent: 12.5, isCard: true, serviceFeePercent: 2.9, loyaltyOff: 0, promoOff: 0, taxRate: 0.06625, deliveryFee: 0, tip: 7.5, giftBalance: null },
+    expect: { staffDiscount: 12.5, serviceFee: 2.54, taxableBase: 87.49, tax: 5.8, discountAmount: 12.5, giftCardCredit: 0, total: 103.33 },
+  },
+];

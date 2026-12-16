@@ -2,7 +2,23 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v11.14 — pickup can have hours of its own (owner's request 2026-12-12,
+// Current: v12.1 — two order facts, no pricing change. `customer_locale` (en, es, vi, th; anything
+// else ignored) becomes the diner's customers.preferred_language, on a new row and when an existing
+// row differs, so notifications speak it. `marketing_click_id` (a storefront order only) credits the
+// order to a tracked link: orders.marketing_link_id is the link of that click when the click was
+// confirmed, is on this branch and is at most 30 days old (attributedLinkId in
+// ../_shared/order-pricing.ts). The click is read beside the other reads, and a bad, foreign or
+// stale click never refuses an order. DEPLOY ORDER: the migration 20261218110000_link_tracking,
+// then this function, then the web app's checkout.
+// v12.0 — modifiers v2 (docs/phase2/wave1-modifiers-v2.md): a line may send
+// `modifier_selections` ({ option_id, quantity }, 1..20 units each) instead of the legacy
+// `modifier_option_ids` (one unit each, still accepted exactly as before). Every dish line is held
+// to its dish's option rules on the server (show/limit rules, min/max/required counted in units,
+// max each), refused with 400 modifier_selection_invalid (hint modifier_inactive); free units and
+// quantities are priced per pick and stored on order_items.modifiers. The pricing core (money,
+// lines, totals, the modifier engine) lives in ../_shared/order-pricing.ts. DEPLOY ORDER: the
+// migration 20261218090000_modifiers_v2, then this function, then web and admin.
+// v11.14 — pickup can have hours of its own (owner's request 2026-12-12,
 // docs/PICKUP-HOURS-2026-12-12.md): while a branch has "Set pickup hours" on
 // (settings.pickup_hours_enabled), a diner's pickup, for now or booked, is judged by its pickup
 // windows alone (is_branch_open_for 'pickup'), which may lie before opening or after closing, and a
@@ -46,7 +62,7 @@
 // Lines of one selection (dish, options, note) are consolidated into one before any of it.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
   billingInactiveBody,
   edgeHasFeature,
@@ -81,6 +97,32 @@ import { closedRefusalCode, openCheckRpc } from './closed-refusal.ts';
 // without a time only with ASAP on), and whom the booking windows apply to (a diner's booking that
 // is not a pickup), pinned from ./order-timing.test.ts.
 import { bookingWindowsApply, timingRefusal } from './order-timing.ts';
+// Money, one line per selection, the totals and the modifier engine, pure and pinned by
+// ../_shared/order-pricing.test.ts (and from the clients' copies in packages/shared).
+import {
+  attributedLinkId,
+  cardServiceFeeOf,
+  checkSelection,
+  consolidateLines,
+  type DishGroupRow,
+  dishGroupsOf,
+  giftCardCreditOf,
+  isUuid,
+  lineTotal,
+  type MarketingClick,
+  type OrderComboLine,
+  type OrderItemLine,
+  orderTotalOf,
+  type Picks,
+  picksOf,
+  priceSelection,
+  r2,
+  selectionDelta,
+  staffDiscountOf,
+  sumMoney,
+  taxOf,
+  unitPrice4,
+} from '../_shared/order-pricing.ts';
 
 interface PlaceOrderRequest {
   branch_id: string;
@@ -112,99 +154,19 @@ interface PlaceOrderRequest {
   discount_percent?: number;
   /** Staff only: an E.164 number the customer gave, matched against THIS branch's customers. */
   customer_lookup_phone?: string;
-  items: Array<{ menu_item_id: string; quantity: number; notes?: string; modifier_option_ids?: string[] }>;
-  combos?: Array<{ combo_id: string; quantity: number; notes?: string }>;
+  /** The storefront's language, kept as the diner's preferred_language (v12.1). */
+  customer_locale?: string;
+  /** The tracked-link click the checkout holds (fn_click), read for attribution only (v12.1). */
+  marketing_click_id?: string;
+  items: OrderItemLine[];
+  combos?: OrderComboLine[];
 }
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function json(status: number, body: unknown) { return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } }); }
 
-// Round to two decimals.
-function r2(n: number) { return Math.round(n * 100) / 100; }
-
-// Money on an order line. Mirror of packages/shared/src/utils/money.ts (money.test.ts pins that
-// side); a Deno function cannot import the workspace package, so the two are edited together.
-//
-// A unit price is NOT money yet and is never rounded to the cent: half of SET A's $15.99 is
-// $7.995, and rounding that to $8.00 before multiplying billed seven of them as $56.00 while the
-// storefront's cart line said $55.97. A line is (unit + options) x quantity, rounded half-up to
-// the cent once, worked in whole ten-thousandths so no float product decides the cent. The order
-// subtotal is the exact sum of the lines.
-
-// Postgres round(): half away from zero. `+ 0` turns a -0 into 0.
-function roundHalfUp(n: number) { return (n < 0 ? -Math.round(-n) : Math.round(n)) + 0; }
-
-// A unit price to the four decimals order_items.unit_price (numeric(12,4)) keeps.
-function unitPrice4(n: number) { return roundHalfUp(Number(n) * 10000) / 10000; }
-
-// (unit + options) x quantity, to the cent, rounded once. lineTotal() in money.ts.
-function lineTotal(unit: number, modDelta: number, quantity: number) {
-  const u4 = roundHalfUp((Number(unit) + (Number(modDelta) || 0)) * 10000);
-  return roundHalfUp((u4 * (Number(quantity) || 0)) / 100) / 100;
-}
-
-// The exact sum of amounts that are already whole cents. sumMoney() in money.ts.
-function sumMoney(amounts: number[]) {
-  let cents = 0;
-  for (const a of amounts) cents += roundHalfUp(Number(a) * 100);
-  return cents / 100;
-}
-
 // Trim a free-text field and hard-cap its length (non-strings become '').
 function clip(v: unknown, max: number) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
-
-// One line per selection. Mirror of consolidateOrderLines() in packages/shared/src/utils/modifiers.ts
-// (modifiers.test.ts pins that side, and the storefront cart and the till key their lines the same
-// way); a Deno function cannot import the workspace package, so the two are edited together.
-//
-// The same dish with the same options, in any order, and the same note is ONE line on the bill,
-// its quantities added: SET A added from the storefront's Happy Hour strip and again from the menu
-// is "8 x SET A", not two SET A lines. Different options are different food at a different price
-// and stay apart. A combo line is the combo and its note. A note is trimmed and a blank one is no
-// note; an option id sent twice on one line counts once (it used to be charged twice). The first
-// line of a selection keeps its place.
-type ItemLine = PlaceOrderRequest['items'][number];
-type ComboLine = NonNullable<PlaceOrderRequest['combos']>[number];
-
-// normalizeLineNotes() in modifiers.ts.
-function lineNotes(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined;
-  const trimmed = v.trim();
-  return trimmed === '' ? undefined : trimmed;
-}
-
-function consolidateLines(items: ItemLine[], combos: ComboLine[]): { items: ItemLine[]; combos: ComboLine[] } {
-  const outItems: ItemLine[] = [];
-  const itemByKey = new Map<string, ItemLine>();
-  for (const line of items) {
-    const optionIds = [...new Set(line.modifier_option_ids ?? [])];
-    const notes = lineNotes(line.notes);
-    const key = `${line.menu_item_id}|${[...optionIds].sort().join(',')}|${notes ?? ''}`;
-    const first = itemByKey.get(key);
-    if (first) {
-      first.quantity += line.quantity;
-      continue;
-    }
-    const merged: ItemLine = { menu_item_id: line.menu_item_id, quantity: line.quantity, notes, modifier_option_ids: optionIds };
-    itemByKey.set(key, merged);
-    outItems.push(merged);
-  }
-  const outCombos: ComboLine[] = [];
-  const comboByKey = new Map<string, ComboLine>();
-  for (const cline of combos) {
-    const notes = lineNotes(cline.notes);
-    const key = `combo:${cline.combo_id}|${notes ?? ''}`;
-    const first = comboByKey.get(key);
-    if (first) {
-      first.quantity += cline.quantity;
-      continue;
-    }
-    const merged: ComboLine = { combo_id: cline.combo_id, quantity: cline.quantity, notes };
-    comboByKey.set(key, merged);
-    outCombos.push(merged);
-  }
-  return { items: outItems, combos: outCombos };
-}
 
 const DROPOFF_PREFS = ['leave_at_door', 'hand_to_me', 'at_desk', 'other'] as const;
 
@@ -262,6 +224,33 @@ const ORDER_CHANNELS = ['dine_in', 'pickup', 'delivery', 'qr_ordering'] as const
 // storefront never should. Anything unrecognised is treated as `web` — the
 // strictest bucket, so a forged value cannot loosen a rule.
 const ORDER_SOURCES = ['web', 'counter', 'pos'] as const;
+
+// The languages customers.preferred_language allows (its CHECK); any other customer_locale is ignored.
+const CUSTOMER_LOCALES = ['en', 'es', 'vi', 'th'] as const;
+type CustomerLocale = (typeof CUSTOMER_LOCALES)[number];
+
+/** The click behind a storefront order, with its link's branch. One indexed read; never throws: any failure is "no click". */
+async function readMarketingClick(admin: SupabaseClient, clickId: unknown): Promise<MarketingClick | null> {
+  if (!isUuid(clickId)) return null;
+  try {
+    const { data, error } = await admin.from('link_clicks')
+      .select('link_id, clicked_at, confirmed_at, marketing_links!inner(branch_id)')
+      .eq('id', clickId)
+      .maybeSingle();
+    if (error) {
+      console.error('marketing_click_unreadable', error.message);
+      return null;
+    }
+    if (!data) return null;
+    const row = data as { link_id: string; clicked_at: string; confirmed_at: string | null; marketing_links: { branch_id: string } | Array<{ branch_id: string }> | null };
+    const link = Array.isArray(row.marketing_links) ? row.marketing_links[0] : row.marketing_links;
+    if (!link) return null;
+    return { link_id: row.link_id, branch_id: link.branch_id, clicked_at: row.clicked_at, confirmed_at: row.confirmed_at };
+  } catch (e) {
+    console.error('marketing_click_unreadable', e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
 
 // What reserve_order_credits refuses with, and the status each is answered with. Anything else it
 // raises is this function's own fault and stays a 500.
@@ -370,6 +359,11 @@ Deno.serve(async (req: Request) => {
     if (!Number.isFinite(t)) return json(400, { error: 'invalid_scheduled_for' });
     scheduledFor = new Date(t).toISOString();
   }
+
+  // The tracked-link click (v12.1), started now and awaited just before the insert, so it runs
+  // beside the reads below. Till orders are never attributed. It never rejects, so an early return
+  // leaves nothing unhandled.
+  const clickP = source === 'web' ? readMarketingClick(admin, payload.marketing_click_id) : Promise.resolve(null);
 
   // A scheduled order is checked against its own time. Without p_at, an order for
   // tomorrow lunch placed after closing was rejected as `branch_closed`, and one placed
@@ -639,9 +633,10 @@ Deno.serve(async (req: Request) => {
     const q = Number(line.quantity);
     if (!Number.isInteger(q) || q < 1 || q > 99) return json(400, { error: 'invalid_quantity', item_id: line.menu_item_id });
     line.quantity = q;
-    // A list of option ids, or nothing. Anything else is a client bug: a string used to be read
-    // as one id, or throw a TypeError (a bare 500) further down.
-    if (line.modifier_option_ids != null && !Array.isArray(line.modifier_option_ids)) {
+    // Options as `modifier_selections` (v12: each option once, 1..20 units) or the legacy list of
+    // ids (one unit each), or nothing. Anything else is a client bug: a string used to be read as
+    // one id, or throw a TypeError (a bare 500) further down.
+    if (picksOf(line) === 'invalid') {
       return json(400, { error: 'invalid_modifiers', item_id: line.menu_item_id });
     }
   }
@@ -712,13 +707,37 @@ Deno.serve(async (req: Request) => {
     ...payload.items.map((i) => i.menu_item_id),
     ...Array.from(comboMap.values()).flatMap((c) => c.parts.map((p) => p.menu_item_id)),
   ]));
+  // Read beside it, so no round trip is added: every dish line's groups with their options and
+  // rules (v12: a line with no options on a dish with a required group is refused too; combo
+  // parts carry no options), and the options the lines name. Their errors are answered where they
+  // were before v12, after the dish checks.
+  const dishLineItemIds = Array.from(new Set(payload.items.map((i) => i.menu_item_id)));
+  const allModIds = Array.from(new Set(payload.items.flatMap((l) => l.modifier_option_ids ?? [])));
+  const noRows = Promise.resolve({ data: [], error: null });
+  const [itemsRead, groupsRead, optionsRead] = await Promise.all([
+    menuItemIds.length > 0
+      ? admin.from('menu_items').select('id, branch_id, name, price, image_url, is_active, stock_quantity, track_stock, sold_out_until, station').in('id', menuItemIds)
+      : noRows,
+    dishLineItemIds.length > 0
+      ? admin.from('menu_item_modifiers')
+        .select(`menu_item_id, modifier_group_id, display_order,
+          modifier_groups!inner(id, branch_id, name, source_group_id, kind, selection_type, is_required,
+            min_select, max_select, free_quantity, display_order, created_at,
+            modifier_options(id, name, price_delta, is_active, max_quantity, display_order, created_at,
+              modifier_option_rules(target_group_id, effect, min_select, max_select)))`)
+        .in('menu_item_id', dishLineItemIds)
+      : noRows,
+    allModIds.length > 0
+      ? admin
+        .from('modifier_options')
+        .select('id, group_id, name, price_delta, is_active, modifier_groups!inner(branch_id)')
+        // deno-lint-ignore no-explicit-any
+        .in('id', allModIds as any)
+      : noRows,
+  ]);
+  if (itemsRead.error || !itemsRead.data) return json(500, { error: 'item_lookup_failed', detail: itemsRead.error?.message });
   // deno-lint-ignore no-explicit-any
-  let items: any[] = [];
-  if (menuItemIds.length > 0) {
-    const { data, error: iErr } = await admin.from('menu_items').select('id, branch_id, name, price, image_url, is_active, stock_quantity, track_stock, sold_out_until, station').in('id', menuItemIds);
-    if (iErr || !data) return json(500, { error: 'item_lookup_failed', detail: iErr?.message });
-    items = data;
-  }
+  const items: any[] = itemsRead.data;
 
   // deno-lint-ignore no-explicit-any
   const itemMap = new Map<string, any>(items.map((i: any) => [i.id, i]));
@@ -779,36 +798,22 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // Look up modifier options for all lines that send modifier_option_ids
-  const allModIds = Array.from(new Set(payload.items.flatMap((l) => l.modifier_option_ids ?? [])));
+  if (groupsRead.error) return json(500, { error: 'modifier_lookup_failed', detail: groupsRead.error.message });
   // deno-lint-ignore no-explicit-any
-  const modMap = new Map<string, { id: string; group_id: string; name: string; price_delta: number; is_active: boolean }>();
+  const dishGroupRows = (groupsRead.data ?? []) as any[] as DishGroupRow[];
+
+  // The options the lines name (the ids of every pick, read above beside the dishes).
+  const modMap = new Map<string, { group_id: string }>();
   if (allModIds.length > 0) {
-    // The dishes those lines are for, and the groups each one shows now (menu_item_modifiers), read
-    // alongside the options for the last check below.
-    const optionItemIds = Array.from(new Set(
-      payload.items.filter((l) => (l.modifier_option_ids ?? []).length > 0).map((l) => l.menu_item_id),
-    ));
-    const [{ data: opts, error: optErr }, { data: links, error: linkErr }] = await Promise.all([
-      admin
-        .from('modifier_options')
-        .select('id, group_id, name, price_delta, is_active, modifier_groups!inner(branch_id)')
-        // deno-lint-ignore no-explicit-any
-        .in('id', allModIds as any),
-      admin
-        .from('menu_item_modifiers')
-        .select('menu_item_id, modifier_group_id')
-        .in('menu_item_id', optionItemIds),
-    ]);
-    if (optErr) return json(500, { error: 'modifier_lookup_failed', detail: optErr.message });
+    if (optionsRead.error) return json(500, { error: 'modifier_lookup_failed', detail: optionsRead.error.message });
     // deno-lint-ignore no-explicit-any
-    for (const o of (opts ?? []) as any[]) {
+    for (const o of (optionsRead.data ?? []) as any[]) {
       const grp = Array.isArray(o.modifier_groups) ? o.modifier_groups[0] : o.modifier_groups;
       if (!grp || grp.branch_id !== payload.branch_id) {
         return json(400, { error: 'modifier_branch_mismatch', option_id: o.id });
       }
       if (!o.is_active) return json(400, { error: 'modifier_inactive', option_id: o.id });
-      modMap.set(o.id, { id: o.id, group_id: o.group_id, name: o.name, price_delta: Number(o.price_delta), is_active: o.is_active });
+      modMap.set(o.id, { group_id: o.group_id });
     }
     // An option id that matched no row (deleted since the cart was built) used to be dropped
     // without a word by the pricing step's filter, so the order went through WITHOUT the
@@ -822,11 +827,24 @@ Deno.serve(async (req: Request) => {
     // copy of a library group, a cart built before the copy still sends the library's option the
     // merchant took off that one dish. Refused with the code the clients already explain; `reason`
     // tells it apart from a switched-off option, and `item_id` names the dish, because the same
-    // option may still be on offer on the order's other dishes.
-    if (linkErr) return json(500, { error: 'modifier_lookup_failed', detail: linkErr.message });
-    const offItem = optionNotOnItem(payload.items, modMap, links ?? []);
+    // option may still be on offer on the order's other dishes. The links are the dish groups read.
+    const offItem = optionNotOnItem(payload.items, modMap, dishGroupRows);
     if (offItem) {
       return json(400, { error: 'modifier_inactive', option_id: offItem.option_id, item_id: offItem.item_id, reason: 'not_on_item' });
+    }
+  }
+
+  // v12: every dish line meets its dish's option rules (../_shared/order-pricing.ts checkSelection):
+  // groups shown and hidden by the picks, min/max/required counted in units, max each. The clients
+  // check the same before the button; this is the server's word. `hint` is a code every storefront
+  // already explains ("no longer available"), for one that predates this refusal.
+  const groupsByDish = dishGroupsOf(dishGroupRows, payload.branch_id);
+  // Every line passed picksOf in the quantities block.
+  const picksByLine = new Map(payload.items.map((line) => [line, picksOf(line) as Picks]));
+  for (const [line, picks] of picksByLine) {
+    const refusal = checkSelection(groupsByDish.get(line.menu_item_id) ?? [], picks);
+    if (refusal) {
+      return json(400, { error: 'modifier_selection_invalid', item_id: line.menu_item_id, ...refusal, hint: 'modifier_inactive' });
     }
   }
 
@@ -886,15 +904,15 @@ Deno.serve(async (req: Request) => {
 
   // Per-line subtotal: lineTotal(unit_price, mod_delta, quantity), the only rounding a line gets.
   // The unit is kept to four decimals (a happy-hour 7.995 stays 7.995) and stored that way.
-  // Modifier total saved per line.
+  // One entry per pick (priceSelection: units and free units); their sum is what the options add
+  // to one dish. Modifier total saved per line.
   const lineComputations = payload.items.map((line) => {
     const it = itemMap.get(line.menu_item_id)!;
-    const modIds = line.modifier_option_ids ?? [];
-    const lineMods = modIds.map((id) => modMap.get(id)).filter((m): m is NonNullable<typeof m> => !!m);
-    const modDelta = lineMods.reduce((s, m) => s + Number(m.price_delta), 0);
+    const entries = priceSelection(groupsByDish.get(line.menu_item_id) ?? [], picksByLine.get(line)!);
+    const modDelta = selectionDelta(entries);
     const unitPrice = unitPrice4(Number(it.price));
     const lineSubtotal = lineTotal(unitPrice, modDelta, line.quantity);
-    return { line, it, lineMods, modDelta, unitPrice, lineSubtotal };
+    return { line, it, entries, modDelta, unitPrice, lineSubtotal };
   });
   const comboComputations = payload.combos!.map((cline) => {
     const combo = comboMap.get(cline.combo_id)!;
@@ -919,7 +937,7 @@ Deno.serve(async (req: Request) => {
   ]);
   // The till's discount comes off the food first, before tax and the card fee, exactly as the
   // counter quotes it (quoteCounterCart): min(subtotal, r2(subtotal x pct / 100)).
-  const staffDiscount = staffPlaced && discountPercent > 0 ? Math.min(subtotal, r2(subtotal * (discountPercent / 100))) : 0;
+  const staffDiscount = staffPlaced ? staffDiscountOf(subtotal, discountPercent) : 0;
   const defaultDeliveryFee = Number(settings.delivery_fee ?? 3.99);
   let deliveryFee = payload.channel === 'delivery' ? defaultDeliveryFee : 0;
   const tipAmount = Math.max(0, r2(payload.tip_amount ?? 0));
@@ -1004,16 +1022,20 @@ Deno.serve(async (req: Request) => {
     const user = authedUser;
     const phone = realPhone(payload.customer_phone);
     const name = realName(payload.customer_name);
-    type Row = { id: string; full_name: string | null; phone: string | null };
+    const locale = CUSTOMER_LOCALES.includes(payload.customer_locale as CustomerLocale)
+      ? payload.customer_locale as CustomerLocale
+      : null;
+    type Row = { id: string; full_name: string | null; phone: string | null; preferred_language: string | null };
+    const ROW = 'id, full_name, phone, preferred_language';
     const mine = async (): Promise<Row | null> => {
-      const { data } = await admin.from('customers').select('id, full_name, phone')
+      const { data } = await admin.from('customers').select(ROW)
         .eq('branch_id', branch.id).eq('user_id', user.id).maybeSingle();
       return (data as Row | null) ?? null;
     };
     const create = async (withPhone: string | null): Promise<Row | null> => {
       const { data } = await admin.from('customers')
-        .insert({ restaurant_id: branch.restaurant_id, branch_id: branch.id, user_id: user.id, phone: withPhone, full_name: name, preferred_language: 'en' })
-        .select('id, full_name, phone').single();
+        .insert({ restaurant_id: branch.restaurant_id, branch_id: branch.id, user_id: user.id, phone: withPhone, full_name: name, preferred_language: locale ?? 'en' })
+        .select(ROW).single();
       return (data as Row | null) ?? null;
     };
     let row = await mine();
@@ -1031,7 +1053,7 @@ Deno.serve(async (req: Request) => {
       const { data: claimed } = await admin.from('customers')
         .update({ user_id: user.id })
         .eq('branch_id', branch.id).eq('phone', phone).is('user_id', null)
-        .select('id, full_name, phone').maybeSingle();
+        .select(ROW).maybeSingle();
       row = (claimed as Row | null) ?? (await create(null)) ?? (await mine());
     }
     // A record made before any order (the checkout creates one on load) is often blank. Fill
@@ -1042,6 +1064,10 @@ Deno.serve(async (req: Request) => {
     }
     if (row && !row.phone && phone) {
       await admin.from('customers').update({ phone }).eq('id', row.id).is('phone', null);
+    }
+    // The language the diner orders in is the one notifications should speak (v12.1).
+    if (row && locale && row.preferred_language !== locale) {
+      await admin.from('customers').update({ preferred_language: locale }).eq('id', row.id);
     }
     // Nothing usable → a guest order: orders.customer_id is nullable, the loyalty award
     // trigger skips NULL, and a reward attempt is refused below with redeem_requires_auth.
@@ -1059,7 +1085,7 @@ Deno.serve(async (req: Request) => {
   // Capped at SERVICE_FEE_MAX_PERCENT (3, in ./card.ts): a branch saved at 5% under the old 25%
   // ceiling is charged 3% on the next order, without anyone re-saving it.
   const serviceFeePercent = serviceFeePercentOf(settings);
-  const serviceFee = payload.payment_method === 'card' ? r2(Math.max(0, subtotal - staffDiscount) * (serviceFeePercent / 100)) : 0;
+  const serviceFee = cardServiceFeeOf(subtotal, staffDiscount, serviceFeePercent, payload.payment_method === 'card');
 
   let deliveryAddress = payload.delivery_address ?? null;
   if (payload.saved_address_id && customerId) {
@@ -1242,10 +1268,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // Sales tax computed on the post-discount, pre-tip, pre-delivery food subtotal.
-  const taxRate = Number(branch.sales_tax_rate ?? 0);
-  const taxableBase = Math.max(0, subtotal - loyaltyDollarsOff - promoDiscount - staffDiscount);
-  const taxAmount = r2(taxableBase * taxRate);
-  const discountAmount = r2(loyaltyDollarsOff + promoDiscount + staffDiscount);
+  const { taxableBase, tax: taxAmount, discountAmount } = taxOf({
+    subtotal,
+    loyaltyOff: loyaltyDollarsOff,
+    promoOff: promoDiscount,
+    staffDiscount,
+    taxRate: Number(branch.sales_tax_rate ?? 0),
+  });
 
   // Gift card credit. A card is good only at the branch that issued it. Checked now so the total
   // can be priced, and taken for real (all of it, or the order is not placed) once the order exists.
@@ -1260,11 +1289,11 @@ Deno.serve(async (req: Request) => {
     // spent, emptied or disabled in between. Charging the full price instead would be a silent
     // overcharge.
     if (!c?.valid) return json(409, { error: 'gift_card_changed', reason: c?.reason ?? null, hint: STALE_CREDIT_HINT });
-    giftCardCredit = r2(Math.min(Number(c.balance ?? 0), taxableBase));
+    giftCardCredit = giftCardCreditOf(Number(c.balance ?? 0), taxableBase);
     if (giftCardCredit > 0) giftCardCode = code;
   }
 
-  const total = r2(Math.max(0, taxableBase + deliveryFee + serviceFee + tipAmount + taxAmount - giftCardCredit));
+  const total = orderTotalOf({ taxableBase, deliveryFee, serviceFee, tip: tipAmount, tax: taxAmount, giftCardCredit });
 
   // A storefront card order under Stripe's 50-cent minimum could never be charged: refused here,
   // before anything is taken, so the diner picks another method instead of meeting a payment form
@@ -1298,6 +1327,7 @@ Deno.serve(async (req: Request) => {
     console.error('order_number_rpc_failed', error);
     return `A-${new Date().toISOString().slice(2, 7).replace('-', '')}-${String(Date.now() % 1000000).padStart(6, '0')}`;
   };
+  const marketingLinkId = attributedLinkId(await clickP, branch.id, Date.now());
   const insertOrder = (orderNumber: string) => admin.from('orders').insert({
     order_number: orderNumber, branch_id: payload.branch_id, customer_id: customerId,
     customer_name: payload.customer_name, customer_phone: payload.customer_phone,
@@ -1307,6 +1337,8 @@ Deno.serve(async (req: Request) => {
     total, delivery_address: deliveryAddress, customer_notes: payload.customer_notes,
     table_id: tableId, session_id: sessionId, source,
     staff_id: staffRowId,
+    // Named only when set: an unattributed order (every till order) writes the same row as v12.0.
+    ...(marketingLinkId ? { marketing_link_id: marketingLinkId } : {}),
     scheduled_for: scheduledFor,
     held,
     // Set here as well as by the payments trigger. The order row is inserted BEFORE the
@@ -1401,8 +1433,10 @@ Deno.serve(async (req: Request) => {
       // Unrounded, to four decimals, so the bill can say 7 x $7.995 = $55.97.
       unit_price: c.unitPrice,
       quantity: c.line.quantity,
-      // order_items.modifiers is NOT NULL (default '[]'::jsonb) — never send null.
-      modifiers: c.lineMods.map((m) => ({ group_id: m.group_id, option_id: m.id, name: m.name, price_delta: m.price_delta })),
+      // order_items.modifiers is NOT NULL (default '[]'::jsonb) — never send null. One entry per
+      // pick: group_id, option_id, name (what to print, "Fried egg ×2"), price_delta (what it adds
+      // to one dish) as before v12, plus option_name, unit_price_delta, quantity, free_quantity.
+      modifiers: c.entries,
       modifier_total: r2(c.modDelta * c.line.quantity),
       subtotal: c.lineSubtotal,
       notes: c.line.notes,

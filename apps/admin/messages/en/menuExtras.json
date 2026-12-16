@@ -84,6 +84,26 @@
       "customized": "Customized",
       "customizedHint": "Dishes marked Customized have their own version of this group, so they can’t be linked here. To put one back on this group, open the dish and choose “Use the library version”.",
       "save": "Save links"
+    },
+    "v2": {
+      "isSize": "Size group: shown first, diner picks exactly one",
+      "freeQuantity": "Free picks",
+      "freeQuantityHint": "This many picks are free. The cheapest are free first.",
+      "maxQuantity": "Max each",
+      "maxQuantityHint": "1 = on or off. 2 or more shows a − / + counter.",
+      "rulesTitle": "When this option is picked",
+      "addRule": "Add rule",
+      "effectShow": "Show group",
+      "effectLimit": "Change how many in",
+      "target": "Group",
+      "min": "Min",
+      "max": "Max",
+      "removeRule": "Remove rule",
+      "hiddenUntil": "Hidden until {options} is picked",
+      "ruleCycle": "Groups cannot reveal each other in a loop.",
+      "ruleDepth": "Groups can be nested at most 3 levels deep.",
+      "ruleScope": "This group cannot be used in a rule here.",
+      "unsatisfiable": "Required, but it has fewer active options than its minimum. Dishes that show it cannot be ordered."
     }
   },
   "combos": {

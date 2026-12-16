@@ -246,6 +246,38 @@ export interface PaymentsReport extends SectionWindow {
   };
 }
 
+/** Totals of tracked-link activity in the window (get_branch_links_report, 20261218110000). */
+export interface LinksFigures {
+  clicks: number;
+  unique_visitors: number;
+  orders: number;
+  /** Order subtotals net of discounts, before refunds; cancelled orders left out. */
+  sales: number;
+  new_customers: number;
+}
+
+/** `enabled: false` alone when link_tracking is off for the branch. */
+export interface LinksReport extends Partial<SectionWindow> {
+  enabled: boolean;
+  totals?: LinksFigures & { conversion_pct: number | null };
+  by_channel?: (LinksFigures & { channel: string; links: number })[];
+  /** Orders desc, clicks desc, label. Archived links only when they had activity. */
+  by_link?: (LinksFigures & {
+    link_id: string;
+    code: string;
+    label: string;
+    channel: string;
+    archived: boolean;
+  })[];
+}
+
+/** get_item_favorite_counts (20261218100000): customers who have the dish saved now. */
+export interface FavoriteCount {
+  menu_item_id: string;
+  name: string;
+  favorites: number;
+}
+
 export interface ReportSections {
   sales: SectionResult<SalesReport>;
   orders: SectionResult<OrdersReport>;
@@ -253,6 +285,8 @@ export interface ReportSections {
   delivery: SectionResult<DeliveryReport>;
   customers: SectionResult<CustomersReport>;
   payments: SectionResult<PaymentsReport>;
+  links: SectionResult<LinksReport>;
+  favorites: SectionResult<FavoriteCount[]>;
 }
 
 /**
@@ -264,15 +298,15 @@ async function callSection<T>(
   supabase: ReportClient,
   fn: string,
   branchId: string,
-  range: ReportRange,
+  // null for an RPC that takes the branch alone (get_item_favorite_counts: not date-bound).
+  range: ReportRange | null,
 ): Promise<SectionResult<T>> {
   // The generated types have not been regenerated since these RPCs landed, so the name and
   // args are cast — the established pattern in this repo rather than a hand-edited types.ts.
-  const { data, error } = await supabase.rpc(fn as never, {
-    p_branch_id: branchId,
-    p_from: range.from,
-    p_to: range.to,
-  } as never);
+  const args = range
+    ? { p_branch_id: branchId, p_from: range.from, p_to: range.to }
+    : { p_branch_id: branchId };
+  const { data, error } = await supabase.rpc(fn as never, args as never);
   if (error) {
     const parts = [error.message, error.hint, error.details].filter(Boolean);
     console.error(`[reports] ${fn}: ${parts.join(' — ')}${error.code ? ` (${error.code})` : ''}`);
@@ -286,7 +320,7 @@ async function callSection<T>(
 }
 
 /**
- * All six at once. Safe as a Promise.all only because getBranchAccess() has already called
+ * All of them at once. Safe as a Promise.all only because getBranchAccess() has already called
  * auth.getUser() and settled any token refresh: two RPCs racing the same refresh leave the
  * loser authenticated as `anon`, which holds no EXECUTE and reads as "no data".
  */
@@ -300,7 +334,7 @@ export async function getReportSections(
   // section already has, so nothing downstream reads it as a failure.
   includeDelivery = true,
 ): Promise<ReportSections> {
-  const [sales, orders, menu, delivery, customers, payments] = await Promise.all([
+  const [sales, orders, menu, delivery, customers, payments, links, favorites] = await Promise.all([
     callSection<SalesReport>(supabase, 'get_branch_sales_report', branchId, range),
     callSection<OrdersReport>(supabase, 'get_branch_orders_report', branchId, range),
     callSection<MenuReport>(supabase, 'get_branch_menu_report', branchId, range),
@@ -309,6 +343,8 @@ export async function getReportSections(
       : Promise.resolve<SectionResult<DeliveryReport>>({ data: null, error: null }),
     callSection<CustomersReport>(supabase, 'get_branch_customers_report', branchId, range),
     callSection<PaymentsReport>(supabase, 'get_branch_payments_report', branchId, range),
+    callSection<LinksReport>(supabase, 'get_branch_links_report', branchId, range),
+    callSection<FavoriteCount[]>(supabase, 'get_item_favorite_counts', branchId, null),
   ]);
-  return { sales, orders, menu, delivery, customers, payments };
+  return { sales, orders, menu, delivery, customers, payments, links, favorites };
 }

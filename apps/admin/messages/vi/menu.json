@@ -21,7 +21,8 @@
     "soldOut": "Hết hàng",
     "stockLeft": "Còn {count}",
     "soldOutUntil": "Hết hàng đến {time}",
-    "backOnSale": "Bán lại"
+    "backOnSale": "Bán lại",
+    "favoritesBadge": "{count, plural, other {# khách đã lưu món này vào yêu thích}}"
   },
   "notices": {
     "savedTracking": "Đã lưu “{name}” — đang theo dõi tồn kho, còn {count}.",
@@ -99,6 +100,17 @@
     "soy": "Đậu nành",
     "wheatGluten": "Lúa mì / Gluten",
     "sesame": "Mè"
+  },
+  "nutrition": {
+    "title": "Dinh dưỡng (không bắt buộc)",
+    "servingSize": "Khẩu phần",
+    "servingSizePlaceholder": "vd. 1 tô (450 g)",
+    "calories": "Năng lượng (kcal)",
+    "protein": "Đạm (g)",
+    "carbs": "Tinh bột (g)",
+    "fat": "Chất béo (g)",
+    "sodium": "Natri (mg)",
+    "sugar": "Đường (g)"
   },
   "modifiers": {
     "title": "Tùy chọn",

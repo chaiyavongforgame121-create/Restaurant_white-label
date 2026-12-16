@@ -119,6 +119,9 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   ['item_not_in_branch', 'errors.order.itemUnavailable'],
   ['combo_not_in_branch', 'errors.order.itemUnavailable'],
   ['combo_inactive', 'errors.order.itemUnavailable'],
+  // place-order v12: the dish's option rules refuse the picks (a group made required, a lower max, a
+  // hidden group). Must precede modifier_inactive, which the same body carries as its `hint`.
+  ['modifier_selection_invalid', 'errors.order.selectionChanged'],
   ['modifier_inactive', 'errors.order.itemUnavailable'],
   ['modifier_branch_mismatch', 'errors.order.itemUnavailable'],
   // 429 with retry_after_seconds 600: an immediate retry is exactly what will not work.
@@ -253,6 +256,8 @@ export function placeOrderBody(msg: string): Record<string, unknown> | null {
  * 400 {"error":"modifier_inactive"|"modifier_branch_mismatch","option_id"} (with "item_id" and
  * "reason":"not_on_item" when the option is refused on that one dish only),
  * {"error":"item_not_in_branch"|"item_inactive","item_id"},
+ * {"error":"modifier_selection_invalid","item_id"} (the dish's option rules refuse its picks, so
+ * every line of that dish goes),
  * {"error":"combo_not_in_branch"|"combo_inactive","combo_id"} and
  * 409 {"error":"combo_item_unavailable"|"combo_empty","combo_id"} (a set with a dish that is gone,
  * sold out or short on stock, or with nothing in it).
@@ -279,6 +284,7 @@ export function refusedCartPart(msg: string): CartPart | null {
     }
     case 'item_not_in_branch':
     case 'item_inactive':
+    case 'modifier_selection_invalid':
       kind = 'item';
       id = idOf(body.item_id);
       break;

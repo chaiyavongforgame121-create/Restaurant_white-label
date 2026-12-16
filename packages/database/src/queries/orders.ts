@@ -82,11 +82,29 @@ export interface PlaceOrderInput {
    * the result's `customer_matched` says whether a record was found.
    */
   customer_lookup_phone?: string;
+  /**
+   * place-order v12.1: the storefront's language ('en' | 'es' | 'vi' | 'th'; anything else is
+   * ignored). Kept as the diner's customers.preferred_language, so notifications speak it.
+   */
+  customer_locale?: string;
+  /**
+   * place-order v12.1: the tracked-link click the checkout holds (readClickId). The order is
+   * credited to its link when the click was confirmed, is on this branch and is at most 30 days
+   * old; any other click is ignored and never refuses the order. Storefront orders only.
+   */
+  marketing_click_id?: string;
   items: Array<{
     menu_item_id: string;
     quantity: number;
     notes?: string;
+    /** Legacy: each id is one unit. Ignored when `modifier_selections` is present (even `[]`). */
     modifier_option_ids?: string[];
+    /**
+     * place-order v12: each option once, with its units (1..20). Clients send this and the distinct
+     * `modifier_option_ids` together for one release (v11 bills each id once instead of dropping it).
+     * 400 invalid_modifiers on a bad shape; 400 modifier_selection_invalid when the dish's rules refuse it.
+     */
+    modifier_selections?: Array<{ option_id: string; quantity: number }>;
   }>;
   combos?: Array<{
     combo_id: string;

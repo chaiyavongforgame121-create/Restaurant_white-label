@@ -21,7 +21,8 @@
     "soldOut": "หมด",
     "stockLeft": "เหลือ {count}",
     "soldOutUntil": "หมดถึง {time}",
-    "backOnSale": "เปิดขายอีกครั้ง"
+    "backOnSale": "เปิดขายอีกครั้ง",
+    "favoritesBadge": "{count, plural, other {ลูกค้า # คนบันทึกเมนูนี้เป็นรายการโปรด}}"
   },
   "notices": {
     "savedTracking": "บันทึก “{name}” แล้ว — กำลังติดตามสต็อก เหลือ {count}",
@@ -99,6 +100,17 @@
     "soy": "ถั่วเหลือง",
     "wheatGluten": "ข้าวสาลี / กลูเตน",
     "sesame": "งา"
+  },
+  "nutrition": {
+    "title": "ข้อมูลโภชนาการ (ไม่บังคับ)",
+    "servingSize": "ขนาดหนึ่งที่",
+    "servingSizePlaceholder": "เช่น 1 ชาม (450 ก.)",
+    "calories": "พลังงาน (กิโลแคลอรี)",
+    "protein": "โปรตีน (ก.)",
+    "carbs": "คาร์โบไฮเดรต (ก.)",
+    "fat": "ไขมัน (ก.)",
+    "sodium": "โซเดียม (มก.)",
+    "sugar": "น้ำตาล (ก.)"
   },
   "modifiers": {
     "title": "ตัวเลือกเสริม",

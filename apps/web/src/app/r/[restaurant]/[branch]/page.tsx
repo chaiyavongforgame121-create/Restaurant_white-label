@@ -1,7 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import { getServerClient } from '@favornoms/database/server';
 import { resolveScheduleDelivery } from '@/lib/schedule-delivery';
-import { listCategories, listMenuItems } from '@favornoms/database/queries';
+import { listBranchModifierTree, listCategories, listMenuItems } from '@favornoms/database/queries';
 import { sortItemsInMenuOrder } from '@favornoms/shared';
 import { resolveStorefrontStatus, resolveStorefrontVersion, resolveTenant, storefrontNames } from '@/lib/tenant';
 import type { ComboRow } from './_components/combo-sheet';
@@ -64,6 +64,7 @@ export default async function MenuPage({ params, searchParams }: Props) {
     tableCheck,
     scheduleDelivery,
     version,
+    modifierTree,
   ] = await Promise.all([
     listCategories(supabase, tenant.branch.id),
     listMenuItems(supabase, tenant.branch.id),
@@ -87,6 +88,12 @@ export default async function MenuPage({ params, searchParams }: Props) {
     // React-cached: resolveTenant above already read it. The tenant's own slugs, as the browser
     // asked with, so a renamed address still finds its counter.
     resolveStorefrontVersion(tenant.restaurant.slug, tenant.branch.slug),
+    // Every dish's option groups in this one read, so a dish sheet opens with no request of its
+    // own. A failed read shows no options, as a failed per-dish read did; place-order judges.
+    listBranchModifierTree(supabase, tenant.branch.id).catch((err) => {
+      console.error('[menu] option tree read failed', err);
+      return null;
+    }),
   ]);
   // In the admin's order: category by category, then dish by dish. display_order is a position
   // inside a category, so listing by it alone interleaved every category's first dishes.
@@ -239,6 +246,7 @@ export default async function MenuPage({ params, searchParams }: Props) {
         // branches.timezone for "Sold out until" times, so the browser does not read it again. An
         // unread status carries a placeholder zone, so the browser still reads the real one then.
         timeZone={status.known ? status.timezone : undefined}
+        modifierTree={modifierTree}
       />
     </>
   );

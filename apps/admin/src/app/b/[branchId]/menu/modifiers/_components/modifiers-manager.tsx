@@ -9,6 +9,19 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { compareByPosition } from '@favornoms/database/queries';
 import { Badge, Button, Card, cn, useConfirm, usePrompt } from '@favornoms/ui';
 import { MoveButtons, moveEntry, nextPosition, restoreOrder } from '../../_components/item-modifier-editor';
+import {
+  GroupRuleNotes,
+  GroupV2Fields,
+  OptionMaxQuantityField,
+  OptionRulesEditor,
+  optionRulesTable,
+  revealedBy,
+  ruleErrorKey,
+  unsatisfiable,
+  type NewOptionRule,
+  type OptionRuleRow,
+  type RuleGroup,
+} from '../../_components/modifier-v2-fields';
 import { groupUsage, linkChanges, namePreview, stillLinkable, type GroupLink } from './modifier-usage';
 
 interface Option {
@@ -20,6 +33,8 @@ interface Option {
   display_order: number;
   /** Breaks position ties the way the storefront does. */
   created_at?: string | null;
+  max_quantity?: number;
+  modifier_option_rules?: OptionRuleRow[];
 }
 
 interface Group {
@@ -31,6 +46,8 @@ interface Group {
   selection_type: 'single' | 'multiple';
   display_order: number;
   created_at?: string | null;
+  kind?: 'options' | 'size';
+  free_quantity?: number;
   modifier_options: Option[];
 }
 
@@ -120,7 +137,9 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
         .from('modifier_groups')
         .select(
           `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
-           modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at)`,
+           kind, free_quantity,
+           modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+             modifier_option_rules(id, target_group_id, effect, min_select, max_select))`,
         )
         .eq('branch_id', branchId)
         // The library only, as the page loads it: dishes' own groups are edited in the dish.
@@ -140,7 +159,8 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
         setError((current) => current ?? message);
         return;
       }
-      setGroups(sortGroups((data ?? []) as Group[]));
+      // Modifiers v2 columns are not in the generated types until slice Z.
+      setGroups(sortGroups((data ?? []) as unknown as Group[]));
       return;
     }
   };
@@ -188,7 +208,7 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
 
   const updateGroup = async (id: string, patch: Partial<Group>) => {
     const supabase = getBrowserClient();
-    const { error: upErr } = await supabase.from('modifier_groups').update(patch).eq('id', id);
+    const { error: upErr } = await supabase.from('modifier_groups').update(patch as never).eq('id', id);
     if (upErr) {
       setError(dbError('update group', upErr));
       return;
@@ -272,9 +292,38 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
 
   const updateOption = async (optionId: string, patch: Partial<Option>) => {
     const supabase = getBrowserClient();
-    const { error: upErr } = await supabase.from('modifier_options').update(patch).eq('id', optionId);
+    const { error: upErr } = await supabase.from('modifier_options').update(patch as never).eq('id', optionId);
     if (upErr) {
       setError(dbError('update option', upErr));
+      return;
+    }
+    await refetch();
+  };
+
+  /** dbError, with the rule guard's refusals in their own words. */
+  const ruleError = (context: string, err: { code?: string; message?: string }) => {
+    const key = ruleErrorKey(err);
+    if (!key) return dbError(context, err);
+    console.error(`[modifiers] ${context}`, err);
+    return t(`modifiers.v2.${key}`);
+  };
+
+  // A library option's rules name library groups only (the guard's scope rule).
+  const addRule = async (optionId: string, rule: NewOptionRule): Promise<boolean> => {
+    const { error: insErr } = await optionRulesTable().insert({ ...rule, option_id: optionId } as never);
+    if (insErr) {
+      setError(ruleError('add rule', insErr));
+      return false;
+    }
+    await refetch();
+    return true;
+  };
+
+  const removeRule = async (rule: OptionRuleRow) => {
+    if (!rule.id) return;
+    const { error: delErr } = await optionRulesTable().delete().eq('id', rule.id);
+    if (delErr) {
+      setError(ruleError('remove rule', delErr));
       return;
     }
     await refetch();
@@ -381,6 +430,16 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
     router.refresh();
   };
 
+  const ruleGroups: RuleGroup[] = groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    is_required: g.is_required,
+    kind: g.kind,
+  }));
+  const libraryOptions = groups.flatMap((g) =>
+    g.modifier_options.map((o) => ({ name: o.name, is_active: o.is_active, rules: o.modifier_option_rules })),
+  );
+
   return (
     <div className="container max-w-5xl py-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3 px-2 lg:px-0">
@@ -409,6 +468,7 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
           {groups.map((g) => {
             // `customized`: dishes showing their own copy of the group, which edits here don't reach.
             const { linked, customized } = groupUsage(menuItems, g.id);
+            const hiddenUntil = revealedBy(g, libraryOptions);
             return (
               <li key={g.id}>
                 <Card className="p-4">
@@ -455,6 +515,9 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
                       </Button>
                     </div>
                   </div>
+                  <div className="mt-2 empty:hidden">
+                    <GroupRuleNotes hiddenUntil={hiddenUntil} cannotOrder={unsatisfiable(g, g.modifier_options)} />
+                  </div>
 
                   {expandedId === g.id && (
                     <div className="mt-4 space-y-4 border-t border-border/60 pt-4">
@@ -470,8 +533,8 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
                             // Option names are the merchant's own words and go into the labels untouched.
                             const optionName = opt.name.trim();
                             return (
-                              <li key={opt.id}>
-                                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
+                              <li key={opt.id} className="rounded-xl border border-border bg-card p-3">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <input
                                     type="text"
                                     value={opt.name}
@@ -526,6 +589,20 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
                                     </Button>
                                   </div>
                                 </div>
+                                <div className="mt-2 space-y-2 empty:hidden">
+                                  <OptionMaxQuantityField
+                                    option={opt}
+                                    group={g}
+                                    onChange={(maxQuantity) => updateOption(opt.id, { max_quantity: maxQuantity })}
+                                  />
+                                  <OptionRulesEditor
+                                    option={{ rules: opt.modifier_option_rules }}
+                                    groupId={g.id}
+                                    groups={ruleGroups}
+                                    onAdd={(rule) => addRule(opt.id, rule)}
+                                    onRemove={(rule) => void removeRule(rule)}
+                                  />
+                                </div>
                               </li>
                             );
                           })}
@@ -569,6 +646,8 @@ function GroupSettings({
   onChange: (patch: Partial<Group>) => void;
 }) {
   const t = useTranslations('menuExtras.modifiers.settings');
+  // A size group's type, required and limits are fixed (modifier_groups_size_shape_check).
+  const size = group.kind === 'size';
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <label className="block">
@@ -583,6 +662,7 @@ function GroupSettings({
         <span className="mb-1 block text-xs font-medium">{t('type')}</span>
         <select
           value={group.selection_type}
+          disabled={size}
           onChange={(e) => onChange({ selection_type: e.target.value as 'single' | 'multiple' })}
           className="focus-ring w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
         >
@@ -595,6 +675,7 @@ function GroupSettings({
         <input
           type="number"
           min={0}
+          disabled={size}
           value={group.min_select}
           onChange={(e) => onChange({ min_select: Number(e.target.value) || 0 })}
           className="focus-ring w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
@@ -605,6 +686,7 @@ function GroupSettings({
         <input
           type="number"
           min={1}
+          disabled={size}
           value={group.max_select}
           onChange={(e) => onChange({ max_select: Math.max(1, Number(e.target.value)) })}
           className="focus-ring w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
@@ -614,10 +696,12 @@ function GroupSettings({
         <input
           type="checkbox"
           checked={group.is_required}
+          disabled={size}
           onChange={(e) => onChange({ is_required: e.target.checked })}
         />
         {t('required')}
       </label>
+      <GroupV2Fields group={group} onChange={onChange} />
     </div>
   );
 }

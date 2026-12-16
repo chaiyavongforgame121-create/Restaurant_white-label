@@ -1,0 +1,39 @@
+{
+  "heart": {
+    "add": "Save {name} to favorites",
+    "remove": "Remove {name} from favorites"
+  },
+  "row": {
+    "title": "❤️ Your favorites",
+    "subtitle": "{count, plural, one {# saved dish} other {# saved dishes}}",
+    "seeAll": "See all"
+  },
+  "guest": {
+    "body": "Saved on this device. Sign in to keep your favorites everywhere.",
+    "signIn": "Sign in",
+    "dismiss": "Not now"
+  },
+  "errors": {
+    "save": "Couldn't save that. Please try again.",
+    "limit": "You have 200 favorites here. Remove one to add another."
+  },
+  "page": {
+    "title": "Favorites",
+    "subtitle": "Dishes you saved at {brand}",
+    "add": "Add",
+    "chooseOptions": "Choose options",
+    "inCart": "In cart · {count}",
+    "soldOut": "Sold out",
+    "added": "Added {name} to your cart",
+    "emptyTitle": "No favorites yet",
+    "emptyBody": "Tap the heart on any dish to save it here.",
+    "browse": "Browse the menu",
+    "signedOutTitle": "Sign in to see your favorites",
+    "signedOutBody": "Your saved dishes follow your account to every device.",
+    "signIn": "Sign in"
+  },
+  "account": {
+    "row": "Favorites",
+    "meta": "Dishes you saved"
+  }
+}

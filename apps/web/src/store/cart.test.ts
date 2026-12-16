@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ModifierGroup } from '@favornoms/shared';
 import type * as CartModule from './cart';
 
 type Cart = typeof CartModule;
@@ -203,6 +204,29 @@ describe('subtotal', () => {
     store.getState().add(item(B1, 'ice', 0.33));
     expect(store.getState().lines.map(cart.cartLineTotal)).toEqual([18.99, 0.25, 0.33]);
     expect(store.getState().subtotal()).toBe(19.57);
+  });
+
+  it('prices option units less the free ones, and reads a line saved before steppers as one unit each', () => {
+    const store = cart.getCartStore(B1);
+    // Ranch x3 at 0.50 with 2 free, Fried egg x2 at 1.00: (10 + 0.50 + 2.00) x 2 = 25.00.
+    store.getState().add(item(B1, 'wings', 10), 2, undefined, [
+      { ...mod('ranch', 0.5), quantity: 3, free_quantity: 2 },
+      { ...mod('egg', 1), quantity: 2 },
+    ]);
+    expect(cart.cartLineTotal(store.getState().lines[0]!)).toBe(25);
+    // A stored line from before steppers: no quantity, no free_quantity.
+    expect(cart.cartLineTotal({ unitPrice: 10, quantity: 1, modifiers: [mod('egg', 1)] })).toBe(11);
+  });
+
+  it('keeps one egg and two eggs on lines of their own, and one egg on the key it always had', () => {
+    const store = cart.getCartStore(B1);
+    store.getState().add(item(B1, 'set-a'), 1, undefined, [mod('egg', 1)]);
+    store.getState().add(item(B1, 'set-a'), 1, undefined, [{ ...mod('egg', 1), quantity: 1 }]);
+    store.getState().add(item(B1, 'set-a'), 1, undefined, [{ ...mod('egg', 1), quantity: 2 }]);
+    expect(store.getState().lines.map((l) => [l.quantity, cart.cartLineKey(l)])).toEqual([
+      [2, 'set-a|egg|'],
+      [1, 'set-a|egg*2|'],
+    ]);
   });
 });
 
@@ -576,6 +600,48 @@ describe('reprice', () => {
     expect(store.getState().lines.map((l) => [l.menuItemId, l.unitPrice])).toEqual([['tom-yum', 13]]);
   });
 
+  it('takes out a line the dish rules refuse now, and re-prices the options of one they accept', () => {
+    const store = cart.getCartStore(B1);
+    store.getState().add(item(B1, 'wings', 10), 1, undefined, [{ ...mod('ranch', 0.5), quantity: 3 }]);
+    store.getState().add(item(B1, 'tray', 20), 1, undefined, [mod('beef', 2), mod('pork', 2)]);
+    store.getState().add(item(B1, 'tea', 2));
+    store.getState().addCombo(combo(B1));
+    const [wings, tray, tea, set] = store.getState().lines;
+    const result = store.getState().reprice(
+      new Map(),
+      new Set(),
+      new Map(),
+      new Map(),
+      new Map<string, CartModule.CartLineModifier[] | null>([
+        // Sauces now give 2 free.
+        [wings!.id, [{ ...mod('ranch', 0.5), quantity: 3, free_quantity: 2 }]],
+        // Small tray: one meat at most now.
+        [tray!.id, null],
+        // Unchanged.
+        [tea!.id, []],
+        // A combo line sends no options: never touched.
+        [set!.id, null],
+      ]),
+    );
+    expect(result).toEqual({ changed: 1, removed: 1 });
+    expect(store.getState().lines.map((l) => [l.menuItemId, cart.cartLineTotal(l)])).toEqual([
+      ['wings', 10.5],
+      ['tea', 2],
+      ['combo-1', 120],
+    ]);
+  });
+
+  it('counts nothing when the rules price a line the same, whatever order its options come in', () => {
+    const store = cart.getCartStore(B1);
+    store.getState().add(item(B1, 'set-a'), 1, undefined, [mod('egg', 1), mod('rice', 0)]);
+    const line = store.getState().lines[0]!;
+    const before = store.getState().lines;
+    expect(
+      store.getState().reprice(new Map(), undefined, undefined, undefined, new Map([[line.id, [mod('rice', 0), mod('egg', 1)]]])),
+    ).toEqual({ changed: 0, removed: 0 });
+    expect(store.getState().lines).toBe(before);
+  });
+
   it('leaves the cart alone with no unavailable options and nothing to re-price', () => {
     const store = cart.getCartStore(B1);
     store.getState().add(item(B1, 'item-1'), 1, undefined, [mod('opt-ok')]);
@@ -587,6 +653,84 @@ describe('reprice', () => {
       store.getState().reprice(new Map(), new Set(), new Map(), new Map([['item-1', new Set(['opt-other'])]])),
     ).toEqual({ changed: 0, removed: 0 });
     expect(store.getState().lines).toBe(before);
+  });
+});
+
+describe('lineOptionsFromTree', () => {
+  const sauces: ModifierGroup = {
+    id: 'sauces',
+    name: 'Sauces',
+    min_select: 0,
+    max_select: 4,
+    is_required: false,
+    selection_type: 'multiple',
+    display_order: 0,
+    free_quantity: 2,
+    options: [
+      { id: 'ranch', name: 'Ranch', price_delta: 0.5, is_default: false, is_active: true, max_quantity: 3 },
+      {
+        id: 'bbq',
+        name: 'BBQ',
+        price_delta: 0.5,
+        is_default: false,
+        is_active: true,
+        rules: [{ target_group_id: 'dips', effect: 'show', min_select: null, max_select: null }],
+      },
+    ],
+  };
+  const dips: ModifierGroup = {
+    ...sauces,
+    id: 'dips',
+    name: 'Dips',
+    free_quantity: 0,
+    options: [{ id: 'mayo', name: 'Mayo', price_delta: 0, is_default: false, is_active: true }],
+  };
+  const size: ModifierGroup = {
+    ...sauces,
+    id: 'size',
+    name: 'Size',
+    kind: 'size',
+    min_select: 1,
+    max_select: 1,
+    is_required: true,
+    selection_type: 'single',
+    free_quantity: 0,
+    options: [{ id: 'small', name: 'Small', price_delta: 0, is_default: false, is_active: true }],
+  };
+  const tree = {
+    groups: { sauces, dips, size },
+    links: { wings: ['sauces', 'dips'], burger: ['size'] },
+  };
+  const line = (id: string, menuItemId: string, modifiers: CartModule.CartLineModifier[] = [], comboId?: string) =>
+    ({ id, branchId: B1, menuItemId, name: id, unitPrice: 10, quantity: 1, imageUrl: null, modifiers, comboId }) satisfies CartModule.CartLine;
+  const ranch = (quantity?: number) => ({ ...mod('ranch', 0.5), group_id: 'sauces', quantity });
+
+  it('prices units with the free ones of today, and refuses what the rules refuse', () => {
+    const out = cart.lineOptionsFromTree(
+      [
+        line('three', 'wings', [ranch(3)]),
+        line('four', 'wings', [ranch(4)]),
+        // Mayo shows only with BBQ.
+        line('hidden', 'wings', [{ ...mod('mayo'), group_id: 'dips' }]),
+        // Size is required: an old burger line without one is refused.
+        line('no-size', 'burger'),
+        line('plain', 'wings'),
+        line('set', 'combo-1', [], 'combo-1'),
+      ],
+      tree,
+    );
+    expect([...out.keys()]).toEqual(['three', 'four', 'hidden', 'no-size']);
+    expect(out.get('three')).toEqual([
+      { group_id: 'sauces', group_name: 'Sauces', option_id: 'ranch', option_name: 'Ranch', price_delta: 0.5, quantity: 3, free_quantity: 2 },
+    ]);
+    expect(out.get('four')).toBeNull();
+    expect(out.get('hidden')).toBeNull();
+    expect(out.get('no-size')).toBeNull();
+  });
+
+  it('reads a line saved before steppers as one unit', () => {
+    const out = cart.lineOptionsFromTree([line('old', 'wings', [ranch()])], tree);
+    expect(out.get('old')?.map((m) => [m.quantity, m.free_quantity])).toEqual([[1, 1]]);
   });
 });
 

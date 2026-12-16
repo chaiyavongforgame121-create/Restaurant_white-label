@@ -12,6 +12,8 @@ import {
   DEFAULT_UI_LOCALE,
   billingErrorMessage,
   describeBillingError,
+  distinctOptionIds,
+  entryLabel,
   formatCurrency,
   formatUnitPrice,
   intlLocaleFor,
@@ -20,8 +22,10 @@ import {
   menuLinePositions,
   mergeIdenticalLines,
   sortOrderLines,
+  type DistanceUnit,
   type MenuCategory,
   type MenuItem,
+  type ModifierTree,
   type SelectedModifier,
 } from '@favornoms/shared';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -156,6 +160,11 @@ interface Props {
   branchCenter?: { lat: number; lng: number } | null;
   /** branches.timezone: a phone number's default country, and "sold out until" times. */
   branchTimezone?: string | null;
+  /** The branch's option groups, read with the page so a dish tap needs no request. Null when
+   *  that read failed: the item sheet then sells at the base price and says so. */
+  modifierTree?: ModifierTree | null;
+  /** branches.settings.distance_unit, for the delivery quote. */
+  distanceUnit?: DistanceUnit;
 }
 
 type Receipt = Parameters<ReturnType<typeof usePrinter>['print']>[0];
@@ -181,6 +190,7 @@ const STALE_MENU_ERRORS: ReadonlySet<CounterErrorKey> = new Set([
   'itemInactive',
   'itemNotInBranch',
   'modifierInactive',
+  'selectionInvalid',
   'comboUnavailable',
   'comboItemUnavailable',
   'staleClient',
@@ -258,6 +268,8 @@ function PosInner({
   soldOutUntil = NO_SOLD_OUT,
   branchCenter = null,
   branchTimezone = null,
+  modifierTree = null,
+  distanceUnit = 'mi',
 }: Props) {
   const t = useTranslations('counter');
   const rawLocale = useLocale();
@@ -1103,7 +1115,9 @@ function PosInner({
           menu_item_id: l.menuItemId,
           quantity: l.quantity,
           notes: l.notes,
-          modifier_option_ids: l.modifiers?.map((m) => m.option_id),
+          // v12 reads the units; the distinct ids are for a v11 still answering (one release).
+          modifier_option_ids: l.modifiers ? distinctOptionIds(l.modifiers.map((m) => m.option_id)) : undefined,
+          modifier_selections: l.modifiers?.map((m) => ({ option_id: m.option_id, quantity: m.quantity ?? 1 })),
         })),
       // place-order prices a combo from combo_sets.total_price and refuses one that is
       // not this branch's or no longer active, so the till sends the id and the count and
@@ -1185,7 +1199,7 @@ function PosInner({
           line_total: lineSubtotal(l.unitPrice, l.quantity),
           notes:
             [
-              l.modifiers?.length ? l.modifiers.map((m) => m.option_name).join(', ') : null,
+              l.modifiers?.length ? l.modifiers.map(entryLabel).join(', ') : null,
               // A combo prints as one priced line, so the dishes inside it have nowhere
               // else to go; without this the customer's paper says "Burger Combo Deal"
               // and nothing about what they are owed.
@@ -1783,7 +1797,7 @@ function PosInner({
                             back has to be able to see it without opening anything. */}
                         {line.modifiers && line.modifiers.length > 0 && (
                           <p className="text-muted-foreground line-clamp-2 text-xs">
-                            {line.modifiers.map((m) => m.option_name).join(', ')}
+                            {line.modifiers.map(entryLabel).join(', ')}
                           </p>
                         )}
                         {line.contents && line.contents.length > 0 && (
@@ -1881,6 +1895,7 @@ function PosInner({
                     flatFee={deliveryFeeFlat}
                     branchCenter={branchCenter}
                     showErrors={deliveryTouched}
+                    distanceUnit={distanceUnit}
                   />
                 </div>
               )}
@@ -2132,6 +2147,7 @@ function PosInner({
 
       <CounterItemSheet
         item={pricedConfiguring?.item ?? null}
+        modifierTree={modifierTree}
         listPrice={pricedConfiguring?.listPrice ?? null}
         priceLabel={pricedConfiguring?.label ?? null}
         onClose={() => setConfiguring(null)}

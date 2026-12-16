@@ -54,6 +54,17 @@ describe('orderErrorKey', () => {
     );
   });
 
+  it("reads a v12 option-rules refusal as its own sentence, not the hint's 'no longer available'", () => {
+    const body = {
+      error: 'modifier_selection_invalid',
+      item_id: 'i1',
+      group_id: 'g1',
+      reason: 'below_min',
+      hint: 'modifier_inactive',
+    };
+    expect(orderErrorKey(refusal(400, body))).toBe('errors.order.selectionChanged');
+  });
+
   it('keeps the dish-level stock sentences', () => {
     expect(orderErrorKey(refusal(409, { error: 'insufficient_stock', item_id: 'i1', available: 2 }))).toBe(
       'errors.order.insufficientStock',
@@ -355,8 +366,24 @@ describe('refusedCartPart', () => {
     });
   });
 
+  it("names the dish whose option rules refuse its picks, so all that dish's lines go", () => {
+    expect(
+      refusedCartPart(
+        refusal(400, {
+          error: 'modifier_selection_invalid',
+          item_id: 'i1',
+          group_id: 'g1',
+          option_id: 'o1',
+          reason: 'hidden_group',
+          hint: 'modifier_inactive',
+        }),
+      ),
+    ).toEqual({ kind: 'item', id: 'i1' });
+  });
+
   it('takes nothing out for a shortage the diner can fix, or a refusal without an id', () => {
     expect(refusedCartPart(refusal(409, { error: 'insufficient_stock', item_id: 'i1', available: 1 }))).toBeNull();
     expect(refusedCartPart(refusal(409, { error: 'combo_empty' }))).toBeNull();
+    expect(refusedCartPart(refusal(400, { error: 'modifier_selection_invalid', group_id: 'g1' }))).toBeNull();
   });
 });

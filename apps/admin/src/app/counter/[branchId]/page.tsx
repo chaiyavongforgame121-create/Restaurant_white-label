@@ -2,11 +2,18 @@ import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import {
   listActiveCombos,
+  listBranchModifierTree,
   listCategories,
   listMenuItems,
   listTableStates,
 } from '@favornoms/database/queries';
-import { hasFeature, kitchenLeadMin, parseServiceFeePercent, sortItemsInMenuOrder } from '@favornoms/shared';
+import {
+  hasFeature,
+  kitchenLeadMin,
+  parseDistanceUnit,
+  parseServiceFeePercent,
+  sortItemsInMenuOrder,
+} from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { SuspensionScreen } from '@/components/suspension-screen';
 import { CounterView, type CounterQrTransfer } from './_components/counter-view';
@@ -29,7 +36,7 @@ export default async function CounterPage({ params }: Props) {
   const { entitlements } = subscription;
   const tr = await getTranslations('counter');
   const nowIso = new Date().toISOString();
-  const [{ data: branch }, categories, unsortedItems, floor, combos, effective, soldOut] =
+  const [{ data: branch }, categories, unsortedItems, floor, combos, effective, soldOut, modifierTree] =
     await Promise.all([
       // sales_tax_rate and settings ride along because the till has to price the cart the way
       // place-order will. Without them the Charge button quoted the food alone while the server
@@ -66,6 +73,12 @@ export default async function CounterPage({ params }: Props) {
         .eq('branch_id', branchId)
         .gt('sold_out_until', nowIso)
         .order('sold_out_until', { ascending: true }),
+      // Every dish's option groups, read once here so tapping a dish costs no request. A failed
+      // read is null: the item sheet then sells at the base price and says so.
+      listBranchModifierTree(supabase, branchId).catch((err: unknown) => {
+        console.error('[counter] modifier tree read failed', err);
+        return null;
+      }),
     ]);
   if (!branch) notFound();
   const settings = (branch.settings ?? {}) as Record<string, unknown>;
@@ -149,6 +162,8 @@ export default async function CounterPage({ params }: Props) {
       soldOutUntil={soldOutUntil}
       branchCenter={lat != null && lng != null ? { lat, lng } : null}
       branchTimezone={branch.timezone ?? null}
+      modifierTree={modifierTree}
+      distanceUnit={parseDistanceUnit(settings.distance_unit)}
     />
   );
 }

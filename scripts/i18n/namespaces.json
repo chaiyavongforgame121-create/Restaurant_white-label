@@ -16,7 +16,8 @@
     "table",
     "help",
     "landing",
-    "errors"
+    "errors",
+    "favorites"
   ],
   "admin": [
     "common",
@@ -51,7 +52,8 @@
     "drivers",
     "misc",
     "platformBilling",
-    "timelog"
+    "timelog",
+    "marketing"
   ],
   "driver": [
     "nav",

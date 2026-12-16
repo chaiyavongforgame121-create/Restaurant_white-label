@@ -35,6 +35,8 @@ const option = (id: string, over: Partial<MOption> = {}): MOption => ({
   is_default: false,
   is_active: true,
   display_order: 0,
+  max_quantity: 1,
+  rules: [],
   ...over,
 });
 
@@ -47,6 +49,8 @@ const group = (id: string, over: Partial<MGroup> = {}): MGroup => ({
   min_select: 0,
   max_select: 1,
   display_order: 0,
+  kind: 'options',
+  free_quantity: 0,
   options: [],
   own: false,
   sourceGroupId: null,
@@ -112,6 +116,16 @@ describe('changedFields', () => {
     });
     expect(changedFields(optional, { name: 'Spicy Level ' })).toEqual({ name: 'Spicy Level ' });
   });
+
+  it('writes only the size fields a group does not hold yet, and free picks when they move', () => {
+    const single = group('lib', { is_required: true, min_select: 1 });
+    expect(
+      changedFields(single, { kind: 'size', selection_type: 'single', is_required: true, min_select: 1, max_select: 1, free_quantity: 0 }),
+    ).toEqual({ kind: 'size' });
+    expect(changedFields(group('lib'), { kind: 'options' })).toEqual({});
+    expect(changedFields(group('lib', { free_quantity: 2 }), { free_quantity: 2 })).toEqual({});
+    expect(changedFields(group('lib'), { free_quantity: 2 })).toEqual({ free_quantity: 2 });
+  });
 });
 
 describe('reading a dish’s groups', () => {
@@ -150,6 +164,33 @@ describe('reading a dish’s groups', () => {
       ['a', 'a', true, false, 0],
       ['b', 'b', false, true, '1.50'],
     ]);
+    // Rows read before modifiers v2's columns (or without them) are today's behaviour.
+    expect(g).toMatchObject({ kind: 'options', free_quantity: 0 });
+    expect(g.options.map((o) => [o.max_quantity, o.rules])).toEqual([
+      [1, []],
+      [1, []],
+    ]);
+  });
+
+  it('reads a size group, free picks, max each and the options’ rules', () => {
+    const rule = { id: 'r1', target_group_id: 'meats', effect: 'limit' as const, min_select: null, max_select: 2 };
+    const g = groupFromRow(
+      row('size', {
+        kind: 'size',
+        free_quantity: 0,
+        modifier_options: [
+          { id: 'large', name: 'Large', price_delta: 4, is_default: false, is_active: true, display_order: 0, max_quantity: 1, modifier_option_rules: [rule] },
+        ],
+      }),
+      0,
+      DISH,
+    );
+    expect(g.kind).toBe('size');
+    expect(g.options[0]).toMatchObject({ max_quantity: 1, rules: [rule] });
+    expect(groupFromRow(row('sauces', { kind: 'bogus', free_quantity: 2 }), 0, DISH)).toMatchObject({
+      kind: 'options',
+      free_quantity: 2,
+    });
   });
 
   it('lists links by their position on the dish, then the group’s own position', () => {
@@ -245,6 +286,18 @@ describe('showCopy', () => {
       ['gone', 'gone', 'GONE'],
     ]);
     expect(untouched).toBe(other);
+  });
+
+  it('carries max each and the rules onto the copy’s options, targets unchanged', () => {
+    const rule = { id: 'r1', target_group_id: 'tortilla', effect: 'show' as const, min_select: null, max_select: null };
+    const typed = group('lib', {
+      kind: 'options',
+      free_quantity: 2,
+      options: [option('l1', { max_quantity: 3, rules: [rule] })],
+    });
+    const [shown] = showCopy([typed], 'lib', copyOf('copy', { l1: 'c1' }));
+    expect(shown).toMatchObject({ id: 'copy', free_quantity: 2 });
+    expect(shown!.options[0]).toMatchObject({ id: 'c1', max_quantity: 3, rules: [rule] });
   });
 
   it('only marks a group that already was the dish’s own', () => {
@@ -603,8 +656,15 @@ describe('draftSteps', () => {
         is_required: true,
         min_select: 1,
         max_select: 2,
+        free_quantity: 1,
         options: [
-          option('tmp_2', { name: ' Large ', price_delta: '1.5', is_default: true }),
+          option('tmp_2', {
+            name: ' Large ',
+            price_delta: '1.5',
+            is_default: true,
+            max_quantity: 3,
+            rules: [{ id: 'r1', target_group_id: 'lib3', effect: 'limit', min_select: 1, max_select: 2 }],
+          }),
           option('tmp_3', { name: '  ' }),
           option('tmp_4', { name: 'Small', price_delta: 'abc', is_active: false }),
         ],
@@ -617,17 +677,42 @@ describe('draftSteps', () => {
         kind: 'own',
         position: 1,
         sourceGroupId: 'lib2',
-        group: { name: 'Size', selection_type: 'multiple', is_required: true, min_select: 1, max_select: 2 },
+        group: {
+          name: 'Size',
+          selection_type: 'multiple',
+          is_required: true,
+          min_select: 1,
+          max_select: 2,
+          kind: 'options',
+          free_quantity: 1,
+        },
         options: [
-          { name: 'Large', price_delta: 1.5, is_default: true, is_active: true, display_order: 0 },
-          { name: 'Small', price_delta: 0, is_default: false, is_active: false, display_order: 1 },
+          {
+            name: 'Large',
+            price_delta: 1.5,
+            is_default: true,
+            is_active: true,
+            display_order: 0,
+            max_quantity: 3,
+            // The copy keeps the rule, without the library row's id.
+            rules: [{ target_group_id: 'lib3', effect: 'limit', min_select: 1, max_select: 2 }],
+          },
+          { name: 'Small', price_delta: 0, is_default: false, is_active: false, display_order: 1, max_quantity: 1, rules: [] },
         ],
       },
       {
         kind: 'own',
         position: 2,
         sourceGroupId: null,
-        group: { name: 'Notes', selection_type: 'single', is_required: false, min_select: 0, max_select: 1 },
+        group: {
+          name: 'Notes',
+          selection_type: 'single',
+          is_required: false,
+          min_select: 0,
+          max_select: 1,
+          kind: 'options',
+          free_quantity: 0,
+        },
         options: [],
       },
     ]);

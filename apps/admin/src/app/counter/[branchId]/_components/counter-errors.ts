@@ -24,6 +24,7 @@ export type CounterErrorKey =
   | 'itemNotInBranch'
   | 'invalidQuantity'
   | 'modifierInactive'
+  | 'selectionInvalid'
   | 'comboUnavailable'
   | 'comboItemUnavailable'
   | 'comboEmpty'
@@ -68,6 +69,8 @@ const CODES: Record<string, CounterErrorKey> = {
   invalid_quantity: 'invalidQuantity',
   modifier_inactive: 'modifierInactive',
   modifier_branch_mismatch: 'modifierInactive',
+  // place-order v12: the picks break the dish's option rules (min/max, a hidden group).
+  modifier_selection_invalid: 'selectionInvalid',
   combo_inactive: 'comboUnavailable',
   combo_not_in_branch: 'comboUnavailable',
   combo_item_unavailable: 'comboItemUnavailable',

@@ -14,9 +14,11 @@ import {
   computeTipAmount,
   DELIVERY_SETTING_DEFAULTS,
   formatCurrency,
+  formatDistance,
+  formatMoney,
   isUiLocale,
-  kmToMi,
   parseDeliverySettings,
+  parseDistanceUnit,
   parseTipConfig,
   tipPresetsForChannel,
   TIP_CONFIG_DEFAULTS,
@@ -67,6 +69,7 @@ import {
   type CardFormState,
 } from '@/components/card-payment/stripe-card-form';
 import { resolveMyCustomerId } from '@/lib/customer';
+import { clearClickId, readClickId } from '@/lib/link-click';
 import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from '@/lib/schedule-slots';
 import {
   bookingWindowsFor,
@@ -161,6 +164,9 @@ function toLocalInputValue(d: Date): string {
 // mirror of the server's, because the diner agrees to the number on this screen
 // and the server charges its own — the two have to land on the same cent.
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Stripe's card minimum as the diner reads it ({minimum} in the card messages). */
+const CARD_MINIMUM = formatMoney(CARD_MIN_CHARGE_CENTS / 100);
 
 type DropoffPref = 'leave_at_door' | 'hand_to_me' | 'at_desk' | 'other';
 
@@ -432,6 +438,8 @@ export function CheckoutView({
   // The browser's own read of branches.settings, only when the server page could not read it.
   const [fetchedSettings, setFetchedSettings] = React.useState<Record<string, unknown> | null>(null);
   const settings = serverSettings || fetchedSettings;
+  // The branch's own unit for distances (branches.settings.distance_unit), miles when unset.
+  const distanceUnit = parseDistanceUnit(settings?.distance_unit);
   // branches.settings.delivery_fee, the fee charged when an address has no coordinates.
   // place-order reads the same key (`Number(settings.delivery_fee ?? 3.99)`); hardcoding
   // 3.99 here showed the diner one number and charged another on any legacy branch row
@@ -473,6 +481,9 @@ export function CheckoutView({
   // The Payment Element, once Stripe has drawn it, and what the submit handler can ask of it.
   const [cardFormState, setCardFormState] = React.useState<CardFormState>('loading');
   const cardForm = React.useRef<CardFormApi | null>(null);
+  // The link click of a card order payForOrder called off: links reports skip cancelled orders,
+  // so the diner's next try here carries it (D7 spends a click on a kept order only).
+  const calledOffClick = React.useRef<string | null>(null);
   const userId = user?.id ?? null;
   // Stripe.js and the card iframe load from here only after the card config answers; open the
   // connection now instead. React dedupes the hint across renders.
@@ -1345,6 +1356,8 @@ export function CheckoutView({
     shownCents: number,
     // The new delivery address being saved alongside; settles, never rejects.
     addressSaved: Promise<void>,
+    // The link click this order took, handed back to the next try if the order is called off.
+    clickId: string | null,
   ) => {
     const orderPath = `${base}/orders/${orderNumber}`;
     const toOrderPage = (query = '') => {
@@ -1371,6 +1384,7 @@ export function CheckoutView({
         return false;
       }
       forgetCartToClear(branchId);
+      calledOffClick.current = clickId;
       // The cancel gave back stock and credits; let the page re-read what it shows.
       router.refresh();
       // The button comes back only once the form points at the saved address, or a second press
@@ -1571,7 +1585,9 @@ export function CheckoutView({
       // is still the first thing awaited in the tap.
       if (toCents(total) < CARD_MIN_CHARGE_CENTS) {
         setError(
-          tipAmount > 0 ? t('checkout.card.belowMinimumTip') : t('errors.order.cardAmountTooSmall'),
+          tipAmount > 0
+            ? t('checkout.card.belowMinimumTip', { minimum: CARD_MINIMUM })
+            : t('errors.order.cardAmountTooSmall', { minimum: CARD_MINIMUM }),
         );
         return;
       }
@@ -1623,6 +1639,12 @@ export function CheckoutView({
       // (a note edited to match another line's) go as the one line place-order would make of them
       // anyway (consolidateLines, v11.5), so the payload never differs from the quote on screen.
       const orderLines = orderLinesFromCart(lines);
+      // Last click wins: a stored one first, else the click of a card order called off here.
+      // Lazy getItem: touching sessionStorage throws where storage is blocked, and readClickId
+      // catches only inside getItem. A missing click never stops the order.
+      const clickId =
+        readClickId(document.cookie, { getItem: (k) => sessionStorage.getItem(k) }) ??
+        calledOffClick.current;
 
       // place-order v10.5 takes the sitting a dine-in round belongs to. PlaceOrderInput in
       // queries/orders.ts has not caught up with the field yet, so it is widened here
@@ -1683,9 +1705,15 @@ export function CheckoutView({
         gift_card_code: giftCardState.status === 'valid' ? giftCardCode.trim() : undefined,
         items: orderLines.items,
         combos: orderLines.combos,
+        // place-order v12.1 keeps it as the diner's language; older servers ignore both fields.
+        customer_locale: rawLocale,
+        marketing_click_id: clickId ?? undefined,
       };
 
       const result = await placeOrder(supabase, orderInput);
+      // One order per click (links spec D7): forget it once an order is placed.
+      clearClickId();
+      calledOffClick.current = null;
 
       // Save the address (with coordinates) if it was a new entry and the
       // customer is signed in. Best-effort — the order already went through. Nothing in the card
@@ -1719,7 +1747,14 @@ export function CheckoutView({
       // A card order is placed but not yet paid: it waits off the kitchen board until Stripe says
       // it is. Take the payment now, on this page, with the details already typed in.
       if (card && result.payment_id) {
-        await payForOrder(result.order_id, result.order_number, card, toCents(total), addressSaved);
+        await payForOrder(
+          result.order_id,
+          result.order_number,
+          card,
+          toCents(total),
+          addressSaved,
+          clickId,
+        );
         return;
       }
       await addressSaved;
@@ -1765,9 +1800,16 @@ export function CheckoutView({
         // Before the lines go: a cart emptied while `submitting` is still true reads as an order
         // that went through (the "redirecting" state above).
         setSubmitting(false);
-        // A dish or a set is named; an option can sink several different dishes, so it is not.
+        // A dish or a set is named; an option can sink several different dishes, so it is not. A
+        // dish whose choices no longer follow its option rules is not "no longer available".
         const name = refused.kind === 'option' ? null : (refusedLines[0]?.name ?? null);
-        setError(name ? t('errors.order.lineRemoved', { name }) : t('errors.order.itemRemoved'));
+        setError(
+          body?.error === 'modifier_selection_invalid'
+            ? t('errors.order.selectionChanged')
+            : name
+              ? t('errors.order.lineRemoved', { name })
+              : t('errors.order.itemRemoved'),
+        );
         for (const line of refusedLines) removeLine(line.id);
         return;
       }
@@ -1843,7 +1885,8 @@ export function CheckoutView({
       // A failure with no code we know is logged as it came and shown as the generic line —
       // a raw status and JSON body is no use to a diner.
       if (!key) console.error('place_order_failed', raw);
-      setError(key ? t(key) : t('errors.generic'));
+      // Every key gets {minimum}: errors.order.cardAmountTooSmall needs it, the rest ignore it.
+      setError(key ? t(key, { minimum: CARD_MINIMUM }) : t('errors.generic'));
       setSubmitting(false);
     }
   };
@@ -2286,12 +2329,12 @@ export function CheckoutView({
                     contradict, so it shows distance and fee only. */}
                 {asapTicked && Number.isFinite(quote.eta_min) && quote.eta_min > 0
                   ? t('checkout.quote.distanceFeeEta', {
-                      distance: kmToMi(quote.distance_km).toFixed(1),
+                      distance: formatDistance(quote.distance_km, distanceUnit),
                       fee: formatCurrency(quote.fee),
                       minutes: Math.round(quote.eta_min),
                     })
                   : t('checkout.quote.distanceFee', {
-                      distance: kmToMi(quote.distance_km).toFixed(1),
+                      distance: formatDistance(quote.distance_km, distanceUnit),
                       fee: formatCurrency(quote.fee),
                     })}
               </p>
@@ -2299,7 +2342,7 @@ export function CheckoutView({
             {outOfRange && (
               <p className="mt-2 text-sm font-medium text-danger">
                 {!quote.deliverable && quote.radius_km
-                  ? t('checkout.quote.outOfRangeMax', { max: kmToMi(quote.radius_km).toFixed(1) })
+                  ? t('checkout.quote.outOfRangeMax', { max: formatDistance(quote.radius_km, distanceUnit) })
                   : t('errors.order.deliveryOutOfRange')}
               </p>
             )}

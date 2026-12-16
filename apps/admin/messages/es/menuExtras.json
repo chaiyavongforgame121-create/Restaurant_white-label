@@ -84,6 +84,26 @@
       "customized": "Personalizado",
       "customizedHint": "Los platos marcados como Personalizado tienen su propia versión de este grupo, así que no se pueden vincular aquí. Para que uno vuelva a usar este grupo, abre el plato y elige “Usar la versión de la biblioteca”.",
       "save": "Guardar vínculos"
+    },
+    "v2": {
+      "isSize": "Grupo de tamaño: aparece primero y el cliente elige exactamente uno",
+      "freeQuantity": "Elecciones gratis",
+      "freeQuantityHint": "Esta cantidad de elecciones es gratis. Las más baratas van primero.",
+      "maxQuantity": "Máximo de cada uno",
+      "maxQuantityHint": "1 = sí o no. 2 o más muestra un contador − / +.",
+      "rulesTitle": "Cuando se elige esta opción",
+      "addRule": "Agregar regla",
+      "effectShow": "Mostrar grupo",
+      "effectLimit": "Cambiar cuántos en",
+      "target": "Grupo",
+      "min": "Mín.",
+      "max": "Máx.",
+      "removeRule": "Quitar regla",
+      "hiddenUntil": "Oculto hasta que se elija {options}",
+      "ruleCycle": "Los grupos no pueden mostrarse entre sí en un ciclo.",
+      "ruleDepth": "Los grupos pueden anidarse hasta 3 niveles.",
+      "ruleScope": "Este grupo no se puede usar en una regla aquí.",
+      "unsatisfiable": "Obligatorio, pero tiene menos opciones activas que su mínimo. Los platos que lo muestran no se pueden pedir."
     }
   },
   "combos": {

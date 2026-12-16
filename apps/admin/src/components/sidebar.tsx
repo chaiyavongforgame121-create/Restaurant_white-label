@@ -7,7 +7,7 @@ import { motion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import {
   BarChart3, Building2, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
-  CreditCard, Gift, Landmark, LayoutDashboard, Monitor,
+  CreditCard, Gift, Landmark, LayoutDashboard, Link2, Monitor,
   Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
@@ -104,6 +104,7 @@ export function Sidebar({
   platformAdmin = false,
 }: Props) {
   const t = useTranslations('shell');
+  const tm = useTranslations('marketing');
   const pathname = usePathname();
   const router = useRouter();
   // Below lg the sidebar is a drawer, opened from ☰ in the phone header or More in the tab bar.
@@ -183,6 +184,7 @@ export function Sidebar({
         { href: `${base}/payouts`, label: t('nav.driverPayouts'), icon: Wallet, feature: 'delivery', windDown: 'ridersOwed', capability: 'drivers.manage' },
         { href: `${base}/customers`, label: t('nav.customers'), icon: UserRound, capability: 'customers.view' },
         { href: `${base}/promos`, label: t('nav.promos'), icon: Tag, capability: 'promos.manage' },
+        { href: `${base}/links`, label: tm('nav.links'), icon: Link2, feature: 'link_tracking', capability: 'promos.manage' },
         // Each branch runs its own programme (settings, rewards, points), so this is
         // this branch's loyalty screen. Gated by loyalty.manage (admin and owner):
         // it sets what points are worth here. Writes are refused by RLS regardless.

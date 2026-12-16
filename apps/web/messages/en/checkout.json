@@ -141,9 +141,9 @@
   },
   "quote": {
     "calculating": "Calculating delivery…",
-    "distanceFee": "{distance} mi away · delivery {fee}",
-    "distanceFeeEta": "{distance} mi away · delivery {fee} · arrives in about {minutes} min",
-    "outOfRangeMax": "Sorry, this address is outside the delivery area (max {max} mi).",
+    "distanceFee": "{distance} away · delivery {fee}",
+    "distanceFeeEta": "{distance} away · delivery {fee} · arrives in about {minutes} min",
+    "outOfRangeMax": "Sorry, this address is outside the delivery area (max {max}).",
     "notSold": "Delivery is not offered at this branch. Please choose pickup instead.",
     "pickSuggestion": "Select your address from the suggestions to confirm delivery and see the exact fee."
   },
@@ -230,6 +230,6 @@
     "loadFailedOnly": "The card form could not load — a blocked script or a weak connection can do this. Reload the page to try again.",
     "declinedTryAnother": "Your card was not charged and no order was placed: {reason} Try another card, or choose another way to pay.",
     "startFailedTryAnother": "The card payment could not be started, so nothing was charged and no order was placed. Try again, or choose another way to pay.",
-    "belowMinimumTip": "Card payments must be at least $0.50. Choose “No tip”, or a tip that brings the total to $0.50 or more."
+    "belowMinimumTip": "Card payments must be at least {minimum}. Choose “No tip”, or a tip that brings the total to {minimum} or more."
   }
 }

@@ -39,5 +39,17 @@
   "required": "obligatorio",
   "pickOne": "Elige 1",
   "pickUpTo": "Elige hasta {max}",
+  "pickExactly": "Elige {n}",
+  "pickRange": "Elige de {min} a {max}",
+  "firstFree": "Los primeros {n} gratis",
+  "nutrition": {
+    "title": "Nutrición",
+    "serving": "Porción {size}",
+    "protein": "Proteína {n} g",
+    "carbs": "Carbohidratos {n} g",
+    "fat": "Grasa {n} g",
+    "sugar": "Azúcar {n} g",
+    "sodium": "Sodio {n} mg"
+  },
   "whatsIncluded": "Qué incluye"
 }

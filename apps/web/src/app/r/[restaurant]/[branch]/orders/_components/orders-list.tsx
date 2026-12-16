@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, intlLocaleFor } from '@favornoms/shared';
 import { getBrowserClient } from '@favornoms/database/client';
+import { listBranchModifierTree, type ModifierTree } from '@favornoms/database/queries';
 import { Badge, Button, Card, RiderIcon, useUiLocale } from '@favornoms/ui';
 import { useCart } from '@/store/cart';
 import { planReorder, reorderIds } from './reorder-lines';
@@ -29,7 +30,15 @@ interface OrderRow {
     item_name: string;
     quantity: number;
     notes?: string | null;
-    modifiers?: Array<{ group_id: string; option_id: string; name: string; price_delta: number }> | null;
+    modifiers?: Array<{
+      group_id: string;
+      option_id: string;
+      name: string;
+      price_delta: number;
+      option_name?: string;
+      quantity?: number;
+      unit_price_delta?: number;
+    }> | null;
   }>;
 }
 
@@ -98,31 +107,27 @@ export function OrdersList({ orders, base, branchId }: Props) {
     setReorderingId(order.id);
     try {
       const supabase = getBrowserClient();
-      const { menuIds, comboIds, optionIds, optionMenuIds } = reorderIds(order.order_items);
+      const { menuIds, comboIds } = reorderIds(order.order_items);
 
       // Live rows only — current prices, current availability. Anything that no
       // longer exists (or is 86'd) gets dropped and reported, never silently.
-      const [itemsRes, combosRes, optionsRes, links] = await Promise.all([
+      const [itemsRes, combosRes, tree] = await Promise.all([
         menuIds.length
           ? supabase.from('menu_items').select('id, branch_id, category_id, name, price, image_url, is_active').in('id', menuIds).eq('branch_id', branchId)
           : Promise.resolve({ data: [] as never[], error: null }),
         comboIds.length
           ? supabase.from('combo_sets').select('id, branch_id, name, image_url, total_price, is_active, combo_items(quantity, menu_items(name))').in('id', comboIds).eq('branch_id', branchId)
           : Promise.resolve({ data: [] as never[], error: null }),
-        optionIds.length
-          ? supabase.from('modifier_options').select('id, group_id, name, price_delta, is_active, modifier_groups(name)').in('id', optionIds)
-          : Promise.resolve({ data: [] as never[], error: null }),
-        // The groups those dishes show now, each with its source, rules and options. A dish offers
-        // an option only through a group linked to it, and a dish given its own copy of a library
-        // group since this order offers the same choices there under new ids (reorder-lines.ts).
-        optionMenuIds.length
-          ? supabase.from('menu_item_modifiers').select('menu_item_id, modifier_group_id, modifier_groups(name, source_group_id, is_required, min_select, modifier_options(id, name, price_delta, is_active))').in('menu_item_id', optionMenuIds)
-          : Promise.resolve({ data: [] as never[], error: null }),
+        // The branch's option groups as dishes show them now (options, copies, rules), for every dish
+        // line: a dish may have gained a required group since, which place-order now enforces.
+        menuIds.length
+          ? listBranchModifierTree(supabase, branchId).catch(() => null)
+          : Promise.resolve<ModifierTree>({ groups: {}, links: {} }),
       ]);
       // A failed read tells us nothing, and nothing is what it should change: the cart stays as it
       // is. Taken for "gone", it emptied the cart and refilled it with dishes stripped of the
       // options the diner chose, under a "no longer available" that was not true.
-      if (itemsRes.error || combosRes.error || optionsRes.error || links.error) {
+      if (itemsRes.error || combosRes.error || !tree) {
         alert(t('list.reorderFailed'));
         return; // still inside try: finally clears reorderingId
       }
@@ -130,8 +135,7 @@ export function OrdersList({ orders, base, branchId }: Props) {
       const { adds, dropped } = planReorder(order.order_items, {
         dishes: itemsRes.data ?? [],
         combos: combosRes.data ?? [],
-        options: optionsRes.data ?? [],
-        dishGroups: links.data ?? [],
+        tree,
       });
 
       if (adds.length === 0) {

@@ -39,5 +39,17 @@
   "required": "bắt buộc",
   "pickOne": "Chọn 1",
   "pickUpTo": "Chọn tối đa {max}",
+  "pickExactly": "Chọn {n}",
+  "pickRange": "Chọn từ {min} đến {max}",
+  "firstFree": "{n} phần đầu miễn phí",
+  "nutrition": {
+    "title": "Dinh dưỡng",
+    "serving": "Khẩu phần {size}",
+    "protein": "Đạm {n} g",
+    "carbs": "Tinh bột {n} g",
+    "fat": "Chất béo {n} g",
+    "sugar": "Đường {n} g",
+    "sodium": "Natri {n} mg"
+  },
   "whatsIncluded": "Bao gồm"
 }

@@ -84,6 +84,26 @@
       "customized": "Tùy chỉnh riêng",
       "customizedHint": "Các món có nhãn Tùy chỉnh riêng đang dùng phiên bản riêng của nhóm này nên không thể liên kết ở đây. Để một món dùng lại nhóm này, hãy mở món đó và chọn “Dùng phiên bản trong thư viện”.",
       "save": "Lưu liên kết"
+    },
+    "v2": {
+      "isSize": "Nhóm kích cỡ: hiện đầu tiên, khách chọn đúng một",
+      "freeQuantity": "Lượt chọn miễn phí",
+      "freeQuantityHint": "Ngần này lượt chọn được miễn phí. Lượt rẻ nhất được miễn phí trước.",
+      "maxQuantity": "Tối đa mỗi loại",
+      "maxQuantityHint": "1 = bật hoặc tắt. Từ 2 trở lên sẽ hiện bộ đếm − / +.",
+      "rulesTitle": "Khi chọn tùy chọn này",
+      "addRule": "Thêm quy tắc",
+      "effectShow": "Hiện nhóm",
+      "effectLimit": "Đổi số lượng chọn trong",
+      "target": "Nhóm",
+      "min": "Tối thiểu",
+      "max": "Tối đa",
+      "removeRule": "Xóa quy tắc",
+      "hiddenUntil": "Ẩn cho đến khi chọn {options}",
+      "ruleCycle": "Các nhóm không thể hiện lẫn nhau theo vòng lặp.",
+      "ruleDepth": "Các nhóm chỉ lồng nhau tối đa 3 cấp.",
+      "ruleScope": "Không thể dùng nhóm này trong quy tắc ở đây.",
+      "unsatisfiable": "Bắt buộc nhưng số tùy chọn đang bật ít hơn mức tối thiểu. Không thể đặt các món có nhóm này."
     }
   },
   "combos": {

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { ThemeProvider } from '@favornoms/ui';
 import { AppShell } from '@/components/app-shell';
+import { LinkClickCapture } from '@/components/link-click-capture';
 import { PendingCartReplay } from '@/components/pending-cart-replay';
 import { PushSubscriber } from '@/components/push-subscriber';
 import { CartProvider } from '@/store/cart';
@@ -75,6 +76,7 @@ export default async function BranchLayout({ params, children }: Props) {
             >
               <PushSubscriber />
               <PendingCartReplay branchId={tenant.branch.id} />
+              <LinkClickCapture />
               {children}
             </AppShell>
           </TablePinProvider>

@@ -29,6 +29,7 @@ import {
   type MenuCategory,
   type MenuItem,
   type MenuLayout,
+  type ModifierTree,
   type UiLocale,
 } from '@favornoms/shared';
 import {
@@ -47,7 +48,8 @@ import { useRequireAuth } from '@/components/auth/require-auth';
 import { useStorefrontBase } from '@/components/storefront-base';
 import { closedBannerKeys } from '@/lib/pickup-hours-copy';
 import { canOptimizeImage, ComboArt, ComboSheet, type ComboRow as ComboRowType } from './combo-sheet';
-import { clearItemSheetCache, MenuItemSheet } from './menu-item-sheet';
+import { clearGuest, FavoriteButton, FavoritesProvider, itemsInOrder, readGuest, useFavorites } from './favorites';
+import { MenuItemSheet } from './menu-item-sheet';
 import { OrderTypeGate } from './order-type-gate';
 import { BranchTimeZoneContext, useSoldOutText } from './sold-out';
 import { earliestSoldOutUntil } from './sold-out-time';
@@ -271,9 +273,12 @@ interface MenuViewProps {
    *  storefront_versions table exists and the live refresh listens to it alone. Defaults false:
    *  menu_items, which every database has. */
   versionsLive?: boolean;
+  /** Every dish's option groups (listBranchModifierTree), read with the menu so a dish sheet opens
+   *  with no request of its own; a live refresh brings a fresh one. Null when the read failed. */
+  modifierTree: ModifierTree | null;
 }
 
-export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone, versionsLive = false }: MenuViewProps) {
+export function MenuView({ branch, categories, items, isOpen = true, pickupOpenNow, pickupHoursOn = false, reviews, combos = [], happyHours = [], menuLayout = 'grid4', menuCardStyle = 'standard', heroUrl, heroTitle, heroSubtitle, canDeliverNow = false, canScheduleDelivery = false, canSchedulePickup = false, deliveryOffered = true, asapOffered = false, deliveryHoursOn = false, seatingFromScan = false, timeZone, versionsLive = false, modifierTree }: MenuViewProps) {
   const t = useTranslations();
   const canDeliver = canDeliverNow || canScheduleDelivery;
   const pickupNow = pickupOpenNow ?? isOpen;
@@ -288,16 +293,12 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
   const [activeCombo, setActiveCombo] = React.useState<ComboRow | null>(null);
   const [dietaryFilters, setDietaryFilters] = React.useState<Set<string>>(new Set());
   const [usualIds, setUsualIds] = React.useState<string[]>([]);
+  // The signed-in diner's hearts here, newest first; null until the shortcuts call answers.
+  const [favoriteIds, setFavoriteIds] = React.useState<string[] | null>(null);
 
   const refreshMenu = useLiveStorefront(branch.id, versionsLive);
   useRefreshWhenSoldOutLifts(items, refreshMenu);
   const branchTimeZone = useBranchTimeZone(branch.id, items, timeZone);
-
-  // The item sheet keeps each dish's option groups for an instant reopen; a refresh brings new
-  // prices and active flags, so they go with it.
-  React.useEffect(() => {
-    clearItemSheetCache();
-  }, [items]);
 
   // A refresh replaces `items`; an open item sheet was still rendering the object captured
   // when it opened, so the one screen a diner is actually reading was the last to hear that
@@ -331,6 +332,31 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
       // every other request in the tab behind it. The RPC checks the token itself.
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) return;
+      // Hearts a guest left on this device ride along and merge into the account, so the favorites
+      // come with the usuals in this one call.
+      let local: string[] = [];
+      try {
+        local = readGuest(localStorage, branch.id);
+      } catch {
+        // The localStorage getter throws when the browser blocks storage: nothing to merge.
+      }
+      // Cast: types.ts is regenerated once wave 1 closes.
+      const { data, error } = await supabase.rpc('get_my_menu_shortcuts' as never, {
+        p_branch_id: branch.id,
+        p_limit: 6,
+        p_merge_favorites: local.length ? local : null,
+      } as never);
+      if (!error && data) {
+        // Merged on the server, so cleared even when this view is gone.
+        if (local.length) clearGuest(localStorage, branch.id);
+        if (cancelled) return;
+        const shortcuts = data as { usuals?: Array<{ menu_item_id: string }>; favorites?: string[] };
+        setUsualIds((shortcuts.usuals ?? []).map((r) => r.menu_item_id));
+        setFavoriteIds(shortcuts.favorites ?? []);
+        return;
+      }
+      // A web deploy ahead of the favorites migration: the usuals as before, no signed-in hearts.
+      console.error('[menu] shortcuts read failed', error);
       const { data: top } = await supabase.rpc('get_my_top_items', {
         p_branch_id: branch.id,
         p_limit: 6,
@@ -371,8 +397,9 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
 
   // One auth gate for the whole menu: instantiated once here and threaded down to
   // the quick-add buttons and the combo row. Calling the hook per MenuCard would
-  // fire useAuth's getUser() once per item — dozens of requests on a big menu.
-  const { requireAuthThen } = useRequireAuth();
+  // fire useAuth's getUser() once per item — dozens of requests on a big menu. The hearts take
+  // their user from this same call.
+  const { requireAuthThen, user, loading: authLoading } = useRequireAuth();
 
   const toggleDietary = (tag: string) => {
     setDietaryFilters((curr) => {
@@ -428,135 +455,141 @@ export function MenuView({ branch, categories, items, isOpen = true, pickupOpenN
 
   return (
     <BranchTimeZoneContext.Provider value={branchTimeZone}>
-      <div>
-        <OrderTypeGate
-          branchId={branch.id}
-          branchName={branch.name}
-          canDeliverNow={canDeliverNow}
-          canScheduleDelivery={canScheduleDelivery}
-          deliveryOffered={deliveryOffered}
-          // Closed for pickup puts Delivery first and says when Pickup can be had, or that it can
-          // be booked for later.
-          pickupOpenNow={pickupNow}
-          pickupHoursOn={pickupHoursOn}
-          canSchedulePickup={canSchedulePickup}
-          seatingFromScan={seatingFromScan}
-        />
+      {/* Around the item sheet too, so its heading carries the same heart. */}
+      <FavoritesProvider branchId={branch.id} user={user} authLoading={authLoading} serverIds={favoriteIds}>
+        <div>
+          <OrderTypeGate
+            branchId={branch.id}
+            branchName={branch.name}
+            canDeliverNow={canDeliverNow}
+            canScheduleDelivery={canScheduleDelivery}
+            deliveryOffered={deliveryOffered}
+            // Closed for pickup puts Delivery first and says when Pickup can be had, or that it can
+            // be booked for later.
+            pickupOpenNow={pickupNow}
+            pickupHoursOn={pickupHoursOn}
+            canSchedulePickup={canSchedulePickup}
+            seatingFromScan={seatingFromScan}
+          />
 
-        <Hero
-          title={effectiveHeroTitle}
-          subtitle={effectiveHeroSubtitle}
-          address={branch.address}
-          heroUrl={heroUrl}
-        />
+          <Hero
+            title={effectiveHeroTitle}
+            subtitle={effectiveHeroSubtitle}
+            address={branch.address}
+            heroUrl={heroUrl}
+          />
 
-        <ChannelPicker
-          channel={channel}
-          setChannel={setChannel}
-          canDeliver={canDeliver}
-          deliveryOffered={deliveryOffered}
-          lockedTableLabel={pinnedTable ? tableLabel(pinnedTable) : null}
-        />
+          <ChannelPicker
+            channel={channel}
+            setChannel={setChannel}
+            canDeliver={canDeliver}
+            deliveryOffered={deliveryOffered}
+            lockedTableLabel={pinnedTable ? tableLabel(pinnedTable) : null}
+          />
 
-        {closedBanner && (
-          <div className="container mt-4">
-            <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
-              {/* Closed means closed for PICKUP, on pickup's own hours while it keeps them. Delivery
-                  keeps its own hours too, which may lie outside business hours, so a branch
-                  delivering right now says that first instead of "Currently closed" over a delivery
-                  the diner can order; a booked delivery or pickup is offered only where a slot is
-                  left; and each "during … hours" names the hours that channel actually keeps
-                  (closedBannerKeys). */}
-              <strong>{t(closedBanner.title)}</strong> {t(closedBanner.body)}
+          {closedBanner && (
+            <div className="container mt-4">
+              <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
+                {/* Closed means closed for PICKUP, on pickup's own hours while it keeps them. Delivery
+                    keeps its own hours too, which may lie outside business hours, so a branch
+                    delivering right now says that first instead of "Currently closed" over a delivery
+                    the diner can order; a booked delivery or pickup is offered only where a slot is
+                    left; and each "during … hours" names the hours that channel actually keeps
+                    (closedBannerKeys). */}
+                <strong>{t(closedBanner.title)}</strong> {t(closedBanner.body)}
+              </div>
             </div>
-          </div>
-        )}
-
-        {reviews && reviews.summary.count > 0 && (
-          <ReviewsStrip reviews={reviews} />
-        )}
-
-        {combos.length > 0 && (
-          <CombosRow combos={combos} onOpenCombo={setActiveCombo} />
-        )}
-
-        {happyHours.length > 0 && (
-          <HappyHourSections happyHours={happyHours} onOpen={setActiveItem} />
-        )}
-
-        <section className="container mt-6 space-y-6 lg:mt-8">
-          <MenuSearch search={search} setSearch={setSearch} />
-
-          {!search && usuals.length > 0 && (
-            <YourUsualsRow items={usuals} onOpen={setActiveItem} />
           )}
 
-          {!search && recommended.length > 0 && (
-            <RecommendedRow items={recommended} onOpen={setActiveItem} />
+          {reviews && reviews.summary.count > 0 && (
+            <ReviewsStrip reviews={reviews} />
           )}
 
-          {/* Browse region — filters, category chips and the grid live in ONE
-              wrapper so the sticky chip bar stays pinned for the whole scroll of
-              the grid instead of unpinning at the next sibling. Deliberately a
-              plain toolbar, not a tinted band: it must not read as another
-              "special" section like the chef's picks above it. */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span aria-hidden className="h-6 w-1 shrink-0 rounded-full bg-gradient-warm" />
-              <h2 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
-                {t('menu.title')}
-              </h2>
-            </div>
+          {combos.length > 0 && (
+            <CombosRow combos={combos} onOpenCombo={setActiveCombo} />
+          )}
 
-            {availableDietary.length > 0 && (
-              <DietaryFilters
-                available={availableDietary}
-                selected={dietaryFilters}
-                onToggle={toggleDietary}
-                onClear={() => setDietaryFilters(new Set())}
-              />
+          {happyHours.length > 0 && (
+            <HappyHourSections happyHours={happyHours} onOpen={setActiveItem} />
+          )}
+
+          <section className="container mt-6 space-y-6 lg:mt-8">
+            <MenuSearch search={search} setSearch={setSearch} />
+
+            {!search && <FavoritesRow items={items} onOpen={setActiveItem} />}
+
+            {!search && usuals.length > 0 && (
+              <YourUsualsRow items={usuals} onOpen={setActiveItem} />
             )}
 
-            {/* Full-bleed: the negative margins cancel the container padding so the
-                bar's own background hides the cards scrolling under it. `top-14`
-                is the AppShell header's `h-14`; z-20 keeps it under that header
-                (z-40) and under the floating cart bar (z-30). */}
-            <div className="sticky top-14 z-20 -mx-4 border-b border-border/60 bg-background/95 pb-1.5 pt-2.5 backdrop-blur-xl sm:-mx-6 lg:-mx-8">
-              <CategoryTabs
-                categories={categories}
-                active={activeCategory}
-                onChange={setActiveCategory}
-                counts={counts}
-              />
-            </div>
-
-            <MenuGrid items={filtered} onOpen={setActiveItem} layout={menuLayout} cardStyle={menuCardStyle} />
-
-            {filtered.length === 0 && (
-              <EmptyState
-                icon={<Utensils className="h-7 w-7" />}
-                title={t('menu.noResults')}
-                description={t('menu.search')}
-              />
+            {!search && recommended.length > 0 && (
+              <RecommendedRow items={recommended} onOpen={setActiveItem} />
             )}
-          </div>
-        </section>
 
-        <FloatingCartBar />
+            {/* Browse region — filters, category chips and the grid live in ONE
+                wrapper so the sticky chip bar stays pinned for the whole scroll of
+                the grid instead of unpinning at the next sibling. Deliberately a
+                plain toolbar, not a tinted band: it must not read as another
+                "special" section like the chef's picks above it. */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span aria-hidden className="h-6 w-1 shrink-0 rounded-full bg-gradient-warm" />
+                <h2 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
+                  {t('menu.title')}
+                </h2>
+              </div>
 
-        <MenuItemSheet
-          item={activeItem}
-          items={items}
-          onOpenItem={setActiveItem}
-          onClose={() => setActiveItem(null)}
-        />
-        <ComboSheet
-          combo={activeCombo}
-          branchId={branch.id}
-          onClose={() => setActiveCombo(null)}
-          requireAuthThen={requireAuthThen}
-        />
-      </div>
+              {availableDietary.length > 0 && (
+                <DietaryFilters
+                  available={availableDietary}
+                  selected={dietaryFilters}
+                  onToggle={toggleDietary}
+                  onClear={() => setDietaryFilters(new Set())}
+                />
+              )}
+
+              {/* Full-bleed: the negative margins cancel the container padding so the
+                  bar's own background hides the cards scrolling under it. `top-14`
+                  is the AppShell header's `h-14`; z-20 keeps it under that header
+                  (z-40) and under the floating cart bar (z-30). */}
+              <div className="sticky top-14 z-20 -mx-4 border-b border-border/60 bg-background/95 pb-1.5 pt-2.5 backdrop-blur-xl sm:-mx-6 lg:-mx-8">
+                <CategoryTabs
+                  categories={categories}
+                  active={activeCategory}
+                  onChange={setActiveCategory}
+                  counts={counts}
+                />
+              </div>
+
+              <MenuGrid items={filtered} onOpen={setActiveItem} layout={menuLayout} cardStyle={menuCardStyle} />
+
+              {filtered.length === 0 && (
+                <EmptyState
+                  icon={<Utensils className="h-7 w-7" />}
+                  title={t('menu.noResults')}
+                  description={t('menu.search')}
+                />
+              )}
+            </div>
+          </section>
+
+          <FloatingCartBar />
+
+          <MenuItemSheet
+            item={activeItem}
+            items={items}
+            onOpenItem={setActiveItem}
+            onClose={() => setActiveItem(null)}
+            modifierTree={modifierTree}
+          />
+          <ComboSheet
+            combo={activeCombo}
+            branchId={branch.id}
+            onClose={() => setActiveCombo(null)}
+            requireAuthThen={requireAuthThen}
+          />
+        </div>
+      </FavoritesProvider>
     </BranchTimeZoneContext.Provider>
   );
 }
@@ -896,6 +929,7 @@ function MenuGrid({
           index={idx}
           onOpen={() => onOpen(item)}
           compact={cardStyle === 'compact'}
+          dense={layout === 'grid3' || layout === 'grid4'}
         />
       ))}
     </div>
@@ -908,11 +942,14 @@ function MenuCard({
   item,
   onOpen,
   compact = false,
+  dense = false,
 }: {
   item: MenuItem;
   index: number;
   onOpen: () => void;
   compact?: boolean;
+  /** 3 or 4 columns, which the layout keeps on a phone too (WYSIWYG). */
+  dense?: boolean;
 }) {
   const t = useTranslations('menu');
   // Every line of the dish, not the first one: each set of options is a line of its own, so seven
@@ -959,17 +996,21 @@ function MenuCard({
                 ) : null}
                 <span className="font-display text-lg font-semibold text-primary">{formatUnitPrice(item.price)}</span>
               </div>
-              {/* Opens the item sheet rather than adding straight to the cart —
-                  otherwise required modifiers/options are silently skipped. */}
-              <Button
-                size="sm"
-                variant={soldOut ? 'ghost' : inCartQty > 0 ? 'soft' : 'gradient'}
-                onClick={() => { if (!soldOut) onOpen(); }}
-                disabled={soldOut}
-                aria-label={soldOut ? soldOutText.ariaLabel(item) : t('chooseOptions', { name: item.name })}
-              >
-                {soldOut ? t('soldOut') : inCartQty > 0 ? t('inCartCount', { count: inCartQty }) : t('quickAdd')}
-              </Button>
+              <div className="flex items-center gap-1">
+                {/* Sold-out dishes keep a working heart. */}
+                <FavoriteButton item={item} variant="inline" />
+                {/* Opens the item sheet rather than adding straight to the cart —
+                    otherwise required modifiers/options are silently skipped. */}
+                <Button
+                  size="sm"
+                  variant={soldOut ? 'ghost' : inCartQty > 0 ? 'soft' : 'gradient'}
+                  onClick={() => { if (!soldOut) onOpen(); }}
+                  disabled={soldOut}
+                  aria-label={soldOut ? soldOutText.ariaLabel(item) : t('chooseOptions', { name: item.name })}
+                >
+                  {soldOut ? t('soldOut') : inCartQty > 0 ? t('inCartCount', { count: inCartQty }) : t('quickAdd')}
+                </Button>
+              </div>
             </div>
           </div>
         </Card>
@@ -980,39 +1021,53 @@ function MenuCard({
   return (
     <article className="group transition-transform hover:-translate-y-1">
       <Card className="flex h-full flex-col overflow-hidden border-border/40 transition-shadow hover:shadow-warm">
-        <button
-          onClick={onOpen}
-          className="focus-ring relative aspect-[4/3] w-full overflow-hidden text-left"
-          aria-label={t('openItem', { name: item.name })}
-        >
-          {item.imageUrl ? (
-            <Image
-              src={item.imageUrl}
-              alt={item.name}
-              fill
-              sizes="(max-width:640px) 100vw, (max-width:1024px) 50vw, 25vw"
-              className="object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-sunset" aria-hidden />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-          {item.isNew && (
-            <Badge variant="solid" className="absolute left-3 top-3 bg-accent text-accent-foreground">
-              {t('badgeNew')}
-            </Badge>
-          )}
-          {item.isRecommended && !item.isNew && (
-            <Badge variant="solid" className="absolute left-3 top-3">
-              <Star className="h-3 w-3 fill-current" /> {t('badgeChef')}
-            </Badge>
-          )}
-          {soldOut && (
-            <span className="absolute inset-0 grid place-items-center bg-background/60">
-              <Badge variant="muted" className="text-sm">{soldOutText.label(item)}</Badge>
-            </span>
-          )}
-        </button>
+        {/* The heart sits beside the photo button, never inside it: a button in a button is invalid
+            and a tap on the heart must not open the dish. */}
+        <div className="relative">
+          <button
+            onClick={onOpen}
+            className="focus-ring relative aspect-[4/3] w-full overflow-hidden text-left"
+            aria-label={t('openItem', { name: item.name })}
+          >
+            {item.imageUrl ? (
+              <Image
+                src={item.imageUrl}
+                alt={item.name}
+                fill
+                sizes="(max-width:640px) 100vw, (max-width:1024px) 50vw, 25vw"
+                className="object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-gradient-sunset" aria-hidden />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+            {item.isNew && (
+              <Badge variant="solid" className="absolute left-3 top-3 bg-accent text-accent-foreground">
+                {t('badgeNew')}
+              </Badge>
+            )}
+            {item.isRecommended && !item.isNew && (
+              <Badge variant="solid" className="absolute left-3 top-3">
+                <Star className="h-3 w-3 fill-current" /> {t('badgeChef')}
+              </Badge>
+            )}
+            {soldOut && (
+              <span className="absolute inset-0 grid place-items-center bg-background/60">
+                <Badge variant="muted" className="text-sm">{soldOutText.label(item)}</Badge>
+              </span>
+            )}
+          </button>
+          <FavoriteButton
+            item={item}
+            variant="overlay"
+            // A dense card's photo is ~55-78 px tall on a phone: a full-size heart would cover it and
+            // take the taps meant to open the dish. Scaled, it is a ~26 px target (WCAG 2.5.8 asks 24).
+            className={cn(
+              'absolute right-2 top-2',
+              dense && 'max-sm:right-0.5 max-sm:top-0.5 max-sm:origin-top-right max-sm:scale-[0.6]',
+            )}
+          />
+        </div>
         <div className="flex flex-1 flex-col gap-2 p-4">
           <button onClick={onOpen} className="focus-ring text-left">
             <h3 className="font-display text-lg font-semibold leading-tight">{item.name}</h3>
@@ -1448,15 +1503,57 @@ function DietaryFilters({
   );
 }
 
-function YourUsualsRow({ items, onOpen }: { items: MenuItem[]; onOpen: (item: MenuItem) => void }) {
+/** The diner's hearts at this branch, newest first, in the usuals' strip. Nothing when there are none. */
+function FavoritesRow({ items, onOpen }: { items: MenuItem[]; onOpen: (item: MenuItem) => void }) {
+  const t = useTranslations('favorites');
+  const base = useStorefrontBase();
+  const favorites = useFavorites();
+  const shown = React.useMemo(() => itemsInOrder(favorites?.ids ?? [], items), [favorites?.ids, items]);
+  if (shown.length === 0) return null;
+  return (
+    <YourUsualsRow
+      items={shown}
+      onOpen={onOpen}
+      title={t('row.title')}
+      subtitle={t('row.subtitle', { count: shown.length })}
+      // The Favorites page lists an account's hearts, so a guest gets no link to it.
+      action={
+        favorites?.signedIn ? (
+          <Link
+            href={`${base}/account/favorites`}
+            className="focus-ring -my-3 inline-flex h-11 items-center rounded-full px-2 font-semibold text-primary hover:underline"
+          >
+            {t('row.seeAll')}
+          </Link>
+        ) : null
+      }
+    />
+  );
+}
+
+function YourUsualsRow({
+  items,
+  onOpen,
+  title,
+  subtitle,
+  action,
+}: {
+  items: MenuItem[];
+  onOpen: (item: MenuItem) => void;
+  /** Default: the usuals' own copy. */
+  title?: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}) {
   const t = useTranslations();
   const soldOutText = useSoldOutText();
   return (
     <section>
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-display text-lg font-bold">{t('storefront.usuals.title')}</h2>
-        <span className="text-xs text-muted-foreground">
-          {t('storefront.usuals.subtitle', { count: items.length })}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="font-display text-lg font-bold">{title ?? t('storefront.usuals.title')}</h2>
+        <span className="flex items-baseline gap-1 text-xs text-muted-foreground">
+          {subtitle ?? t('storefront.usuals.subtitle', { count: items.length })}
+          {action}
         </span>
       </div>
       <div className="-mx-2 mt-3 flex snap-x snap-mandatory overflow-x-auto px-2 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

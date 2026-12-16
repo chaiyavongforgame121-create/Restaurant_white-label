@@ -39,5 +39,17 @@
   "required": "จำเป็น",
   "pickOne": "เลือก 1",
   "pickUpTo": "เลือกได้สูงสุด {max}",
+  "pickExactly": "เลือก {n}",
+  "pickRange": "เลือก {min} ถึง {max}",
+  "firstFree": "ฟรี {n} ชิ้นแรก",
+  "nutrition": {
+    "title": "โภชนาการ",
+    "serving": "หนึ่งที่ {size}",
+    "protein": "โปรตีน {n} ก.",
+    "carbs": "คาร์โบไฮเดรต {n} ก.",
+    "fat": "ไขมัน {n} ก.",
+    "sugar": "น้ำตาล {n} ก.",
+    "sodium": "โซเดียม {n} มก."
+  },
   "whatsIncluded": "ในชุดมี"
 }

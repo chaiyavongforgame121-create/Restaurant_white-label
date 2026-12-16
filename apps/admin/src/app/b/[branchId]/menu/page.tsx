@@ -18,7 +18,7 @@ export default async function MenuPage({ params }: Props) {
   // which is all the storefront needs but leaves the merchant grid unable to say what
   // it is counting or how many are left. The raw columns come back alongside it — one
   // extra select for the whole page, not one per card.
-  const [categories, items, stock, detail, stations] = await Promise.all([
+  const [categories, items, stock, detail, stations, favoriteCounts] = await Promise.all([
     listCategories(supabase, branchId),
     // Hidden dishes included: this is the screen where the merchant switches them back on.
     listMenuItems(supabase, branchId, { includeInactive: true }),
@@ -32,6 +32,18 @@ export default async function MenuPage({ params }: Props) {
       console.error('[menu] kitchen stations read failed', err);
       return [];
     }),
+    // Heart counts on the cards. Like stock, a failed read leaves the menu up with no counts. The RPC
+    // is not in the generated types until slice Z.
+    supabase
+      .rpc('get_item_favorite_counts' as never, { p_branch_id: branchId } as never)
+      .then(({ data, error }): Record<string, number> => {
+        if (error) {
+          console.error('[menu] favorite counts read failed', error);
+          return {};
+        }
+        const rows = (data ?? []) as unknown as { menu_item_id: string; favorites: number }[];
+        return Object.fromEntries(rows.map((r) => [r.menu_item_id, Number(r.favorites) || 0]));
+      }),
   ]);
   const settings = (detail.data?.settings ?? {}) as Record<string, unknown>;
   return (
@@ -45,6 +57,7 @@ export default async function MenuPage({ params }: Props) {
       stations={stations}
       timezone={detail.data?.timezone ?? 'America/New_York'}
       currency={typeof settings.currency === 'string' && settings.currency ? settings.currency : 'USD'}
+      favoriteCounts={favoriteCounts}
     />
   );
 }

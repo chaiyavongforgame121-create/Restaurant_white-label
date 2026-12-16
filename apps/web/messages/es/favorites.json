@@ -1,0 +1,39 @@
+{
+  "heart": {
+    "add": "Guardar {name} en favoritos",
+    "remove": "Quitar {name} de favoritos"
+  },
+  "row": {
+    "title": "❤️ Tus favoritos",
+    "subtitle": "{count, plural, one {# plato guardado} other {# platos guardados}}",
+    "seeAll": "Ver todos"
+  },
+  "guest": {
+    "body": "Guardado en este dispositivo. Inicia sesión para tener tus favoritos en todas partes.",
+    "signIn": "Iniciar sesión",
+    "dismiss": "Ahora no"
+  },
+  "errors": {
+    "save": "No se pudo guardar. Inténtalo de nuevo.",
+    "limit": "Tienes 200 favoritos aquí. Quita uno para agregar otro."
+  },
+  "page": {
+    "title": "Favoritos",
+    "subtitle": "Platos que guardaste en {brand}",
+    "add": "Agregar",
+    "chooseOptions": "Elegir opciones",
+    "inCart": "En el carrito · {count}",
+    "soldOut": "Agotado",
+    "added": "{name} se agregó al carrito",
+    "emptyTitle": "Aún no tienes favoritos",
+    "emptyBody": "Toca el corazón de cualquier plato para guardarlo aquí.",
+    "browse": "Ver el menú",
+    "signedOutTitle": "Inicia sesión para ver tus favoritos",
+    "signedOutBody": "Tus platos guardados te siguen a cualquier dispositivo.",
+    "signIn": "Iniciar sesión"
+  },
+  "account": {
+    "row": "Favoritos",
+    "meta": "Platos que guardaste"
+  }
+}
