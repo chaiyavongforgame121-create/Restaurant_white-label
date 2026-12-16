@@ -1,0 +1,16 @@
+{
+  "pairTitle": "Ghép nối màn hình này",
+  "pairStep": "Trong FavorNoms, mở Màn hình và chọn Thêm màn hình. Nhập mã này:",
+  "pairExpires": "Mã mới sẽ xuất hiện sau {minutes} phút.",
+  "needsInternet": "Hãy kết nối màn hình với internet để ghép nối.",
+  "paused": "Màn hình tạm dừng",
+  "soldOut": "Hết hàng",
+  "calorieStatement": "Mức 2.000 calo mỗi ngày được dùng làm khuyến nghị dinh dưỡng chung, nhưng nhu cầu calo khác nhau.",
+  "calories": "{count} calo",
+  "scanToOrder": "Quét để đặt món",
+  "promoCode": "Dùng mã {code}",
+  "percentOff": "Giảm {value}%",
+  "amountOff": "Giảm {amount}",
+  "offline": "Ngoại tuyến",
+  "busy": "Hệ thống ghép nối đang bận. Sẽ thử lại sau một phút."
+}

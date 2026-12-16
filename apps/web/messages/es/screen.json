@@ -1,0 +1,16 @@
+{
+  "pairTitle": "Vincula esta pantalla",
+  "pairStep": "En FavorNoms, abre Pantallas y elige Agregar pantalla. Ingresa este código:",
+  "pairExpires": "Aparecerá un código nuevo en {minutes} min.",
+  "needsInternet": "Conecta esta pantalla a internet para vincularla.",
+  "paused": "Pantalla en pausa",
+  "soldOut": "Agotado",
+  "calorieStatement": "Se usan 2,000 calorías al día como referencia de nutrición general, pero las necesidades calóricas varían.",
+  "calories": "{count} cal",
+  "scanToOrder": "Escanea para pedir",
+  "promoCode": "Usa el código {code}",
+  "percentOff": "{value}% de descuento",
+  "amountOff": "{amount} de descuento",
+  "offline": "Sin conexión",
+  "busy": "El emparejamiento está ocupado. Se reintentará en un minuto."
+}

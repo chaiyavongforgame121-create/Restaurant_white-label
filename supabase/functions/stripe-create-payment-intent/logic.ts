@@ -1,6 +1,7 @@
 // The decisions stripe-create-payment-intent makes, with no I/O, so they can be unit-tested.
 //
-// This file imports nothing on purpose. The edge function (Deno) imports it as './logic.ts', and
+// This file imports nothing on purpose. The edge function (Deno) imports it as './logic.ts' (and
+// pay-link as '../stripe-create-payment-intent/logic.ts'), and
 // apps/web/src/lib/card-payment-edge.test.ts imports it from Node to pin every rule below. A
 // Deno-only import here would make it untestable; a Node-only one would break the deploy.
 
@@ -309,7 +310,12 @@ export function paymentIntentParams(input: {
   orderNumber: string;
   paymentId: string;
   branchId: string;
+  /** The diner's Stripe Customer on this account (saved cards only). */
+  customer?: string | null;
+  /** The diner ticked "Save this card": Stripe attaches the card to `customer` once it is paid. */
+  saveCard?: boolean;
 }): URLSearchParams {
+  if (input.saveCard && !input.customer) throw new RangeError('save_needs_customer');
   const methodTypes: Record<string, string> = {};
   CARD_PAYMENT_METHOD_TYPES.forEach((type, i) => {
     methodTypes[`payment_method_types[${i}]`] = type;
@@ -323,5 +329,161 @@ export function paymentIntentParams(input: {
     'metadata[order_number]': input.orderNumber,
     'metadata[payment_id]': input.paymentId,
     'metadata[branch_id]': input.branchId,
+    ...intentSaveFields({ customer: input.customer ?? null, saveCard: input.saveCard === true }, false),
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saved cards (docs/phase2/wave2-money-core.md §8.3). Only for a restaurant with the saved_cards
+// feature; for everyone else none of this runs and the intent is exactly the one above.
+// ---------------------------------------------------------------------------------------------
+
+/** The checkout checkbox's consent text version. Equals SAVE_CONSENT_VERSION in
+ *  _shared/payment-policy.ts (card-payment-edge.test.ts pins the two). */
+export const SAVE_CONSENT_VERSION = 'v1';
+
+/** What the diner's intent should say about saving: the customer it belongs to, and whether the
+ *  card is kept for later (setup_future_usage must match the Payment Element's, or Stripe refuses
+ *  the confirm). */
+export interface IntentSaveWant {
+  customer: string | null;
+  saveCard: boolean;
+}
+
+/**
+ * The saving fields of a PaymentIntent. On create an unset field is left out; on update
+ * (`clear`) an unset field is sent empty, which is how Stripe removes setup_future_usage and a
+ * metadata key. A customer is never removed: it changes nothing for a card that is not saved.
+ */
+function intentSaveFields(want: IntentSaveWant, clear: boolean): Record<string, string | undefined> {
+  const empty = clear ? '' : undefined;
+  return {
+    customer: want.customer ?? undefined,
+    setup_future_usage: want.saveCard ? 'off_session' : empty,
+    'metadata[save_consent]': want.saveCard ? SAVE_CONSENT_VERSION : empty,
+  };
+}
+
+/** The update that brings an existing intent to `want` (POST /v1/payment_intents/{id}). */
+export function intentUpdateParams(want: IntentSaveWant): URLSearchParams {
+  if (want.saveCard && !want.customer) throw new RangeError('save_needs_customer');
+  return stripeForm(intentSaveFields(want, true));
+}
+
+/** Whether an intent handed out again must first be updated to `want`. */
+export function needsIntentUpdate(
+  pi: { customer?: unknown; setup_future_usage?: string | null },
+  want: IntentSaveWant,
+): boolean {
+  const customer = typeof pi.customer === 'string' ? pi.customer : null;
+  if (want.customer && customer !== want.customer) return true;
+  return (pi.setup_future_usage ?? null) !== (want.saveCard ? 'off_session' : null);
+}
+
+/**
+ * A Customer Session that only redisplays the diner's saved cards in the Payment Element. Saving
+ * is our own checkbox and removing is the account page, so both are off here. Both redisplay
+ * filters are listed because a card saved with our checkbox or the schedule consent has
+ * allow_redisplay 'unspecified' (Stripe's default filter is ['always'] alone).
+ */
+export function customerSessionParams(customerId: string): Record<string, string | boolean> {
+  const f = 'components[payment_element][features]';
+  return {
+    customer: customerId,
+    'components[payment_element][enabled]': true,
+    [`${f}[payment_method_redisplay]`]: 'enabled',
+    [`${f}[payment_method_allow_redisplay_filters][0]`]: 'always',
+    [`${f}[payment_method_allow_redisplay_filters][1]`]: 'unspecified',
+    [`${f}[payment_method_save]`]: 'disabled',
+    [`${f}[payment_method_remove]`]: 'disabled',
+  };
+}
+
+/** A card works through the last day of its expiry month (UTC). Unknown expiry is not expired. */
+export function cardExpired(expMonth: number | null, expYear: number | null, nowMs: number): boolean {
+  if (!expMonth || !expYear) return false;
+  const now = new Date(nowMs);
+  return expYear * 12 + expMonth < now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
+}
+
+export interface SavedCardRow {
+  id: string;
+  brand: string | null;
+  last4: string | null;
+  exp_month: number | null;
+  exp_year: number | null;
+}
+
+/** One row of the `cards` answer. */
+export function savedCardView(row: SavedCardRow, nowMs: number) {
+  return {
+    id: row.id,
+    brand: row.brand,
+    last4: row.last4,
+    exp_month: row.exp_month,
+    exp_year: row.exp_year,
+    expired: cardExpired(row.exp_month, row.exp_year, nowMs),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pay links (supabase/functions/pay-link, §8.4). Here so the same test file pins them.
+// ---------------------------------------------------------------------------------------------
+
+export type PayLinkStatus = 'open' | 'paid' | 'expired' | 'cancelled';
+
+export function payLinkStatus(
+  link: { used_at: string | null; cancelled_at: string | null; expires_at: string },
+  nowMs: number,
+): PayLinkStatus {
+  if (link.used_at) return 'paid';
+  if (link.cancelled_at) return 'cancelled';
+  const expires = Date.parse(link.expires_at);
+  return Number.isFinite(expires) && expires > nowMs ? 'open' : 'expired';
+}
+
+export interface PayPolicy {
+  refund_tiers: { min_days: number; percent: number }[];
+  processing_deduction_percent?: number;
+  event_at?: string;
+  disclosed_at?: string;
+}
+
+/** A schedule's cancellation policy, when it has one to agree to (at least one refund tier). */
+export function payLinkPolicy(policy: unknown): PayPolicy | null {
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy)) return null;
+  const tiers = (policy as { refund_tiers?: unknown }).refund_tiers;
+  return Array.isArray(tiers) && tiers.length > 0 ? (policy as PayPolicy) : null;
+}
+
+/** What the pay page is told after a status re-check: the diner's states plus 'held' for a hold. */
+export type PayLinkPaymentState = DinerPaymentState | 'held';
+
+export function payLinkPaymentState(
+  row: {
+    status: string;
+    capture_method: string | null;
+    amount: number | string;
+    authorized_amount: number | string | null;
+    stripe_status?: string | null;
+  } | null,
+  applied: { ok: boolean; action?: string | null } | null,
+): PayLinkPaymentState {
+  if (!row) return 'awaiting';
+  // Money for a link that closed first goes back (the webhook refunds it), as dinerStateAfterApply.
+  if (applied?.ok && applied.action === 'refund_required') return 'canceled';
+  switch (row.status) {
+    case 'completed':
+    case 'refunded':
+      return 'paid';
+    case 'voided':
+      return 'canceled';
+    case 'failed':
+      return 'failed';
+  }
+  const amount = toCents(row.amount);
+  const authorized = row.authorized_amount === null ? null : toCents(row.authorized_amount);
+  if (row.capture_method === 'manual' && amount !== null && authorized !== null && authorized >= amount) return 'held';
+  // Stripe has it but the database has not recorded it yet: the page asks again.
+  return row.stripe_status === 'processing' || row.stripe_status === 'succeeded' ? 'processing' : 'awaiting';
 }

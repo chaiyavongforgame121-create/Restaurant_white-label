@@ -36,6 +36,9 @@ import en_misc from '../../messages/en/misc.json';
 import en_platformBilling from '../../messages/en/platformBilling.json';
 import en_timelog from '../../messages/en/timelog.json';
 import en_marketing from '../../messages/en/marketing.json';
+import en_production from '../../messages/en/production.json';
+import en_menuImport from '../../messages/en/menuImport.json';
+import en_signage from '../../messages/en/signage.json';
 import es_common from '../../messages/es/common.json';
 import es_shell from '../../messages/es/shell.json';
 import es_auth from '../../messages/es/auth.json';
@@ -70,6 +73,9 @@ import es_misc from '../../messages/es/misc.json';
 import es_platformBilling from '../../messages/es/platformBilling.json';
 import es_timelog from '../../messages/es/timelog.json';
 import es_marketing from '../../messages/es/marketing.json';
+import es_production from '../../messages/es/production.json';
+import es_menuImport from '../../messages/es/menuImport.json';
+import es_signage from '../../messages/es/signage.json';
 import vi_common from '../../messages/vi/common.json';
 import vi_shell from '../../messages/vi/shell.json';
 import vi_auth from '../../messages/vi/auth.json';
@@ -104,6 +110,9 @@ import vi_misc from '../../messages/vi/misc.json';
 import vi_platformBilling from '../../messages/vi/platformBilling.json';
 import vi_timelog from '../../messages/vi/timelog.json';
 import vi_marketing from '../../messages/vi/marketing.json';
+import vi_production from '../../messages/vi/production.json';
+import vi_menuImport from '../../messages/vi/menuImport.json';
+import vi_signage from '../../messages/vi/signage.json';
 import th_common from '../../messages/th/common.json';
 import th_shell from '../../messages/th/shell.json';
 import th_auth from '../../messages/th/auth.json';
@@ -138,6 +147,9 @@ import th_misc from '../../messages/th/misc.json';
 import th_platformBilling from '../../messages/th/platformBilling.json';
 import th_timelog from '../../messages/th/timelog.json';
 import th_marketing from '../../messages/th/marketing.json';
+import th_production from '../../messages/th/production.json';
+import th_menuImport from '../../messages/th/menuImport.json';
+import th_signage from '../../messages/th/signage.json';
 
 type MessageTree = { [key: string]: string | MessageTree };
 
@@ -177,6 +189,9 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     platformBilling: en_platformBilling,
     timelog: en_timelog,
     marketing: en_marketing,
+    production: en_production,
+    menuImport: en_menuImport,
+    signage: en_signage,
   },
   es: {
     common: es_common,
@@ -213,6 +228,9 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     platformBilling: es_platformBilling,
     timelog: es_timelog,
     marketing: es_marketing,
+    production: es_production,
+    menuImport: es_menuImport,
+    signage: es_signage,
   },
   vi: {
     common: vi_common,
@@ -249,6 +267,9 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     platformBilling: vi_platformBilling,
     timelog: vi_timelog,
     marketing: vi_marketing,
+    production: vi_production,
+    menuImport: vi_menuImport,
+    signage: vi_signage,
   },
   th: {
     common: th_common,
@@ -285,10 +306,13 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     platformBilling: th_platformBilling,
     timelog: th_timelog,
     marketing: th_marketing,
+    production: th_production,
+    menuImport: th_menuImport,
+    signage: th_signage,
   },
 } as unknown as Record<UiLocale, MessageTree>;
 
-export const NAMESPACES = ["common","shell","auth","onboarding","invite","kitchen","counter","dashboard","orders","deliveries","menu","branch","settings","loyalty","reports","staff","payouts","customers","hq","platform","errors","menuExtras","inventory","branchOps","brands","qr","tables","promos","ratings","drivers","misc","platformBilling","timelog","marketing"] as const;
+export const NAMESPACES = ["common","shell","auth","onboarding","invite","kitchen","counter","dashboard","orders","deliveries","menu","branch","settings","loyalty","reports","staff","payouts","customers","hq","platform","errors","menuExtras","inventory","branchOps","brands","qr","tables","promos","ratings","drivers","misc","platformBilling","timelog","marketing","production","menuImport","signage"] as const;
 
 /** The messages for a language, with English underneath: a key not yet translated shows English,
  *  never a raw key path. */

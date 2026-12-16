@@ -12,7 +12,11 @@ import { lineUnitPrice, refundLineAmount } from './order-lines';
 import {
   cardRefundErrorKey,
   checkRefundAmount,
+  estimatedStripeFeeCents,
   keepIdempotencyKey,
+  refundedInAnswer,
+  refundsPerPayment,
+  type CardPaymentLine,
   type CardPaymentState,
   type CardPaymentSummary,
   type CardRefundErrorBody,
@@ -74,14 +78,16 @@ function useCardRefundError(currency: string) {
     });
 }
 
-/** The card payment a dialog works from, read fresh when it opens. */
+/** The card payment a dialog works from, read fresh when it opens. `state` counts every payer;
+ *  `lines` lists them, for an order with several (refundsPerPayment). */
 interface CardLoad {
   loading: boolean;
   failed: boolean;
   state: CardPaymentState | null;
+  lines: CardPaymentLine[];
 }
 
-const CARD_LOADING: CardLoad = { loading: true, failed: false, state: null };
+const CARD_LOADING: CardLoad = { loading: true, failed: false, state: null, lines: [] };
 
 export function OrderRowActions({
   orderId,
@@ -157,15 +163,27 @@ export function OrderRowActions({
     setCancelOpen(true);
     // Read fresh, not from the list: a diner may have paid since the page loaded, and cancelling
     // a paid order without its refund would keep their money for food that is never made.
-    void loadCardPayment(orderId).then(({ state, error: failed }) =>
-      setCancelCard({ loading: false, failed, state }),
+    void loadCardPayment(orderId).then(({ state, lines, error: failed }) =>
+      setCancelCard({ loading: false, failed, state, lines }),
     );
   };
 
   const cancelRefundDue =
     cancelCard.state && cancelCard.state.paid ? cancelCard.state.refundable : 0;
 
+  // A second press while the cancel (and its refund) is in flight does nothing.
+  const cancelInFlight = React.useRef(false);
   const doCancel = async () => {
+    if (cancelInFlight.current) return;
+    cancelInFlight.current = true;
+    try {
+      await runCancel();
+    } finally {
+      cancelInFlight.current = false;
+    }
+  };
+
+  const runCancel = async () => {
     setBusy(true);
     setError(null);
     // Refund first, cancel second, and both on the server when the card needs it: the database
@@ -182,6 +200,12 @@ export function OrderRowActions({
     if (!outcome.ok) {
       if (outcome.stage === 'refund') {
         if (!keepIdempotencyKey(outcome.status)) cancelKeyRef.current = newIdempotencyKey();
+        // Several payers: some were refunded before the refusal, so "no money was returned" is wrong.
+        if (outcome.refunded) {
+          setError(`${t('cardRefund.partlyRefunded', { amount: money(outcome.refunded) })} ${t('cardRefund.notCancelled')}`);
+          router.refresh();
+          return;
+        }
         setError(`${cardErrorText(outcome)} ${t('cardRefund.notCancelled')}`);
         return;
       }
@@ -521,7 +545,18 @@ function RefundDialog({
   const keyRef = React.useRef(newIdempotencyKey());
   const sentRef = React.useRef<CardRefundSuccess | null>(null);
   const [sent, setSent] = React.useState<CardRefundSuccess | null>(null);
-  const [done, setDone] = React.useState<CardRefundSuccess | null>(null);
+  const [done, setDone] = React.useState<(CardRefundSuccess & { warning?: string | null }) | null>(null);
+  // A second press while a refund is in flight (a double click) is dropped here, before any request.
+  const inFlight = React.useRef(false);
+  // Several payers: the amount typed per payment, the button in flight ('all' for Refund all), the
+  // Refund all confirm step, and what a Refund all that stopped part-way left undone.
+  const [lineAmounts, setLineAmounts] = React.useState<Record<string, string>>({});
+  const [active, setActive] = React.useState<string | null>(null);
+  const [confirmAll, setConfirmAll] = React.useState(false);
+  // When Refund all was armed: the second click of a double click lands on the armed button and
+  // must not count as the confirm.
+  const armedAtRef = React.useRef(0);
+  const warningRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -540,10 +575,11 @@ function RefundDialog({
       const init: Record<string, number> = {};
       for (const l of (data ?? []) as OrderLine[]) init[l.id] = 0;
       setQty(init);
-      setCard({ loading: false, failed: cardRead.error, state: cardRead.state });
+      setCard({ loading: false, failed: cardRead.error, state: cardRead.state, lines: cardRead.lines });
       // A card order can give back only what is still on the card, which after an earlier
       // partial refund is less than the order total the box opened on.
       if (cardRead.state?.paid) setCustomAmount(cardRead.state.refundable.toFixed(2));
+      setLineAmounts(Object.fromEntries(cardRead.lines.map((l) => [l.paymentId, l.refundable.toFixed(2)])));
     })();
     return () => {
       cancelled = true;
@@ -552,6 +588,10 @@ function RefundDialog({
 
   const cardState = card.state;
   const isCard = cardState !== null;
+  // Several payers (split bills, group orders): one line per payment instead of one amount.
+  const payers = card.lines;
+  const split = !card.loading && !card.failed && refundsPerPayment(payers);
+  const refundableAll = sumMoney(payers.map((l) => l.refundable));
   const maxAmount = cardState ? cardState.refundable : orderTotal;
   // Nothing may be sent while it is unknown whether the order was paid by card (the refund
   // would be recorded without the money moving), for a card payment that has not gone
@@ -572,6 +612,93 @@ function RefundDialog({
   // After Stripe has made the refund, closing the dialog must still refresh the list.
   const close = () => (sentRef.current ? onRefunded() : onClose());
 
+  const once = async (fn: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      await fn();
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  // The order's status and the audit trail, as today. A closed order keeps its status: a
+  // cancelled one is already out of the kitchen and the money figures, and "refunded" would put
+  // it back; a refunded one is only getting back a card refund Stripe failed the first time.
+  // Returns the refusal, worded, or null.
+  const recordOnOrder = async (amount: number, reasonText: string | null): Promise<string | null> => {
+    if (orderStatus === 'cancelled' || orderStatus === 'refunded') return null;
+    const { error: rpcErr } = await getBrowserClient().rpc('refund_order', {
+      p_order_id: orderId,
+      p_amount: amount,
+      p_reason: reasonText,
+    });
+    return rpcErr ? errorText('refund', rpcErr.message) : null;
+  };
+
+  // Several payers: one payment, or all of them (open holds released for free), through Stripe,
+  // then the order's own record as for one payer. Once Stripe has refunded, a press only records.
+  const submitSplit = async (target: { paymentId: string; max: number } | 'all') => {
+    let refunded = sentRef.current;
+    const typed = target === 'all' ? 0 : Number(lineAmounts[target.paymentId]) || 0;
+    if (!refunded && target !== 'all') {
+      const check = checkRefundAmount(typed, target.max);
+      if (check) {
+        setError(
+          check === 'amountZero' ? t('refund.amountZero') : t('cardRefund.amountTooHigh', { amount: money(target.max) }),
+        );
+        return;
+      }
+    }
+    setBusy(true);
+    setActive(target === 'all' ? 'all' : target.paymentId);
+    setError(null);
+    const reasonText = reason || null;
+    const stop = (message: string | null) => {
+      setBusy(false);
+      setActive(null);
+      setError(message);
+    };
+    if (!refunded) {
+      const res = await requestCardRefund({
+        orderId,
+        reason: reasonText,
+        idempotencyKey: keyRef.current,
+        ...(target === 'all' ? { refundAll: true } : { paymentId: target.paymentId, amount: typed }),
+      });
+      if (res.ok) {
+        // refund_all names no single refund: what went back is the sum of its `refunds`.
+        const all = target === 'all' ? refundedInAnswer(res.data) : null;
+        refunded = target !== 'all' ? res.data : all && { ...res.data, amount: all.amount, stripe_status: all.stripeStatus };
+        // Only holds were released: no money moved, so there is nothing to record.
+        if (!refunded) {
+          stop(null);
+          onRefunded();
+          return;
+        }
+      } else {
+        if (!keepIdempotencyKey(res.status)) keyRef.current = newIdempotencyKey();
+        // Refund all stopped part-way: what did go back is recorded like any refund, and said.
+        const partial = refundedInAnswer(res.body);
+        if (!partial) {
+          stop(cardErrorText(res));
+          return;
+        }
+        refunded = { ok: true, refund_id: null, amount: partial.amount, stripe_status: partial.stripeStatus, recorded: true };
+        warningRef.current = t('cardRefund.partlyRefunded', { amount: money(partial.amount) });
+      }
+      sentRef.current = refunded;
+      setSent(refunded);
+    }
+    const why = await recordOnOrder(refunded.amount, reasonText);
+    if (why) {
+      stop(t('cardRefund.orderNotUpdated', { amount: money(refunded.amount), reason: why }));
+      return;
+    }
+    stop(null);
+    setDone({ ...refunded, warning: warningRef.current });
+  };
+
   const submit = async () => {
     const stripeDone = sentRef.current;
     if (!stripeDone) {
@@ -591,7 +718,6 @@ function RefundDialog({
     }
     setBusy(true);
     setError(null);
-    const supabase = getBrowserClient();
     const breakdown =
       mode === 'items' && lines
         ? lines
@@ -629,23 +755,13 @@ function RefundDialog({
     }
     if (refunded) amount = refunded.amount;
 
-    // The order's status and the audit trail, as today. A closed order keeps its status: a
-    // cancelled one is already out of the kitchen and the money figures, and "refunded" would put
-    // it back; a refunded one is only getting back a card refund Stripe failed the first time.
-    if (orderStatus !== 'cancelled' && orderStatus !== 'refunded') {
-      const { error: rpcErr } = await supabase.rpc('refund_order', {
-        p_order_id: orderId,
-        p_amount: amount,
-        p_reason: reasonText,
-      });
-      if (rpcErr) {
-        setBusy(false);
-        const why = errorText('refund', rpcErr.message);
-        // The money has moved; only the order's own record is behind. The button now retries
-        // that record alone, never Stripe.
-        setError(refunded ? t('cardRefund.orderNotUpdated', { amount: money(refunded.amount), reason: why }) : why);
-        return;
-      }
+    const why = await recordOnOrder(amount, reasonText);
+    if (why) {
+      setBusy(false);
+      // The money has moved; only the order's own record is behind. The button now retries
+      // that record alone, never Stripe.
+      setError(refunded ? t('cardRefund.orderNotUpdated', { amount: money(refunded.amount), reason: why }) : why);
+      return;
     }
     setBusy(false);
     if (refunded) {
@@ -660,15 +776,167 @@ function RefundDialog({
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onRefunded}>
         <Card className="w-full max-w-sm space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
           <h2 className="font-display text-lg font-semibold">{t('refund.title')}</h2>
-          <p role="status" className="text-sm font-medium text-success">
-            {done.stripe_status === 'succeeded'
-              ? t('cardRefund.sentSucceeded', { amount: money(done.amount) })
-              : t('cardRefund.sentPending', { amount: money(done.amount) })}
-          </p>
+          {done.warning ? (
+            <p role="alert" className="rounded-xl bg-warning/15 px-3 py-2 text-sm font-medium text-warning">
+              {done.warning}
+            </p>
+          ) : (
+            <p role="status" className="text-sm font-medium text-success">
+              {done.stripe_status === 'succeeded'
+                ? t('cardRefund.sentSucceeded', { amount: money(done.amount) })
+                : t('cardRefund.sentPending', { amount: money(done.amount) })}
+            </p>
+          )}
           {!done.recorded && <p className="text-xs text-muted-foreground">{t('cardRefund.notRecordedYet')}</p>}
           <Button variant="gradient" fullWidth onClick={onRefunded}>
             {t('actions.done')}
           </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (split) {
+    const splitLocked = sent !== null || busy;
+    return (
+      // A bottom sheet on a phone, the centred dialog from a tablet up.
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center md:p-4"
+        onClick={() => !busy && close()}
+      >
+        <Card
+          className="max-h-[92dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-h-[90vh] md:rounded-b-2xl md:pb-5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2 className="font-display text-lg font-semibold">{t('cardRefund.title')}</h2>
+          <ul className="space-y-2">
+            {payers.map((l, i) => {
+              const refundable = !l.hold && !l.disputed && l.refundable > 0;
+              return (
+                <li
+                  key={l.paymentId}
+                  className="space-y-2 rounded-xl border border-border bg-card p-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-4 md:space-y-0"
+                >
+                  <div className="min-w-0 space-y-1 text-sm">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 truncate font-medium">
+                        {l.payer ?? t('cardRefund.payerFallback', { n: i + 1 })}
+                      </span>
+                      {(l.isGuarantee || l.hold) && (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                          {l.isGuarantee ? t('cardRefund.guarantee') : t('cardRefund.hold')}
+                        </span>
+                      )}
+                      {l.disputed && (
+                        <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-warning">
+                          {t('row.cardDisputed')}
+                        </span>
+                      )}
+                    </p>
+                    {l.hold ? (
+                      <p className="text-muted-foreground">{t('cardRefund.holdLine', { amount: money(l.amount) })}</p>
+                    ) : (
+                      <>
+                        <p className="tabular-nums">{t('cardRefund.paidBy', { amount: money(l.amount) })}</p>
+                        {l.refunded > 0 && (
+                          <p className="text-muted-foreground">{t('cardRefund.alreadyRefunded', { amount: money(l.refunded) })}</p>
+                        )}
+                        {l.refundPending > 0 && (
+                          <p className="text-warning">{t('cardRefund.waitingOnStripe', { amount: money(l.refundPending) })}</p>
+                        )}
+                        {!l.disputed && (
+                          <p className="font-medium">
+                            {l.refundable > 0
+                              ? t('cardRefund.refundableNow', { amount: money(l.refundable) })
+                              : t('cardRefund.nothingLeft')}
+                          </p>
+                        )}
+                        {refundable && (
+                          <p className="text-xs text-muted-foreground">
+                            {t('cardRefund.feeNote', { fee: money(estimatedStripeFeeCents(Math.round(l.amount * 100)) / 100) })}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  {refundable && (
+                    <div className="flex items-end gap-2">
+                      <label className="min-w-0 flex-1 md:w-28 md:flex-none">
+                        <span className="mb-1 block text-xs text-muted-foreground">{t('refund.amountLabel')}</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={lineAmounts[l.paymentId] ?? ''}
+                          disabled={splitLocked}
+                          onChange={(e) =>
+                            setLineAmounts((curr) => ({ ...curr, [l.paymentId]: e.target.value.replace(/[^0-9.]/g, '') }))
+                          }
+                          className="focus-ring h-11 w-full rounded-xl border border-border bg-background px-3 text-base tabular-nums"
+                        />
+                      </label>
+                      <Button
+                        variant="gradient"
+                        onClick={() => once(() => submitSplit({ paymentId: l.paymentId, max: l.refundable }))}
+                        loading={busy && active === l.paymentId}
+                        disabled={splitLocked}
+                      >
+                        {t('cardRefund.refundThis')}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {cardState && cardState.refunds.length > 0 && <RefundHistory refunds={cardState.refunds} currency={currency} />}
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">{t('refund.reason')}</span>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              disabled={splitLocked}
+              rows={2}
+              className="focus-ring w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
+            />
+          </label>
+          {error && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+          <div className="space-y-2 border-t border-border/60 pt-3">
+            {payers.some((l) => l.hold) && <p className="text-xs text-muted-foreground">{t('cardRefund.holdReleaseNote')}</p>}
+            {confirmAll && !sent && (
+              <p role="status" className="text-sm font-medium">
+                {t('cardRefund.refundAllConfirm', { amount: money(refundableAll) })}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 md:flex-row md:justify-end">
+              <Button variant="ghost" onClick={confirmAll && !sent ? () => setConfirmAll(false) : close} disabled={busy}>
+                {t('refund.cancel')}
+              </Button>
+              {sent ? (
+                // Stripe has refunded; with sentRef set, this press only records it on the order.
+                <Button variant="gradient" onClick={() => once(() => submitSplit('all'))} loading={busy}>
+                  {t('cardRefund.retryRecord')}
+                </Button>
+              ) : (
+                refundableAll > 0 && (
+                  <Button
+                    variant={confirmAll ? 'danger' : 'outline'}
+                    onClick={
+                      confirmAll
+                        ? () => Date.now() - armedAtRef.current > 600 && once(() => submitSplit('all'))
+                        : () => {
+                            armedAtRef.current = Date.now();
+                            setConfirmAll(true);
+                          }
+                    }
+                    loading={busy && active === 'all'}
+                    disabled={busy}
+                  >
+                    {t('cardRefund.refundAll', { amount: money(refundableAll) })}
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
         </Card>
       </div>
     );
@@ -822,7 +1090,7 @@ function RefundDialog({
             {!blocked && (
               <Button
                 variant="gradient"
-                onClick={submit}
+                onClick={() => once(submit)}
                 loading={busy}
                 disabled={!sent && computedAmount <= 0}
               >

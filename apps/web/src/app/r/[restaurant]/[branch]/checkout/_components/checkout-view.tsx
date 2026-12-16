@@ -85,6 +85,7 @@ import { linesUsing, useCart, useCartHydrated } from '@/store/cart';
 import { orderErrorKey, placeOrderBody, refusedCartPart } from './order-errors';
 import { orderLinesFromCart } from './cart-order-lines';
 import { useAuth } from '@/components/auth/use-auth';
+import { useApplicationName } from '@/components/install-prompt';
 import { LeaveTableButton, useTablePin } from '../../_components/table-pin';
 
 type PaymentMethod = 'card' | 'cash' | 'transfer';
@@ -481,6 +482,8 @@ export function CheckoutView({
   // The Payment Element, once Stripe has drawn it, and what the submit handler can ask of it.
   const [cardFormState, setCardFormState] = React.useState<CardFormState>('loading');
   const cardForm = React.useRef<CardFormApi | null>(null);
+  // The "Save this card" line names the storefront; the branch layout already put its name in the page.
+  const storefrontName = useApplicationName();
   // The link click of a card order payForOrder called off: links reports skip cancelled orders,
   // so the diner's next try here carries it (D7 spends a click on a kept order only).
   const calledOffClick = React.useRef<string | null>(null);
@@ -1398,7 +1401,7 @@ export function CheckoutView({
     try {
       let intent: CardIntent;
       try {
-        intent = await startCardPayment(orderId);
+        intent = await startCardPayment(orderId, { saveCard: card.saveCard });
       } catch (err) {
         console.error('card_payment_start_failed', (err as Error)?.message);
         // Nothing was confirmed, so nothing was charged.
@@ -2522,6 +2525,9 @@ export function CheckoutView({
                   stripeAccount={cardConfig.config.stripe_account}
                   locale={locale}
                   amountCents={Math.max(toCents(total), CARD_MIN_CHARGE_CENTS)}
+                  // Saved cards (demo store only): both come back null/false everywhere else.
+                  customerSessionClientSecret={cardConfig.config.customer_session_client_secret ?? null}
+                  saveOption={cardConfig.config.saved_cards === true ? { storefront: storefrontName } : null}
                   onApi={(api) => {
                     cardForm.current = api;
                   }}

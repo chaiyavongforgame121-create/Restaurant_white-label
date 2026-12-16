@@ -2,7 +2,17 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v12.1 — two order facts, no pricing change. `customer_locale` (en, es, vi, th; anything
+// Current: v12.2 — internal group mode (docs/phase2/wave2-group-ordering.md section 7.4). The
+// group-orders function sends a locked group round as ONE order, signed with the service-role key:
+// the round's Organizer is the diner (acting_user_id, no Auth call), the time is the round's, each
+// line names its person (group_participant_id, recipient_name; one person's equal lines fold, two
+// people's stay apart), and a big order (more than 10 portions) gets its own prep time
+// (orders.prep_minutes). Group fields without the key are refused 403 internal_only; a second
+// order for a round 409 group_already_submitted. Ordinary orders: no change (v11, v12.0 and v12.1
+// payloads price, hold and store as before). DEPLOY ORDER: the migrations
+// 20261219100000_group_orders_core and 20261219110000_kitchen_release_stock, then this function,
+// then group-orders.
+// v12.1 — two order facts, no pricing change. `customer_locale` (en, es, vi, th; anything
 // else ignored) becomes the diner's customers.preferred_language, on a new row and when an existing
 // row differs, so notifications speak it. `marketing_click_id` (a storefront order only) credits the
 // order to a tracked link: orders.marketing_link_id is the link of that click when the click was
@@ -65,6 +75,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
   billingInactiveBody,
+  edgeBranchSwitchOn,
   edgeHasFeature,
   featureNotEntitledBody,
   loadEntitlements,
@@ -80,10 +91,10 @@ import {
   readyStripeAccount,
   serviceFeePercentOf,
 } from './card.ts';
-// When a booking reaches the kitchen (Prep time plus busy mode): the same rule as
-// private.branch_kitchen_lead_min() in SQL and the shared kitchenLeadMin(), pinned by
+// When a booking reaches the kitchen (its own prep time, else Prep time plus busy mode): the same
+// rule as private.order_lead_min() in SQL and the shared orderLeadMin(), pinned by
 // ./kitchen-lead.test.ts and from packages/shared/src/utils/kitchen-lead.test.ts.
-import { kitchenLeadMin } from './kitchen-lead.ts';
+import { groupPrepMinutes, orderLeadMin } from './kitchen-lead.ts';
 // "Accept ASAP delivery orders": the same rule as the storefront's and the admin card's
 // asapDeliveryEnabled(), pinned from packages/shared/src/utils/asap-delivery.test.ts.
 import { asapDeliveryEnabled } from './asap-delivery.ts';
@@ -104,8 +115,8 @@ import {
   cardServiceFeeOf,
   checkSelection,
   consolidateLines,
+  coreGroupsOf,
   type DishGroupRow,
-  dishGroupsOf,
   giftCardCreditOf,
   isUuid,
   lineTotal,
@@ -158,9 +169,26 @@ interface PlaceOrderRequest {
   customer_locale?: string;
   /** The tracked-link click the checkout holds (fn_click), read for attribution only (v12.1). */
   marketing_click_id?: string;
+  /** Internal group mode only (v12.2): the group, its locked round and its Organizer. */
+  group_order_id?: string;
+  group_round_id?: string;
+  acting_user_id?: string;
+  /** Lines may name their person (group_participant_id, recipient_name): internal group mode only. */
   items: OrderItemLine[];
   combos?: OrderComboLine[];
 }
+
+// What a group order never carries (v12.2): the diner's own credits, the till's and a table's.
+const GROUP_REFUSED_FIELDS = [
+  'reward_id',
+  'promo_code',
+  'gift_card_code',
+  'discount_percent',
+  'table_id',
+  'table_number',
+  'session_id',
+  'customer_lookup_phone',
+] as const;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function json(status: number, body: unknown) { return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } }); }
@@ -308,6 +336,35 @@ Deno.serve(async (req: Request) => {
     return json(400, { error: 'invalid_payment_method' });
   }
 
+  // INTERNAL GROUP MODE (v12.2): only the group-orders function, which holds the service-role key,
+  // sends a group round. The key is compared here and never logged. A group field from anyone else
+  // is refused, so a diner cannot name a round, a person or another user.
+  const internal = !!serviceKey && req.headers.get('authorization') === `Bearer ${serviceKey}`;
+  const groupFieldSent = payload.group_order_id != null || payload.group_round_id != null || payload.acting_user_id != null ||
+    [...payload.items, ...payload.combos].some((l) => l?.group_participant_id != null || l?.recipient_name != null);
+  if (groupFieldSent && !internal) return json(403, { error: 'internal_only' });
+  if (internal) {
+    if (!isUuid(payload.group_order_id) || !isUuid(payload.group_round_id) || !isUuid(payload.acting_user_id)) {
+      return json(400, { error: 'internal_needs_group' });
+    }
+    // A group pays cash until the split plan (v12.3); a till sale is never a group's.
+    const refused = GROUP_REFUSED_FIELDS.find((k) => payload[k] != null) ??
+      (source !== 'web' ? 'source' : payload.payment_method !== 'cash' ? 'payment_method' : undefined);
+    if (refused) return json(400, { error: 'group_field_refused', field: refused });
+    for (const l of [...payload.items, ...payload.combos]) {
+      if (l?.group_participant_id != null && !isUuid(l.group_participant_id)) {
+        return json(400, { error: 'group_field_refused', field: 'group_participant_id' });
+      }
+      // Stored as sent to the kitchen: trimmed, at most 60 characters (order_items_recipient_name_len
+      // counts code points; a UTF-16 slice could split an emoji and fail the line insert).
+      if (l?.recipient_name != null) {
+        l.recipient_name = typeof l.recipient_name === 'string'
+          ? [...l.recipient_name.trim()].slice(0, 60).join('') || undefined
+          : undefined;
+      }
+    }
+  }
+
   // The till's discount, as a percentage of the food. Its shape is checked here; whether the caller
   // may give one at all is decided once we know who they are.
   let discountPercent = 0;
@@ -330,6 +387,8 @@ Deno.serve(async (req: Request) => {
   // a rate-limit outage must never block real orders.
   // - per IP: 60 orders / 10 min (a flat-out POS at one order per 10s stays under)
   // - per phone: 15 orders / 10 min, skipping the counter walk-in sentinel
+  // Not for internal group mode (v12.2): the caller is our own function, and the group's joins and
+  // saves have rate limits of their own.
   const clientIp = (req.headers.get('x-forwarded-for') ?? 'unknown').split(',')[0].trim();
   const phoneDigits = String(payload.customer_phone).replace(/\D/g, '');
   const rlChecks: Array<{ key: string; max: number }> = [
@@ -338,7 +397,7 @@ Deno.serve(async (req: Request) => {
       ? [{ key: `order:phone:${payload.branch_id}:${phoneDigits}`, max: 15 }]
       : []),
   ];
-  for (const rl of rlChecks) {
+  for (const rl of internal ? [] : rlChecks) {
     const { data: verdict } = await admin.rpc('check_rate_limit', { p_bucket_key: rl.key, p_max_count: rl.max, p_window_seconds: 600 });
     if (verdict && (verdict as { allowed?: boolean }).allowed === false) {
       return json(429, { error: 'rate_limited', retry_after_seconds: 600 });
@@ -358,6 +417,26 @@ Deno.serve(async (req: Request) => {
     const t = new Date(payload.scheduled_for).getTime();
     if (!Number.isFinite(t)) return json(400, { error: 'invalid_scheduled_for' });
     scheduledFor = new Date(t).toISOString();
+  }
+
+  // Internal group mode (v12.2): the round must be this branch's, its Organizer's and locked, and
+  // its service time is the order's, whatever the body says. Read before the open check, which
+  // judges that time. Only one order per round lives (orders_group_round_live_uniq, at the insert).
+  if (internal) {
+    const { data: round, error: roundErr } = await admin.from('group_order_rounds')
+      .select('id, group_order_id, status, service_at, group_orders!inner(branch_id, organizer_user_id)')
+      .eq('id', payload.group_round_id)
+      .maybeSingle();
+    if (roundErr) return json(500, { error: 'group_round_lookup_failed', detail: roundErr.message });
+    const r = round as { group_order_id: string; status: string; service_at: string; group_orders: { branch_id: string; organizer_user_id: string } | Array<{ branch_id: string; organizer_user_id: string }> } | null;
+    const group = Array.isArray(r?.group_orders) ? r.group_orders[0] : r?.group_orders;
+    if (
+      !r || r.status !== 'locked' || r.group_order_id !== payload.group_order_id ||
+      group?.branch_id !== payload.branch_id || group?.organizer_user_id !== payload.acting_user_id
+    ) {
+      return json(409, { error: 'group_round_not_locked' });
+    }
+    scheduledFor = new Date(r.service_at).toISOString();
   }
 
   // The tracked-link click (v12.1), started now and awaited just before the insert, so it runs
@@ -427,7 +506,11 @@ Deno.serve(async (req: Request) => {
   // <publishableKey>` yields no user, so an anonymous caller stays anonymous.
   let authedUser: { id: string } | null = null;
   let authedUserId: string | null = null;
-  {
+  if (internal) {
+    // The round's Organizer, proven by the round read above; no Auth call.
+    authedUser = { id: payload.acting_user_id! };
+    authedUserId = payload.acting_user_id!;
+  } else {
     const header = req.headers.get('authorization');
     if (header && header.toLowerCase().startsWith('bearer ')) {
       const userClient = createClient(url, anonKey, { global: { headers: { Authorization: header } }, auth: { persistSession: false } });
@@ -495,11 +578,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // Structured drop-off (delivery only). dropoff_pref is required from the storefront; a staff
-  // sale defaults to 'hand_to_me' (the rider phones the customer). The whitelisted object is
-  // merged into delivery_address later so it survives a saved-address rebuild.
+  // sale, and a group order (v12.2: it sends only the Organizer's saved address), defaults to
+  // 'hand_to_me' (the rider phones the customer). The whitelisted object is merged into
+  // delivery_address later so it survives a saved-address rebuild.
   let dropoff: { dropoff_pref: (typeof DROPOFF_PREFS)[number]; dropoff_other?: string; gate_code?: string; room?: string } | null = null;
   if (payload.channel === 'delivery') {
-    const pref = payload.delivery_address?.dropoff_pref ?? (staffPlaced ? 'hand_to_me' : undefined);
+    const pref = payload.delivery_address?.dropoff_pref ?? (staffPlaced || internal ? 'hand_to_me' : undefined);
     if (!pref || !DROPOFF_PREFS.includes(pref)) return json(400, { error: 'dropoff_required' });
     const dropoffOther = clip(payload.delivery_address?.dropoff_other, 120);
     if (pref === 'other' && !dropoffOther) return json(400, { error: 'dropoff_other_required' });
@@ -625,6 +709,11 @@ Deno.serve(async (req: Request) => {
   if (!ent.entitled) return json(402, billingInactiveBody('orders'));
   if (payload.channel === 'delivery' && !edgeHasFeature(ent, 'delivery')) {
     return json(403, featureNotEntitledBody('delivery'));
+  }
+  // A group round goes to the kitchen only while the restaurant has group ordering and this branch
+  // has not switched it off (v12.2): the same answer the storefront and the group RPCs read.
+  if (internal && !(edgeHasFeature(ent, 'group_ordering') && edgeBranchSwitchOn(branch.settings, 'group_ordering'))) {
+    return json(403, featureNotEntitledBody('group_ordering'));
   }
 
   // Quantities first: every check below sums them. A combo line is held to the same rule as a
@@ -838,7 +927,7 @@ Deno.serve(async (req: Request) => {
   // groups shown and hidden by the picks, min/max/required counted in units, max each. The clients
   // check the same before the button; this is the server's word. `hint` is a code every storefront
   // already explains ("no longer available"), for one that predates this refusal.
-  const groupsByDish = dishGroupsOf(dishGroupRows, payload.branch_id);
+  const groupsByDish = coreGroupsOf(dishGroupRows, payload.branch_id);
   // Every line passed picksOf in the quantities block.
   const picksByLine = new Map(payload.items.map((line) => [line, picksOf(line) as Picks]));
   for (const [line, picks] of picksByLine) {
@@ -918,6 +1007,7 @@ Deno.serve(async (req: Request) => {
     const combo = comboMap.get(cline.combo_id)!;
     const qty = cline.quantity;
     return {
+      cline,
       combo,
       qty,
       notes: cline.notes,
@@ -992,7 +1082,8 @@ Deno.serve(async (req: Request) => {
   }
 
   const paymentMethods = settings.payment_methods as Record<string, Record<string, boolean>> | undefined;
-  const orderMode = payload.scheduled_for ? 'scheduled' : 'asap';
+  // scheduledFor is set exactly when scheduled_for was, or (group mode) from the round.
+  const orderMode = scheduledFor ? 'scheduled' : 'asap';
   // Dine-in never shows the diner a payment step — they settle at the restaurant,
   // and the checkout sends 'cash' purely because payments.method is NOT NULL.
   // Running that through the matrix would let a branch which turned asap.cash off
@@ -1314,7 +1405,12 @@ Deno.serve(async (req: Request) => {
   // booking as long before its time as it says it needs. A value that is not a whole number
   // 0-10080 is skipped: Number() took 7.5 as it came and read "abc" as NaN, and NaN made every
   // booking "not held", straight to the kitchen however far ahead.
-  const leadTimeMin = kitchenLeadMin(settings);
+  // v12.2: an order with its own prep time (orders.prep_minutes) is held by that instead
+  // (orderLeadMin, private.order_lead_min for the release). Only a group order of more than 10
+  // portions gets one (groupPrepMinutes); every other order's is null, the branch lead as before.
+  const portions = [...payload.items, ...payload.combos!].reduce((n, l) => n + l.quantity, 0);
+  const prepMinutes = internal ? groupPrepMinutes(settings, portions) : null;
+  const leadTimeMin = orderLeadMin(prepMinutes, settings);
   const held = scheduledFor != null &&
     new Date(scheduledFor).getTime() - Date.now() > leadTimeMin * 60_000;
 
@@ -1339,6 +1435,9 @@ Deno.serve(async (req: Request) => {
     staff_id: staffRowId,
     // Named only when set: an unattributed order (every till order) writes the same row as v12.0.
     ...(marketingLinkId ? { marketing_link_id: marketingLinkId } : {}),
+    // The same for the group columns (v12.2): an ordinary order writes v12.1's row.
+    ...(internal ? { group_order_id: payload.group_order_id, group_round_id: payload.group_round_id } : {}),
+    ...(prepMinutes != null ? { prep_minutes: prepMinutes } : {}),
     scheduled_for: scheduledFor,
     held,
     // Set here as well as by the payments trigger. The order row is inserted BEFORE the
@@ -1359,6 +1458,13 @@ Deno.serve(async (req: Request) => {
   let inserted = await insertOrder(await nextOrderNumber());
   if (inserted.error?.code === '23505' && (inserted.error.message ?? '').includes('order_number')) {
     inserted = await insertOrder(await nextOrderNumber());
+  }
+  // The round already has a live order (a second send, or the first's answer was lost): name it, so
+  // group-orders finishes the round with it instead of reporting a problem.
+  if (internal && inserted.error?.code === '23505' && (inserted.error.message ?? '').includes('orders_group_round_live_uniq')) {
+    const { data: live } = await admin.from('orders').select('id')
+      .eq('group_round_id', payload.group_round_id!).neq('status', 'cancelled').maybeSingle();
+    return json(409, { error: 'group_already_submitted', order_id: (live as { id: string } | null)?.id ?? null });
   }
   const { data: order, error: oErr } = inserted;
   // The BEFORE INSERT gates on orders (delivery hours, scheduled time) raise P0001 with the
@@ -1424,6 +1530,12 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  // Whose line it is (v12.2, group mode only; validated and trimmed above). Named only when set, so
+  // an ordinary order's lines are written as before.
+  const personOf = (l: { group_participant_id?: string; recipient_name?: string }) => ({
+    ...(l.group_participant_id ? { group_participant_id: l.group_participant_id } : {}),
+    ...(l.recipient_name ? { recipient_name: l.recipient_name } : {}),
+  });
   const orderItems = [
     ...lineComputations.map((c) => ({
       order_id: order.id,
@@ -1441,6 +1553,7 @@ Deno.serve(async (req: Request) => {
       subtotal: c.lineSubtotal,
       notes: c.line.notes,
       prep_status: 'pending',
+      ...personOf(c.line),
     })),
     ...comboComputations.map((c) => ({
       order_id: order.id,
@@ -1456,6 +1569,7 @@ Deno.serve(async (req: Request) => {
       notes: c.notes,
       prep_status: 'pending',
       combo_contents: c.contents,
+      ...personOf(c.cline),
     })),
   ];
   const { error: oiErr } = await admin.from('order_items').insert(orderItems);

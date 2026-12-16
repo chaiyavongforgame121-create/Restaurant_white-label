@@ -1,0 +1,67 @@
+{
+  "pay": {
+    "title": "Payment",
+    "what": {
+      "deposit": "Deposit for order {orderNumber}",
+      "balance": "Balance for order {orderNumber}",
+      "renewal": "Renewal",
+      "charge": "Payment for order {orderNumber}",
+      "hostSettlement": "Group order {orderNumber}: amount left to pay",
+      "participantHold": "Your share of the group order"
+    },
+    "due": "Due {date}",
+    "timeLeft": "Time left: {time}",
+    "holdNote": "We place a hold of {amount} on your card now. At the cutoff you're charged only for your order, and the rest is released.",
+    "policyTitle": "Cancellation and refunds",
+    "policyTier": "Cancel {days} or more days before: {percent}% back",
+    "policyNone": "Cancel less than {days} days before: no refund",
+    "processingDeduction": "If you cancel, {percent}% of the refund is kept for card processing.",
+    "agreePolicy": "I agree to these cancellation terms",
+    "saveRequired": "Your card will be saved to charge the remaining {amount} on {date} and for future orders at {storefront}. You can remove it in your account.",
+    "saveRequiredLater": "Your card will be saved to pay the rest of this order and for future orders at {storefront}. You can remove it in your account.",
+    "signInRequired": "Sign in to pay. The rest of this order is charged to the card you use.",
+    "signIn": "Sign in",
+    "name": "Your name",
+    "email": "Email for your receipt",
+    "emailRequired": "Enter your email for the receipt.",
+    "payButton": "Pay {amount}",
+    "holdButton": "Hold {amount}",
+    "processing": "Processing…",
+    "paid": "Paid. Thank you!",
+    "paidDetail": "{amount} paid to {storefront}.",
+    "held": "Hold placed. You're charged at the cutoff.",
+    "expired": "This payment link has expired.",
+    "cancelled": "This payment is no longer needed.",
+    "notFound": "We couldn't find this payment link.",
+    "failed": "The payment didn't go through. Try another card.",
+    "unavailable": "Card payments aren't available right now. Please contact the restaurant.",
+    "error": "Something went wrong. Try again.",
+    "tryAgain": "Try again",
+    "backToMenu": "Back to the menu"
+  },
+  "cards": {
+    "navLabel": "Saved cards",
+    "title": "Saved cards",
+    "signInPrompt": "Sign in to see and remove your saved cards.",
+    "empty": "No saved cards yet. Tick “Save this card” at checkout to add one.",
+    "ending": "{brand} ending in {last4}",
+    "expires": "Expires {month}/{year}",
+    "expired": "Expired",
+    "remove": "Remove",
+    "removeTitle": "Remove this card?",
+    "removeBody": "You can save it again at checkout.",
+    "removeConfirm": "Remove card",
+    "cancel": "Cancel",
+    "removed": "Card removed.",
+    "inUse": "This card pays a scheduled payment, so it can't be removed now. Contact the restaurant to change it.",
+    "error": "Something went wrong. Try again.",
+    "retry": "Try again"
+  },
+  "save": {
+    "label": "Save this card for faster checkout at {storefront}",
+    "hint": "You can remove it anytime in your account."
+  },
+  "order": {
+    "useLink": "This order is paid with a payment link. Check your email or ask the organizer."
+  }
+}

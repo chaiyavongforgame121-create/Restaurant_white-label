@@ -4,12 +4,15 @@
 import { getBrowserClient } from '@favornoms/database/client';
 import { FUNCTION_REGION_QUERY, getSupabaseEnv } from '@favornoms/database/env';
 import {
+  CARD_PAYMENT_COLUMNS,
   cancelOutcomeFromRefund,
   isStripeCardPayment,
   needsCardRefund,
-  summarizeCardPayment,
+  summarizeCardPayments,
+  summarizeOrderCard,
   type CancelOutcome,
   type CancelRefundSuccess,
+  type CardPaymentLine,
   type CardPaymentRow,
   type CardPaymentState,
   type CardRefundErrorBody,
@@ -19,14 +22,18 @@ import {
 /** What stripe-refund answers when the refund was created on Stripe. */
 export interface CardRefundSuccess {
   ok: true;
-  refund_id: string;
-  /** Dollars. */
+  /** Null with refund_all, which names no single refund (see `refunds`). */
+  refund_id: string | null;
+  /** Dollars; 0 with refund_all. */
   amount: number;
   /** Stripe's status for the new refund: 'succeeded' for most cards, 'pending' otherwise. */
-  stripe_status: string;
+  stripe_status: string | null;
   /** False when Stripe made the refund but the payment_refunds row could not be written. The
    *  Connect webhook records it anyway; the money has moved either way. */
   recorded: boolean;
+  /** Every refund this request made, and the holds it released (refund_all). */
+  refunds?: { payment_id: string; amount_cents: number; status: string }[];
+  released?: string[];
 }
 
 export type CardRefundResponse =
@@ -77,11 +84,17 @@ export function requestCardRefund(input: {
   amount?: number;
   reason?: string | null;
   idempotencyKey: string;
+  /** Which payment, when the order has several payers. */
+  paymentId?: string;
+  /** Every paid payment in full and every open hold released; no amount or paymentId with it. */
+  refundAll?: boolean;
 }): Promise<CardRefundResponse> {
   return postStripeRefund<CardRefundSuccess>({
     order_id: input.orderId,
     ...(input.amount !== undefined ? { amount: Math.round(input.amount * 100) / 100 } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
+    ...(input.paymentId ? { payment_id: input.paymentId } : {}),
+    ...(input.refundAll ? { refund_all: true } : {}),
     idempotency_key: input.idempotencyKey,
   });
 }
@@ -107,46 +120,56 @@ export async function cancelOrderWithCardRefund(input: {
   const { error } = await supabase.rpc('cancel_order', { p_order_id: input.orderId, p_reason: input.reason });
   if (!error) return { ok: true, refunded: null };
   if (!needsCardRefund(error.message)) return { ok: false, stage: 'cancel', code: error.message };
-  const res = await postStripeRefund<CancelRefundSuccess>({
+  const payload = {
     order_id: input.orderId,
     cancel: true,
     reason: input.reason,
     idempotency_key: input.idempotencyKey,
-  });
+  };
+  let res = await postStripeRefund<CancelRefundSuccess>(payload);
+  // Several payers (split bills, group orders): refused before any money moved, so the same cancel
+  // is asked again with every payment refunded and every hold released. One payer never gets here.
+  if (!res.ok && res.body?.error === 'payment_id_required') {
+    res = await postStripeRefund<CancelRefundSuccess>({ ...payload, refund_all: true });
+  }
   return cancelOutcomeFromRefund(res);
 }
 
 /**
- * Read the order's card payment and refunds as the signed-in operator (payments.view). `error`
- * is set when the answer cannot be trusted: offering a cancel without the refund it owes, or a
- * refund larger than what is left, is worse than asking the operator to try again.
+ * Read the order's card payments and refunds as the signed-in operator (payments.view). `state`
+ * is the order's card money as one figure (every payer counted); `lines` are its payers, one per
+ * payment (refundsPerPayment decides whether the dialog lists them). `error` is set when the
+ * answer cannot be trusted: offering a cancel without the refund it owes, or a refund larger than
+ * what is left, is worse than asking the operator to try again.
  */
 export async function loadCardPayment(
   orderId: string,
-): Promise<{ state: CardPaymentState | null; error: boolean }> {
+): Promise<{ state: CardPaymentState | null; lines: CardPaymentLine[]; error: boolean }> {
   const supabase = getBrowserClient();
-  // dispute_status alone, not all of gateway_metadata: a disputed charge has nothing to refund.
   const { data: payments, error: payErr } = await supabase
     .from('payments')
-    .select(
-      'id, order_id, amount, status, method, gateway, gateway_charge_id, created_at, dispute_status:gateway_metadata->>dispute_status',
-    )
+    .select(CARD_PAYMENT_COLUMNS)
     .eq('order_id', orderId)
     .eq('method', 'card');
   if (payErr) {
     console.error('[orders] card payment read failed', payErr.message);
-    return { state: null, error: true };
+    return { state: null, lines: [], error: true };
   }
-  const rows = (payments ?? []) as CardPaymentRow[];
+  const rows = (payments ?? []) as unknown as CardPaymentRow[];
   // No Stripe payment: nothing to read in payment_refunds, and the old path applies.
-  if (!rows.some(isStripeCardPayment)) return { state: null, error: false };
+  if (!rows.some(isStripeCardPayment)) return { state: null, lines: [], error: false };
   const { data: refunds, error: refundErr } = await supabase
     .from('payment_refunds')
     .select('id, payment_id, order_id, amount, status, reason, created_at')
     .eq('order_id', orderId);
   if (refundErr) {
     console.error('[orders] card refunds read failed', refundErr.message);
-    return { state: null, error: true };
+    return { state: null, lines: [], error: true };
   }
-  return { state: summarizeCardPayment(rows, (refunds ?? []) as PaymentRefundRow[]), error: false };
+  const refundRows = (refunds ?? []) as PaymentRefundRow[];
+  return {
+    state: summarizeOrderCard(rows, refundRows),
+    lines: summarizeCardPayments(rows, refundRows),
+    error: false,
+  };
 }

@@ -79,6 +79,7 @@ export function OrderCardPayment({
   onPaid,
 }: Props) {
   const t = useTranslations('tracking.cardPayment');
+  const tp = useTranslations('payments');
   const locale = useLocale();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -122,6 +123,8 @@ export function OrderCardPayment({
   });
   const open = view === 'pay' || view === 'failed';
 
+  // The payment function refused this order as a split or scheduled one (paid by link).
+  const planOrder = React.useRef(false);
   const refresh = React.useCallback(async (): Promise<CardStatus | null> => {
     setChecking(true);
     try {
@@ -129,7 +132,12 @@ export function OrderCardPayment({
       setStatus(next);
       return next;
     } catch (err) {
-      console.error('card_status_failed', (err as Error)?.message);
+      if (cardPaymentErrorCode((err as Error)?.message ?? '') === 'payment_plan_order') {
+        planOrder.current = true;
+        setIntentError('useLink');
+      } else {
+        console.error('card_status_failed', (err as Error)?.message);
+      }
       return null;
     } finally {
       setChecking(false);
@@ -189,7 +197,7 @@ export function OrderCardPayment({
     void (async () => {
       const now = await refresh();
       const state = now?.state ?? null;
-      if (state === 'paid' || state === 'processing') return;
+      if (state === 'paid' || state === 'processing' || planOrder.current) return;
       // Nothing to offer once the time is up; the expiry job is about to cancel the order.
       if (minutesLeftToPay(createdAt, Date.now()) <= 0) return;
       if (back.paymentIntent && back.redirectStatus === 'succeeded' && state === null) return;
@@ -333,6 +341,17 @@ export function OrderCardPayment({
             {t('partlyRefunded', { amount: formatCurrency(partCents / 100) })}
           </p>
         )}
+      </Card>
+    );
+  }
+
+  // A split or scheduled order is paid through its pay links or the group page, never this form.
+  if (intentError === 'useLink') {
+    return (
+      <Card role="status" className="mt-6 p-4">
+        <p className="flex items-center gap-2 font-semibold">
+          <CreditCard className="h-5 w-5 text-primary" /> {tp('order.useLink')}
+        </p>
       </Card>
     );
   }

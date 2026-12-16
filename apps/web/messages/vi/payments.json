@@ -1,0 +1,67 @@
+{
+  "pay": {
+    "title": "Thanh toán",
+    "what": {
+      "deposit": "Tiền đặt cọc cho đơn {orderNumber}",
+      "balance": "Số tiền còn lại của đơn {orderNumber}",
+      "renewal": "Gia hạn",
+      "charge": "Thanh toán đơn {orderNumber}",
+      "hostSettlement": "Đơn nhóm {orderNumber}: số tiền còn phải trả",
+      "participantHold": "Phần của bạn trong đơn nhóm"
+    },
+    "due": "Hạn {date}",
+    "timeLeft": "Thời gian còn lại: {time}",
+    "holdNote": "Chúng tôi tạm giữ {amount} trên thẻ của bạn. Đến giờ chốt, bạn chỉ bị trừ tiền cho phần món của mình, phần còn lại được giải phóng.",
+    "policyTitle": "Hủy và hoàn tiền",
+    "policyTier": "Hủy trước {days} ngày trở lên: hoàn {percent}%",
+    "policyNone": "Hủy trước dưới {days} ngày: không hoàn tiền",
+    "processingDeduction": "Nếu bạn hủy, {percent}% số tiền hoàn sẽ được giữ lại làm phí xử lý thẻ.",
+    "agreePolicy": "Tôi đồng ý với các điều khoản hủy này",
+    "saveRequired": "Thẻ của bạn sẽ được lưu để trừ {amount} còn lại vào {date} và cho các đơn sau tại {storefront}. Bạn có thể xóa thẻ trong tài khoản.",
+    "saveRequiredLater": "Thẻ của bạn sẽ được lưu để thanh toán phần còn lại của đơn này và cho các đơn sau tại {storefront}. Bạn có thể xóa thẻ trong tài khoản.",
+    "signInRequired": "Đăng nhập để thanh toán. Phần còn lại của đơn sẽ được trừ vào thẻ bạn dùng.",
+    "signIn": "Đăng nhập",
+    "name": "Tên của bạn",
+    "email": "Email để nhận biên lai",
+    "emailRequired": "Nhập email để nhận biên lai.",
+    "payButton": "Thanh toán {amount}",
+    "holdButton": "Tạm giữ {amount}",
+    "processing": "Đang xử lý…",
+    "paid": "Đã thanh toán. Cảm ơn bạn!",
+    "paidDetail": "Đã thanh toán {amount} cho {storefront}.",
+    "held": "Đã tạm giữ. Tiền sẽ được trừ vào giờ chốt.",
+    "expired": "Liên kết thanh toán này đã hết hạn.",
+    "cancelled": "Khoản thanh toán này không còn cần nữa.",
+    "notFound": "Không tìm thấy liên kết thanh toán này.",
+    "failed": "Thanh toán không thành công. Hãy thử thẻ khác.",
+    "unavailable": "Hiện không thể thanh toán bằng thẻ. Vui lòng liên hệ nhà hàng.",
+    "error": "Đã có lỗi. Vui lòng thử lại.",
+    "tryAgain": "Thử lại",
+    "backToMenu": "Quay lại thực đơn"
+  },
+  "cards": {
+    "navLabel": "Thẻ đã lưu",
+    "title": "Thẻ đã lưu",
+    "signInPrompt": "Đăng nhập để xem và xóa thẻ đã lưu.",
+    "empty": "Chưa có thẻ đã lưu. Chọn “Lưu thẻ này” khi thanh toán để thêm thẻ.",
+    "ending": "{brand} đuôi {last4}",
+    "expires": "Hết hạn {month}/{year}",
+    "expired": "Đã hết hạn",
+    "remove": "Xóa",
+    "removeTitle": "Xóa thẻ này?",
+    "removeBody": "Bạn có thể lưu lại khi thanh toán.",
+    "removeConfirm": "Xóa thẻ",
+    "cancel": "Hủy",
+    "removed": "Đã xóa thẻ.",
+    "inUse": "Thẻ này đang dùng cho một khoản thanh toán đã lên lịch nên chưa thể xóa. Hãy liên hệ nhà hàng để đổi thẻ.",
+    "error": "Đã có lỗi. Vui lòng thử lại.",
+    "retry": "Thử lại"
+  },
+  "save": {
+    "label": "Lưu thẻ này để thanh toán nhanh hơn tại {storefront}",
+    "hint": "Bạn có thể xóa thẻ bất cứ lúc nào trong tài khoản."
+  },
+  "order": {
+    "useLink": "Đơn này được thanh toán qua liên kết. Hãy kiểm tra email hoặc hỏi người tổ chức."
+  }
+}

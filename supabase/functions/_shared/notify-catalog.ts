@@ -1,8 +1,8 @@
 // What notify-worker says, in the four interface languages, and where each message opens.
 //
-// Pure data and pure functions. Imports nothing, so packages/shared/src/i18n/notify-catalog-edge.test.ts
-// can load it without a Deno runtime. Through the Management API / MCP, deploy it as
-// `_shared/notify-catalog.ts` next to `notify-worker/index.ts`.
+// Pure data and pure functions. Imports only the pure notify-catalog-<area>.ts files, so
+// packages/shared/src/i18n/notify-catalog-edge.test.ts can load it without a Deno runtime. Through
+// the Management API / MCP, deploy it with those files as `_shared/*` next to `notify-worker/index.ts`.
 //
 // The worker formats money and distance before rendering (`earnings`, `subtotal`, `distance`
 // arrive as strings), so nothing here formats a number. Merchant text (a promo's title and body, a
@@ -13,6 +13,11 @@
 // group_order_locked, group_order_placed, catering_request_received, catering_quote_sent,
 // catering_confirmed, meal_plan_upcoming, meal_plan_paused, corporate_invite,
 // corporate_invoice_ready, courier_assigned, courier_failed, pos_sync_failed.
+
+// @ts-ignore TS5097: Deno needs the extension; packages/shared's tsc reaches this file through its Vitest pin.
+import { MONEY_CATALOG, moneyLinkPath } from './notify-catalog-money.ts';
+// @ts-ignore TS5097: as above.
+import { GROUP_CATALOG, groupLinkPath } from './notify-catalog-group.ts';
 
 export const NOTIFY_LOCALES = ['en', 'es', 'vi', 'th'] as const;
 export type NotifyLocale = (typeof NOTIFY_LOCALES)[number];
@@ -28,6 +33,8 @@ export type CtaKey =
   | 'finish_order'
   | 'open_orders'
   | 'open_account'
+  | 'pay'
+  | 'open'
   | 'generic';
 
 export type Text = Record<NotifyLocale, string>;
@@ -287,6 +294,8 @@ export const CATALOG: Record<string, CatalogEntry> = {
     },
     cta: 'open_account',
   },
+  ...MONEY_CATALOG,
+  ...GROUP_CATALOG,
 };
 
 export const COMMON: {
@@ -302,6 +311,8 @@ export const COMMON: {
     finish_order: { en: 'Finish your order', es: 'Terminar mi pedido', vi: 'Hoàn tất đơn hàng', th: 'สั่งให้เสร็จ' },
     open_orders: { en: 'Open Orders', es: 'Abrir Pedidos', vi: 'Mở Đơn hàng', th: 'เปิดหน้าคำสั่งซื้อ' },
     open_account: { en: 'Open your account', es: 'Abrir tu cuenta', vi: 'Mở tài khoản', th: 'เปิดบัญชีของคุณ' },
+    pay: { en: 'Pay now', es: 'Pagar ahora', vi: 'Thanh toán ngay', th: 'ชำระเงินเลย' },
+    open: { en: 'Open', es: 'Abrir', vi: 'Mở', th: 'เปิด' },
     generic: { en: 'Open FavorNoms', es: 'Abrir FavorNoms', vi: 'Mở FavorNoms', th: 'เปิด FavorNoms' },
   },
   footer: {
@@ -362,6 +373,9 @@ function promoTarget(value: unknown): string | null {
  * origin); email prefixes the origin of `app` when `path` starts with "/".
  */
 export function notifyLink(template: string, vars: Record<string, unknown>, branchId: string | null): NotifyLink {
+  if (template.startsWith('group_order_')) return { app: 'web', path: groupLinkPath(vars) };
+  const money = moneyLinkPath(template, vars);
+  if (money) return { app: 'web', path: money };
   if (CATALOG[template]?.audience === 'staff') {
     const page = template === 'low_stock' ? 'inventory' : 'orders';
     return { app: 'admin', path: branchId ? `/b/${encodeURIComponent(branchId)}/${page}` : '/' };

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Award, Check, ChevronRight, Heart, LogOut, MapPin, Receipt, Settings,
+  Award, Check, ChevronRight, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
   ShieldCheck, Sparkles,
 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -35,16 +35,20 @@ export function AccountView({
   base,
   brandName,
   branchId,
+  savedCards = false,
 }: {
   base: string;
   brandName: string;
   /** Scopes the profile read: the diner's record here is this branch's own row. */
   branchId: string;
+  /** status.features.saved_cards from the page's cached resolveStorefrontStatus; a missing prop hides the row. */
+  savedCards?: boolean;
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const t = useTranslations('account');
   const tf = useTranslations('favorites');
+  const tp = useTranslations('payments');
   const rawLocale = useLocale();
   const numberLocale = intlLocaleFor(isUiLocale(rawLocale) ? rawLocale : DEFAULT_UI_LOCALE);
   const [loyalty, setLoyalty] = React.useState<LoyaltyBalance | null>(null);
@@ -237,6 +241,7 @@ export function AccountView({
           meta={t('home.addressesMeta')}
           href={`${base}/account/addresses`}
         />
+        {savedCards && <Row icon={CreditCard} label={tp('cards.navLabel')} href={`${base}/account/cards`} />}
         <Row
           icon={Award}
           label={t('sections.loyalty')}

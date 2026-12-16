@@ -7,7 +7,8 @@
 // JSON text rather than objects because the database only ever holds JSON: each row is what a
 // branch's settings can be, read the same way by JSON.parse and by ::jsonb.
 //
-// Test data only: index.ts does not import it, so it is not part of the deployed function.
+// Test data only: index.ts does not import it, so it is not part of the deployed function. The
+// per-order tables (ORDER_LEAD_CASES, GROUP_PREP_CASES) are at the end.
 
 export const KITCHEN_LEAD_CASES: ReadonlyArray<readonly [label: string, settings: string, lead: number]> = [
   // The rule: Prep time plus busy mode, at most a week.
@@ -68,4 +69,46 @@ export const KITCHEN_LEAD_CASES: ReadonlyArray<readonly [label: string, settings
   ['a number', '5', 15],
   ['a string', '"x"', 15],
   ['a boolean', 'true', 15],
+];
+
+// orderLeadMin and private.order_lead_min: an order's own prep time (orders.prep_minutes, an
+// integer column: a number or null) and its branch's settings -> minutes before its booked time it
+// goes to the kitchen. supabase/tests/kitchen_release_stock.sql carries the same rows, in order
+// (packages/shared/src/utils/kitchen-lead.test.ts checks that).
+export const ORDER_LEAD_CASES: ReadonlyArray<
+  readonly [label: string, prepMinutes: number | null, settings: string, lead: number]
+> = [
+  ['no prep time: the branch lead', null, '{}', 15],
+  ['no prep time: the branch lead, busy mode included', null, '{"prep_time_min": 20, "busy_extra_prep_min": 10}', 30],
+  ['prep 30 replaces the branch lead', 30, '{}', 30],
+  ['prep 30 replaces busy mode too', 30, '{"prep_time_min": 20, "busy_extra_prep_min": 10}', 30],
+  ['prep 0: at the booked time', 0, '{"prep_time_min": 20}', 0],
+  ['prep 10080, a week', 10080, '{}', 10080],
+  ['prep 10081: the branch lead', 10081, '{"prep_time_min": 20}', 20],
+  ['prep -1: the branch lead', -1, '{"prep_time_min": 20, "busy_extra_prep_min": 5}', 25],
+  ['prep 45 on settings that are not an object', 45, 'null', 45],
+  ['no prep time on settings that are not an object', null, '[]', 15],
+];
+
+// groupPrepMinutes (TypeScript only: place-order stores its answer in orders.prep_minutes):
+// settings, portions -> a big order's prep time, or null (the branch lead).
+export const GROUP_PREP_CASES: ReadonlyArray<
+  readonly [label: string, settings: string, portions: number, prep: number | null]
+> = [
+  ['10 portions is not a big order', '{}', 10, null],
+  ['no portions', '{}', 0, null],
+  ['11 portions: lead 15 plus 15', '{}', 11, 30],
+  ['11 portions at prep 20 plus busy 10: 30 plus 15', '{"prep_time_min": 20, "busy_extra_prep_min": 10}', 11, 45],
+  ['500 portions at prep 20', '{"prep_time_min": 20}', 500, 35],
+  ['custom extra 30', '{"large_order_extra_min": 30}', 11, 45],
+  ['extra 0', '{"large_order_extra_min": 0}', 11, 15],
+  ['extra 240', '{"large_order_extra_min": 240}', 11, 255],
+  ['extra 300 is clamped to 240', '{"large_order_extra_min": 300}', 11, 255],
+  ['extra -5 is clamped to 0', '{"large_order_extra_min": -5}', 11, 15],
+  ['extra 7.5: the default', '{"large_order_extra_min": 7.5}', 11, 30],
+  ['extra "30": the default', '{"large_order_extra_min": "30"}', 11, 30],
+  ['extra null: the default', '{"large_order_extra_min": null}', 11, 30],
+  ['extra true: the default', '{"large_order_extra_min": true}', 11, 30],
+  ['a week of prep plus the extra is capped at a week', '{"prep_time_min": 10080}', 11, 10080],
+  ['settings that are not an object', 'null', 11, 30],
 ];

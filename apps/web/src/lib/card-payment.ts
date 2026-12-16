@@ -54,6 +54,20 @@ export function toCents(amount: number): number {
 export interface CardConfig {
   publishable_key: string;
   stripe_account: string;
+  /** The restaurant has saved cards (demo store only for now). Absent from an older function. */
+  saved_cards?: boolean;
+  /** Redisplays the diner's saved cards in the Payment Element; null without one on this account. */
+  customer_session_client_secret?: string | null;
+}
+
+/** One saved card on the branch's account, as the `cards` action lists it. */
+export interface SavedCard {
+  id: string;
+  brand: string | null;
+  last4: string | null;
+  exp_month: number | null;
+  exp_year: number | null;
+  expired: boolean;
 }
 
 /** The answer to "take the payment for this order". */
@@ -110,9 +124,44 @@ export function fetchCardConfig(branchId: string): Promise<CardConfig> {
   return callPaymentFunction<CardConfig>({ action: 'config', branch_id: branchId });
 }
 
-/** Create (or get back) the PaymentIntent for an order's card payment. Idempotent server side. */
-export function startCardPayment(orderId: string): Promise<CardIntent> {
-  return callPaymentFunction<CardIntent>({ order_id: orderId });
+/**
+ * Create (or get back) the PaymentIntent for an order's card payment. Idempotent server side.
+ * `save_card` is sent only when ticked, so every other request is exactly today's.
+ */
+export function startCardPayment(orderId: string, opts?: { saveCard?: boolean }): Promise<CardIntent> {
+  return callPaymentFunction<CardIntent>({ order_id: orderId, ...(opts?.saveCard ? { save_card: true } : {}) });
+}
+
+/** The diner's active saved cards on the branch's account. */
+export async function listSavedCards(branchId: string): Promise<SavedCard[]> {
+  const res = await callPaymentFunction<{ cards?: SavedCard[] }>({ action: 'cards', branch_id: branchId });
+  return Array.isArray(res.cards) ? res.cards : [];
+}
+
+const CARD_BRANDS: Record<string, string> = {
+  amex: 'American Express',
+  diners: 'Diners Club',
+  discover: 'Discover',
+  eftpos_au: 'eftpos',
+  jcb: 'JCB',
+  mastercard: 'Mastercard',
+  unionpay: 'UnionPay',
+  visa: 'Visa',
+};
+
+/** Stripe's card brand code as people write it ("visa" → "Visa"); an unknown code as it came. */
+export function cardBrandLabel(brand: string | null | undefined): string {
+  if (!brand) return '';
+  return CARD_BRANDS[brand] ?? brand.charAt(0).toUpperCase() + brand.slice(1);
+}
+
+/** Take a saved card off file. Throws `card_payment_failed:409:…card_in_use…` while a schedule needs it. */
+export async function removeSavedCard(branchId: string, savedPaymentMethodId: string): Promise<void> {
+  await callPaymentFunction<{ ok: true }>({
+    action: 'detach_card',
+    branch_id: branchId,
+    saved_payment_method_id: savedPaymentMethodId,
+  });
 }
 
 /** Ask Stripe, through the server, where the order's payment stands. Records a success. */
@@ -155,6 +204,9 @@ export function cardRefusalKey(code: string | null): string {
       return 'tooSmall';
     case 'payment_in_progress':
       return 'inProgress';
+    // A split or scheduled order: payments.order.useLink, not a key under tracking.cardPayment.errors.
+    case 'payment_plan_order':
+      return 'useLink';
     default:
       return 'generic';
   }

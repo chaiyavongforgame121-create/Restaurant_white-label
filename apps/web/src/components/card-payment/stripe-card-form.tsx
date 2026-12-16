@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useTranslations } from 'next-intl';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import type {
   PaymentIntentResult,
@@ -30,6 +31,8 @@ export interface CardFormApi {
    * redirect-based method leaves for its bank or wallet page and comes back to `returnUrl`.
    */
   confirm(clientSecret: string | null, returnUrl: string): Promise<PaymentIntentResult>;
+  /** The diner ticked "Save this card" (only with `saveOption`); read at the tap, not captured. */
+  readonly saveCard: boolean;
 }
 
 export type CardFormState = 'loading' | 'ready' | 'failed';
@@ -42,6 +45,14 @@ interface Props {
   amountCents?: number;
   /** Intent mode (the order page's retry): the PaymentIntent's client secret. */
   clientSecret?: string;
+  /** Deferred mode: must equal the intent's capture_method ('manual' for a card hold). */
+  captureMethod?: 'automatic' | 'manual';
+  /** Redisplays the diner's saved cards (a Customer Session made by the payment function). */
+  customerSessionClientSecret?: string | null;
+  /** Deferred mode: the card is kept for later charges (a pay link that must save it). */
+  setupFutureUsage?: 'off_session' | null;
+  /** Offers the "Save this card" checkbox under the form. */
+  saveOption?: { storefront: string } | null;
   onApi: (api: CardFormApi | null) => void;
   onStateChange?: (state: CardFormState) => void;
 }
@@ -60,6 +71,10 @@ export function StripeCardForm({
   locale,
   amountCents,
   clientSecret,
+  captureMethod,
+  customerSessionClientSecret,
+  setupFutureUsage,
+  saveOption,
   onApi,
   onStateChange,
 }: Props) {
@@ -92,11 +107,16 @@ export function StripeCardForm({
     [mode],
   );
 
+  // Saved-card options are added only when set, so every other form gets exactly today's options.
+  const saved = React.useMemo(
+    () => (customerSessionClientSecret ? { customerSessionClientSecret } : {}),
+    [customerSessionClientSecret],
+  );
   const options = React.useMemo<StripeElementsOptions>(
     () =>
       clientSecret
         ? // The PaymentIntent already lists its payment methods (card only); the form follows it.
-          { clientSecret, locale: stripeLocale(locale), appearance }
+          { clientSecret, locale: stripeLocale(locale), appearance, ...saved }
         : {
             mode: 'payment',
             // Stripe shows the amount in wallet sheets. A card order under 50 cents is refused by
@@ -110,8 +130,11 @@ export function StripeCardForm({
             paymentMethodTypes: [...CARD_PAYMENT_METHOD_TYPES],
             locale: stripeLocale(locale),
             appearance,
+            ...(captureMethod ? { captureMethod } : {}),
+            ...(setupFutureUsage ? { setupFutureUsage } : {}),
+            ...saved,
           },
-    [clientSecret, amountCents, locale, appearance],
+    [clientSecret, amountCents, locale, appearance, captureMethod, setupFutureUsage, saved],
   );
 
   return (
@@ -119,6 +142,7 @@ export function StripeCardForm({
       <FormBridge
         stripeAccount={stripeAccount}
         deferred={!clientSecret}
+        saveOption={!clientSecret ? (saveOption ?? null) : null}
         onApi={onApi}
         onStateChange={onStateChange}
       />
@@ -129,16 +153,20 @@ export function StripeCardForm({
 function FormBridge({
   stripeAccount,
   deferred,
+  saveOption,
   onApi,
   onStateChange,
 }: {
   stripeAccount: string;
   deferred: boolean;
+  saveOption: { storefront: string } | null;
   onApi: (api: CardFormApi | null) => void;
   onStateChange?: (state: CardFormState) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
+  const [save, setSave] = React.useState(false);
+  const saveRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!stripe || !elements) {
@@ -147,6 +175,9 @@ function FormBridge({
     }
     onApi({
       stripeAccount,
+      get saveCard() {
+        return saveRef.current;
+      },
       submit: async () => {
         const result = await elements.submit();
         return result.error ? { error: result.error } : {};
@@ -169,16 +200,60 @@ function FormBridge({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stripe, elements, stripeAccount, deferred]);
 
+  // The intent is made with the same setup_future_usage (startCardPayment's saveCard); Stripe
+  // refuses a confirm where the two differ.
+  const toggleSave = (checked: boolean) => {
+    saveRef.current = checked;
+    setSave(checked);
+    void elements?.update({ setupFutureUsage: checked ? 'off_session' : null });
+  };
+
   return (
-    <PaymentElement
-      options={{ layout: 'tabs' }}
-      onReady={() => onStateChange?.('ready')}
-      onLoadError={(event) => {
-        // The account cannot take this payment (restricted since the page loaded), or Stripe
-        // refused the key. Logged for us; the page offers the other methods.
-        console.error('stripe_payment_element_load_error', event.error?.type, event.error?.code);
-        onStateChange?.('failed');
-      }}
-    />
+    <>
+      <PaymentElement
+        options={{ layout: 'tabs' }}
+        onReady={() => onStateChange?.('ready')}
+        onLoadError={(event) => {
+          // The account cannot take this payment (restricted since the page loaded), or Stripe
+          // refused the key. Logged for us; the page offers the other methods.
+          console.error('stripe_payment_element_load_error', event.error?.type, event.error?.code);
+          onStateChange?.('failed');
+        }}
+      />
+      {saveOption && <SaveCardOption storefront={saveOption.storefront} checked={save} disabled={!elements} onChange={toggleSave} />}
+    </>
+  );
+}
+
+function SaveCardOption({
+  storefront,
+  checked,
+  disabled,
+  onChange,
+}: {
+  storefront: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const t = useTranslations('payments.save');
+  const hintId = React.useId();
+  return (
+    <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+      <input
+        type="checkbox"
+        className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={hintId}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="font-medium">{t('label', { storefront })}</span>
+        <span id={hintId} className="block text-xs text-muted-foreground">
+          {t('hint')}
+        </span>
+      </span>
+    </label>
   );
 }

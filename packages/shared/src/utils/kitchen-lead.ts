@@ -48,3 +48,39 @@ export function kitchenLeadMin(settings: unknown): number {
   // `+ 0` turns a -0 (JSON "-0") into 0, which is what the SQL resolver returns for it.
   return Math.min(prep + busy, KITCHEN_MINUTES_MAX) + 0;
 }
+
+// Per-order prep time (migration 20261219110000_kitchen_release_stock): orders.prep_minutes
+// replaces the branch lead for that order, busy mode included (a big order's time is set on
+// purpose). SQL: private.order_lead_min, which the release job uses. All three run
+// ORDER_LEAD_CASES (supabase/functions/place-order/kitchen-lead.cases.ts).
+
+/** More than this many portions in one order is a big order (the board's badge, the extra prep). */
+export const LARGE_ORDER_PORTIONS = 10;
+
+/** A big order's extra prep minutes when the branch saved none (large_order_extra_min). */
+export const LARGE_ORDER_EXTRA_DEFAULT_MIN = 15;
+
+/** The most large_order_extra_min may add; a larger saved value is clamped to it. */
+const LARGE_ORDER_EXTRA_MAX_MIN = 240;
+
+/**
+ * Minutes before its booked time this order goes to the kitchen: its own prep time
+ * (orders.prep_minutes) when that is a whole number 0-10080, else its branch's kitchenLeadMin.
+ */
+export function orderLeadMin(prepMinutes: number | null | undefined, settings: unknown): number {
+  return isKitchenMinutes(prepMinutes) ? prepMinutes + 0 : kitchenLeadMin(settings);
+}
+
+/**
+ * Branch lead + large_order_extra_min (0-240, default 15) when portions > 10; null otherwise.
+ * A whole number is clamped into 0-240; anything else is the default. At most a week.
+ */
+export function groupPrepMinutes(settings: unknown, portions: number): number | null {
+  if (!(portions > LARGE_ORDER_PORTIONS)) return null;
+  const s = (settings !== null && typeof settings === 'object' ? settings : {}) as Record<string, unknown>;
+  const raw = s.large_order_extra_min;
+  const extra = typeof raw === 'number' && Number.isInteger(raw)
+    ? Math.min(Math.max(raw, 0), LARGE_ORDER_EXTRA_MAX_MIN)
+    : LARGE_ORDER_EXTRA_DEFAULT_MIN;
+  return Math.min(kitchenLeadMin(settings) + extra, KITCHEN_MINUTES_MAX) + 0;
+}

@@ -16,17 +16,29 @@
 //   { action: 'config', branch_id }
 //       Before any order exists. The checkout mounts Stripe's Payment Element in deferred-intent
 //       mode, which needs the publishable key and the branch's connected account up front.
-//       → 200 { publishable_key, stripe_account }        409 card_not_ready
+//       → 200 { publishable_key, stripe_account, saved_cards, customer_session_client_secret }
+//         409 card_not_ready
+//       saved_cards: the restaurant has the saved_cards feature (demo store only). The Customer
+//       Session (one Stripe call) is made only for a diner with an active, unexpired saved card on
+//       this account; null for everyone else, with no Stripe call.
 //
-//   { order_id }                     (action 'create', the default)
+//   { order_id, save_card? }         (action 'create', the default)
 //       Create — or hand out again — the PaymentIntent for the order's pending card payment.
 //       Idempotent: the same order and payment always get the same intent back, and a payment
-//       never gets a second one.
+//       never gets a second one. With saved_cards the intent names the diner's Stripe Customer
+//       (made on first save) and save_card: true keeps the card (setup_future_usage off_session).
 //       → 200 { state: 'awaiting', client_secret, publishable_key, stripe_account, amount, currency,
 //               payment_intent_id }        (amount in cents)
 //       → 200 { state: 'paid' | 'processing', payment_intent_id }  Stripe has the money or is taking it
 //       → 409 already_paid | order_not_payable | not_awaiting_card_payment | payment_window_expired
-//             | card_not_ready | payment_mismatch | payment_in_progress        400 amount_too_small
+//             | card_not_ready | payment_mismatch | payment_in_progress | payment_plan_order
+//         400 amount_too_small
+//       payment_plan_order: a split or scheduled order is paid by its pay links or the group page.
+//
+//   { action: 'cards', branch_id }   → 200 { cards: [{ id, brand, last4, exp_month, exp_year, expired }] }
+//       The diner's active saved cards on the branch's account. No Stripe call. 403 without saved_cards.
+//   { action: 'detach_card', saved_payment_method_id }
+//       → 200 { ok: true }   404 card_not_found   409 card_in_use (a payment schedule charges it)
 //
 //   { action: 'status', order_id }
 //       Re-read the order's PaymentIntent from Stripe, server side, and apply it through
@@ -42,7 +54,8 @@
 // stripe_not_configured. Deployed with verify_jwt on or off alike: the diner's JWT is checked here.
 //
 // Pure decisions live in ./logic.ts, pinned by apps/web/src/lib/card-payment-edge.test.ts. A
-// Management API / MCP deploy passes logic.ts and _shared/entitlements.ts with this file.
+// Management API / MCP deploy passes logic.ts, _shared/entitlements.ts, _shared/stripe-payments.ts,
+// _shared/stripe-connect.ts, _shared/stripe-stub.ts and _shared/payment-policy.ts with this file.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
@@ -52,21 +65,31 @@ import {
   featureNotEntitledBody,
   loadEntitlements,
 } from '../_shared/entitlements.ts';
+import { stripeKeyMode, stripeRequest } from '../_shared/stripe-connect.ts';
+import { detachCard, ensureCustomer, PaymentsError, type PaymentsDeps } from '../_shared/stripe-payments.ts';
 import {
   accountReady,
+  cardExpired,
   cardPaymentRefusal,
+  customerSessionParams,
   decideExistingIntent,
   dinerStateAfterApply,
   failureCode,
   GATE_STATUS,
+  intentUpdateParams,
+  needsIntentUpdate,
   PAYMENT_INTENT_ID,
   paymentIntentIdempotencyKey,
   paymentIntentParams,
+  savedCardView,
   STRIPE_ACCOUNT_ID,
+  stripeForm,
   toCents,
   type AppliedIntent,
   type ExpectedCharge,
+  type IntentSaveWant,
   type IntentSnapshot,
+  type SavedCardRow,
 } from './logic.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -97,6 +120,7 @@ interface OrderRow {
   awaiting_payment: boolean | null;
   created_at: string;
   source: string | null;
+  payment_plan: string | null;
 }
 
 interface PaymentRow {
@@ -114,7 +138,13 @@ interface AccountRow {
   charges_enabled: boolean | null;
 }
 
-type Intent = IntentSnapshot & { client_secret?: string };
+type Intent = IntentSnapshot & { client_secret?: string; customer?: unknown; setup_future_usage?: string | null };
+
+/** The signed-in diner, as far as this function needs them. */
+interface Diner {
+  id: string;
+  email: string | null;
+}
 
 type StripeResult = { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: Record<string, unknown> };
 
@@ -174,14 +204,14 @@ Deno.serve(async (req: Request) => {
   const publishableKey = Deno.env.get('STRIPE_PUBLISHABLE_KEY');
   if (!secretKey || !publishableKey) return json(503, { error: 'stripe_not_configured' });
 
-  let body: { action?: unknown; order_id?: unknown; branch_id?: unknown };
+  let body: { action?: unknown; order_id?: unknown; branch_id?: unknown; save_card?: unknown; saved_payment_method_id?: unknown };
   try {
     body = await req.json();
   } catch {
     return json(400, { error: 'invalid_json' });
   }
   const action = body.action === undefined ? 'create' : body.action;
-  if (action !== 'create' && action !== 'status' && action !== 'config') {
+  if (action !== 'create' && action !== 'status' && action !== 'config' && action !== 'cards' && action !== 'detach_card') {
     return json(400, { error: 'invalid_action' });
   }
 
@@ -200,7 +230,49 @@ Deno.serve(async (req: Request) => {
     // A new order needs the restaurant to be paid up, as place-order asks it.
     const ent = await loadEntitlements(admin, { branchId });
     if (!edgeHasFeature(ent, 'card_payment')) return json(403, featureNotEntitledBody('card_payment'));
-    return json(200, { publishable_key: publishableKey, stripe_account: account.stripe_account_id });
+    const savedCards = edgeHasFeature(ent, 'saved_cards');
+    return json(200, {
+      publishable_key: publishableKey,
+      stripe_account: account.stripe_account_id,
+      saved_cards: savedCards,
+      customer_session_client_secret: savedCards ? await customerSession(admin, secretKey, user.id, account.stripe_account_id) : null,
+    });
+  }
+
+  if (action === 'cards') {
+    const branchId = typeof body.branch_id === 'string' ? body.branch_id : '';
+    if (!UUID.test(branchId)) return json(400, { error: 'branch_id_required' });
+    const ent = await loadEntitlements(admin, { branchId });
+    if (!edgeHasFeature(ent, 'saved_cards')) return json(403, featureNotEntitledBody('saved_cards'));
+    const acct = (await loadAccount(admin, branchId))?.stripe_account_id ?? null;
+    if (!acct || !STRIPE_ACCOUNT_ID.test(acct)) return json(200, { cards: [] });
+    const { data, error } = await admin
+      .from('saved_payment_methods')
+      .select('id, brand, last4, exp_month, exp_year')
+      .eq('user_id', user.id)
+      .eq('stripe_account_id', acct)
+      .is('detached_at', null)
+      .order('created_at', { ascending: false });
+    if (error) {
+      console.error('saved_cards_read_failed', { detail: error.message });
+      return json(500, { error: 'cards_read_failed' });
+    }
+    const now = Date.now();
+    return json(200, { cards: ((data ?? []) as SavedCardRow[]).map((r) => savedCardView(r, now)) });
+  }
+
+  if (action === 'detach_card') {
+    // Not gated on saved_cards: a diner can always take their card back off file.
+    const id = typeof body.saved_payment_method_id === 'string' ? body.saved_payment_method_id : '';
+    if (!UUID.test(id)) return json(400, { error: 'saved_payment_method_id_required' });
+    try {
+      const result = await detachCard(cardDeps(admin, secretKey), { userId: user.id, savedPaymentMethodId: id });
+      if (result === 'not_found') return json(404, { error: 'card_not_found' });
+      if (result === 'card_in_use') return json(409, { error: 'card_in_use' });
+      return json(200, { ok: true });
+    } catch (err) {
+      return paymentsErrorResponse('detach_card_failed', err);
+    }
   }
 
   const orderId = typeof body.order_id === 'string' ? body.order_id : '';
@@ -209,11 +281,96 @@ Deno.serve(async (req: Request) => {
   const loaded = await loadDinerOrder(admin, orderId, user.id);
   if (!loaded) return json(404, { error: 'order_not_found' });
   const { order, payment } = loaded;
+  // A split or scheduled order has several payments, each paid by its own link or the group page.
+  if (order.payment_plan) return json(409, { error: 'payment_plan_order' });
   const account = await loadAccount(admin, order.branch_id);
 
   if (action === 'status') return await handleStatus(admin, secretKey, order, payment, account);
-  return await handleCreate(admin, secretKey, publishableKey, order, payment, account);
+  const diner: Diner = { id: user.id, email: user.email ?? null };
+  return await handleCreate(admin, secretKey, publishableKey, order, payment, account, diner, body.save_card === true);
 });
+
+/**
+ * Stripe for the money core's library calls (customers, detach), always the real API with this
+ * function's key: the rest of this function talks to the real Stripe, and a stub customer would
+ * not exist there.
+ */
+function cardDeps(admin: SupabaseClient, secretKey: string): PaymentsDeps {
+  return { admin, secretKey, call: stripeRequest, nowMs: () => Date.now(), mode: stripeKeyMode(secretKey) ?? 'live' };
+}
+
+function paymentsErrorResponse(what: string, err: unknown): Response {
+  console.error(what, err instanceof Error ? err.message : err);
+  if (err instanceof PaymentsError) return json(err.status, { error: err.code });
+  return json(500, { error: 'internal_error' });
+}
+
+/**
+ * The Customer Session that redisplays the diner's saved cards, or null: no saved card that can be
+ * used on this account means no Stripe call. Any failure is also null; the checkout then works as
+ * for a diner without saved cards.
+ */
+async function customerSession(admin: SupabaseClient, secretKey: string, userId: string, account: string): Promise<string | null> {
+  const { data: cards, error } = await admin
+    .from('saved_payment_methods')
+    .select('stripe_customer_row_id, exp_month, exp_year')
+    .eq('user_id', userId)
+    .eq('stripe_account_id', account)
+    .is('detached_at', null);
+  const now = Date.now();
+  const usable = ((cards ?? []) as { stripe_customer_row_id: string; exp_month: number | null; exp_year: number | null }[])
+    .find((c) => !cardExpired(c.exp_month, c.exp_year, now));
+  if (error || !usable) return null;
+  const { data: cus } = await admin
+    .from('stripe_customers')
+    .select('stripe_customer_id')
+    .eq('id', usable.stripe_customer_row_id)
+    .eq('user_id', userId)
+    .maybeSingle();
+  const customerId = (cus as { stripe_customer_id: string } | null)?.stripe_customer_id;
+  if (!customerId) return null;
+  // A session lives 30 minutes; one per customer per 10 minutes, the key createCustomerSession uses.
+  const res = await stripeApi(
+    secretKey,
+    account,
+    'POST',
+    '/v1/customer_sessions',
+    stripeForm(customerSessionParams(customerId)),
+    `favornoms-cuss:${customerId}:${Math.floor(Date.now() / 600_000)}`,
+  );
+  if (!res.ok) {
+    console.error('customer_session_failed', { status: res.status, code: res.error.code });
+    return null;
+  }
+  return typeof res.data.client_secret === 'string' ? res.data.client_secret : null;
+}
+
+/**
+ * What the diner's intent should say about saving. Without saved_cards: nothing, exactly today's
+ * intent. With it: the diner's Stripe Customer on this account when one exists (so a redisplayed
+ * card can pay), made now when they ticked "Save this card".
+ */
+async function saveWant(
+  admin: SupabaseClient,
+  secretKey: string,
+  diner: Diner,
+  account: string,
+  savedCards: boolean,
+  saveCard: boolean,
+): Promise<IntentSaveWant> {
+  if (!savedCards) return { customer: null, saveCard: false };
+  if (saveCard) {
+    const { customerId } = await ensureCustomer(cardDeps(admin, secretKey), { userId: diner.id, account, email: diner.email, name: null });
+    return { customer: customerId, saveCard: true };
+  }
+  const { data } = await admin
+    .from('stripe_customers')
+    .select('stripe_customer_id')
+    .eq('user_id', diner.id)
+    .eq('stripe_account_id', account)
+    .maybeSingle();
+  return { customer: (data as { stripe_customer_id: string } | null)?.stripe_customer_id ?? null, saveCard: false };
+}
 
 /** The branch's connected account. Service role only: the table is never written by a client. */
 async function loadAccount(admin: SupabaseClient, branchId: string): Promise<AccountRow | null> {
@@ -244,7 +401,7 @@ async function loadDinerOrder(
 ): Promise<{ order: OrderRow; payment: PaymentRow | null } | null> {
   const { data: order } = await admin
     .from('orders')
-    .select('id, order_number, branch_id, customer_id, status, total, awaiting_payment, created_at, source')
+    .select('id, order_number, branch_id, customer_id, status, total, awaiting_payment, created_at, source, payment_plan')
     .eq('id', orderId)
     .maybeSingle();
   const o = order as OrderRow | null;
@@ -348,6 +505,26 @@ async function handleCreate(
   order: OrderRow,
   payment: PaymentRow | null,
   account: AccountRow | null,
+  diner: Diner,
+  saveCardAsked: boolean,
+): Promise<Response> {
+  try {
+    return await createIntent(admin, secretKey, publishableKey, order, payment, account, diner, saveCardAsked);
+  } catch (err) {
+    // ensureCustomer (saved cards only) is the one call here that throws.
+    return paymentsErrorResponse('create_intent_failed', err);
+  }
+}
+
+async function createIntent(
+  admin: SupabaseClient,
+  secretKey: string,
+  publishableKey: string,
+  order: OrderRow,
+  payment: PaymentRow | null,
+  account: AccountRow | null,
+  diner: Diner,
+  saveCardAsked: boolean,
 ): Promise<Response> {
   const refusal = cardPaymentRefusal({ order, payment, account, nowMs: Date.now() });
   if (refusal) return json(GATE_STATUS[refusal], { error: refusal, ...(refusal === 'already_paid' ? { state: 'paid' } : {}) });
@@ -359,6 +536,9 @@ async function handleCreate(
   // agreed to take.
   const ent = await loadEntitlements(admin, { branchId: order.branch_id });
   if (!edgeOwnsFeature(ent, 'card_payment')) return json(403, featureNotEntitledBody('card_payment'));
+  // Saving a card is new work, so it needs the restaurant paid up (edgeHasFeature).
+  const savedCards = edgeHasFeature(ent, 'saved_cards');
+  const saveCard = savedCards && saveCardAsked;
 
   const cents = toCents(order.total)!;
   // The payment row was written by place-order with the order's total. If the two ever disagree,
@@ -385,8 +565,26 @@ async function handleCreate(
     }
     const pi = got.data as unknown as Intent;
     switch (decideExistingIntent(pi, expected)) {
-      case 'reuse':
-        return json(200, clientSecretBody(pi, publishableKey, onAccount, cents));
+      case 'reuse': {
+        // The diner may have ticked or unticked "Save this card" since this intent was made; Stripe
+        // refuses a confirm whose saving differs from the Payment Element's.
+        const want = await saveWant(admin, secretKey, diner, onAccount, savedCards, saveCard);
+        if (!needsIntentUpdate(pi, want)) return json(200, clientSecretBody(pi, publishableKey, onAccount, cents));
+        const updated = await stripeApi(
+          secretKey,
+          onAccount,
+          'POST',
+          `/v1/payment_intents/${encodeURIComponent(pi.id)}`,
+          intentUpdateParams(want),
+          // Per request: a toggle back to an earlier state must be applied again, not replayed.
+          `favornoms-pi-update:${payment.id}:${crypto.randomUUID()}`,
+        );
+        if (!updated.ok) {
+          console.error('stripe_update_failed', { payment_intent: pi.id, status: updated.status, code: updated.error.code });
+          return json(502, { error: 'stripe_error', stripe_code: updated.error.code ?? null });
+        }
+        return json(200, clientSecretBody(updated.data as unknown as Intent, publishableKey, onAccount, cents));
+      }
       case 'succeeded': {
         const applied = await applyIntent(admin, onAccount, got.data);
         return json(200, { state: dinerStateAfterApply(pi, applied), payment_intent_id: pi.id });
@@ -407,6 +605,7 @@ async function handleCreate(
   }
 
   const stripeAccount = account.stripe_account_id;
+  const want = await saveWant(admin, secretKey, diner, stripeAccount, savedCards, saveCard);
   const created = await stripeApi(
     secretKey,
     stripeAccount,
@@ -418,6 +617,8 @@ async function handleCreate(
       orderNumber: order.order_number,
       paymentId: payment.id,
       branchId: order.branch_id,
+      customer: want.customer,
+      saveCard: want.saveCard,
     }),
     paymentIntentIdempotencyKey(payment.id, stripeAccount),
   );

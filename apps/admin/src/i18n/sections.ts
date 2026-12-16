@@ -17,8 +17,9 @@ export const ROOT_NAMESPACES = [
 /** app/b/[branchId]/layout.tsx: the back office. */
 export const BACKOFFICE_NAMESPACES = [
   'branch', 'branchOps', 'brands', 'common', 'counter', 'customers', 'dashboard', 'deliveries',
-  'drivers', 'errors', 'hq', 'inventory', 'loyalty', 'marketing', 'menu', 'menuExtras', 'misc', 'orders',
-  'payouts', 'promos', 'qr', 'ratings', 'reports', 'settings', 'shell', 'staff', 'tables', 'timelog',
+  'drivers', 'errors', 'hq', 'inventory', 'loyalty', 'marketing', 'menu', 'menuExtras', 'menuImport', 'misc',
+  'orders', 'payouts', 'production', 'promos', 'qr', 'ratings', 'reports', 'settings', 'shell', 'signage',
+  'staff', 'tables', 'timelog',
 ] as const;
 
 /** app/kitchen/[branchId]/layout.tsx: the kitchen board. */

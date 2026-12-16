@@ -1,0 +1,122 @@
+{
+  "title": "Screens",
+  "subtitle": "Show your menu, deals and photos on TVs in your restaurant.",
+  "locked": "Screens aren't on for this restaurant.",
+  "switch": {
+    "label": "Show content on this branch's screens",
+    "offHint": "While this is off, screens show a paused page.",
+    "ownerOnly": "Only the owner or an admin can change this."
+  },
+  "screens": {
+    "count": "{count} of {max} screens",
+    "add": "Add screen",
+    "empty": "No screens yet.",
+    "online": "Online",
+    "offline": "Offline",
+    "lastSeen": "Last seen {time}",
+    "playlist": "Playlist",
+    "noPlaylist": "No playlist (shows your logo)",
+    "orientation": "Orientation",
+    "landscape": "Landscape",
+    "portrait": "Portrait (TV on its side)",
+    "language": "Language on screen",
+    "rename": "Rename",
+    "remove": "Remove",
+    "removeConfirm": "Remove {name}? The TV goes back to showing a pairing code."
+  },
+  "add": {
+    "title": "Add a screen",
+    "step1": "On the TV, open {url} in Fully Kiosk Browser.",
+    "step2": "Type the 6-digit code shown on the TV.",
+    "code": "Code",
+    "name": "Screen name",
+    "namePlaceholder": "Counter TV",
+    "submit": "Pair screen",
+    "devices": "Works on Google TV and Android TV with Fully Kiosk Browser. Turn on \"Keep screen on\" in its settings."
+  },
+  "playlists": {
+    "title": "Playlists",
+    "new": "New playlist",
+    "namePrompt": "Playlist name",
+    "empty": "No playlists yet.",
+    "slides": "{count, plural, one {# slide} other {# slides}}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteConfirm": "Delete {name}? Screens playing it will show your logo."
+  },
+  "slides": {
+    "add": "Add slide",
+    "kind": {
+      "menu_board": "Menu board",
+      "promo": "Promotion",
+      "image": "Image",
+      "youtube": "YouTube video"
+    },
+    "duration": "Show for (seconds)",
+    "seconds": "{count} s",
+    "days": "Days",
+    "allDay": "All day",
+    "from": "From",
+    "to": "To",
+    "active": "Show this slide",
+    "onNow": "On now",
+    "offNow": "Not now",
+    "everyDay": "Every day",
+    "save": "Save",
+    "delete": "Delete slide",
+    "deleteConfirm": "Delete this slide?",
+    "empty": "No slides yet. Add a menu board to start.",
+    "updateNote": "Screens update within a minute.",
+    "drag": "Drag to reorder",
+    "moveUp": "Move up",
+    "moveDown": "Move down"
+  },
+  "board": {
+    "title": "Heading (optional)",
+    "categories": "Categories",
+    "allCategories": "All categories",
+    "columns": "Columns",
+    "showImages": "Show photos",
+    "showDescriptions": "Show descriptions",
+    "showCalories": "Show calories",
+    "caloriesHint": "Required on menu boards of chains with 20 or more locations. Adds the 2,000-calorie statement.",
+    "hideSoldOut": "Hide sold-out dishes",
+    "qr": "Show order QR code"
+  },
+  "promo": {
+    "title": "Headline",
+    "body": "Text",
+    "code": "Promo code to show",
+    "noCode": "None",
+    "codeHint": "The slide hides itself when the code ends."
+  },
+  "image": {
+    "upload": "Upload image",
+    "replace": "Replace image",
+    "remove": "Remove image",
+    "fit": "Fit",
+    "cover": "Fill the screen",
+    "contain": "Show the whole image",
+    "limit": "{count} of {max} images used"
+  },
+  "youtube": {
+    "url": "YouTube link",
+    "invalid": "That isn't a YouTube video link.",
+    "hint": "Plays muted. Use videos you own or that allow embedding. Skipped while the screen is offline."
+  },
+  "errors": {
+    "pairing_code_invalid": "That code is wrong or has expired. Check the TV for the current code.",
+    "signage_screen_limit": "Up to {max} screens per branch.",
+    "rate_limited": "Too many tries. Wait a few minutes.",
+    "image_upload": "The image couldn't be uploaded. You may have reached the image limit.",
+    "image_too_big": "That image is too large even after shrinking.",
+    "image_unreadable": "This browser can't open that file. Try a JPEG or PNG.",
+    "image_required": "Upload an image first.",
+    "name": "Use 1 to {max} characters.",
+    "title": "Add a headline of up to {max} characters.",
+    "duration": "Choose between {min} and {max} seconds.",
+    "days": "Pick at least one day.",
+    "time_window": "Set a start and an end time that are different.",
+    "generic": "Something went wrong. Try again."
+  }
+}

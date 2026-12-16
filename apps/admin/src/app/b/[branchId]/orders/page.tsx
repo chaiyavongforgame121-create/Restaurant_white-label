@@ -15,6 +15,7 @@ import {
 } from './_components/order-row';
 import type { OrderLine } from './_components/order-lines';
 import {
+  CARD_PAYMENT_COLUMNS,
   isStripeCardPayment,
   summarizeCardPaymentsByOrder,
   type CardPaymentRow,
@@ -202,11 +203,10 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       ? await Promise.all([
           // The dispute status alone, not all of gateway_metadata: a charge a dispute has taken back
           // has nothing left to refund, so it must not be flagged "Card not refunded" (card-refund.ts).
+          // Holds and payers come along, so an order with several payers is summed across all of them.
           supabase
             .from('payments')
-            .select(
-              'id, order_id, amount, status, method, gateway, gateway_charge_id, created_at, dispute_status:gateway_metadata->>dispute_status',
-            )
+            .select(CARD_PAYMENT_COLUMNS)
             .eq('branch_id', branchId)
             .eq('method', 'card')
             .in('order_id', orderIds),
@@ -226,7 +226,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   if (cardRes) {
     const { data: cardRows, error: cardErr } = cardRes;
     if (cardErr) console.error('[orders] card payments read failed', cardErr.message);
-    const stripeRows = ((cardRows ?? []) as CardPaymentRow[]).filter(isStripeCardPayment);
+    const stripeRows = ((cardRows ?? []) as unknown as CardPaymentRow[]).filter(isStripeCardPayment);
     if (stripeRows.length > 0) {
       const { data: refundRows, error: refundErr } = await supabase
         .from('payment_refunds')

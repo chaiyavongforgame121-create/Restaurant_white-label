@@ -13,15 +13,20 @@
 //                 here stays pinned to STRIPE_API_VERSION (basil). Every field the SQL reads from a
 //                 snapshot (PaymentIntent, Refund, Charge, Dispute) is the same in both; clover and
 //                 dahlia broke nothing in them. Account and refund state is re-read anyway.
-//   Events (14):
+//   Events (17):
 //     account.updated                       account.application.deauthorized
 //     payment_intent.succeeded              payment_intent.payment_failed
 //     payment_intent.canceled               payment_intent.processing
+//     payment_intent.amount_capturable_updated
 //     charge.refunded                       refund.created
 //     refund.updated                        refund.failed
 //     charge.dispute.created                charge.dispute.updated
 //     charge.dispute.closed                 charge.dispute.funds_withdrawn
+//     payment_method.detached               payment_method.automatically_updated
 //   (charge.refund.updated is handled too, but refund.updated already covers every refund.)
+//   The three money core events (docs/phase2/wave2-money-core.md §8.5: card holds and saved cards)
+//   are added by the owner in the Dashboard; until then holds and saved cards are only read back by
+//   the payments worker and the pay page.
 //   Secret: the endpoint's signing secret -> Supabase secret STRIPE_CONNECT_WEBHOOK_SECRET.
 //
 // Connected accounts are created with Accounts v2 (stripe-connect-onboard). Stripe still sends
@@ -63,6 +68,7 @@ import {
   stripeRequest,
   verifyStripeSignature,
 } from '../_shared/stripe-connect.ts';
+import { refreshIntent, syncPaymentMethod, type PaymentsDeps } from '../_shared/stripe-payments.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -89,7 +95,7 @@ interface ApplyIntentResult {
   order_id?: string;
   restaurant_id?: string | null;
   status?: string;
-  action?: 'refund_required' | null;
+  action?: 'refund_required' | 'hold_authorized' | 'cancel_hold' | null;
   reason?: string | null;
   refund_amount_cents?: number | null;
   /** Set when the payment was completed but a rule on the order refused its confirm. */
@@ -228,6 +234,58 @@ async function handle(admin: SupabaseClient, event: StripeEvent, account: string
       if (result.action === 'refund_required') {
         await refundLatePayment(admin, account, obj as { id: string }, result, secretKey);
       }
+      // A hold short of its row (a snapshot that is somehow still requires_capture): read it back,
+      // and refreshIntent cancels it with the payment's cancel key.
+      if (result.action === 'cancel_hold') await refreshIntent(webhookDeps(admin, secretKey), { intentId: String(obj.id), account });
+      if (event.type === 'payment_intent.succeeded') await syncSavedCard(admin, account, obj, secretKey);
+      return;
+    }
+
+    case 'payment_intent.amount_capturable_updated': {
+      // A card hold was authorized. The snapshot has no latest_charge (capture_before), so the intent
+      // is read back with it; a hold short of its row is cancelled inside refreshIntent.
+      const id = (obj as { id?: unknown }).id;
+      // Every hold made here carries metadata.payment_id; a restaurant's own holds cost no Stripe call.
+      const stamped = (obj.metadata as Record<string, unknown> | undefined)?.payment_id;
+      if (typeof id !== 'string' || typeof stamped !== 'string') return;
+      const applied = await refreshIntent(webhookDeps(admin, secretKey), { intentId: id, account });
+      if (!applied.ok && applied.error === 'account_mismatch') {
+        await logEvent(admin, 'stripe_connect.account_mismatch', 'error', 'a payment event came from an account the payment was not charged on', null, {
+          event_id: event.id,
+          account,
+          payment_intent: id,
+        });
+      }
+      return;
+    }
+
+    case 'payment_method.detached': {
+      const id = (obj as { id?: unknown }).id;
+      if (typeof id !== 'string') return;
+      const { error } = await admin
+        .from('saved_payment_methods')
+        .update({ detached_at: new Date().toISOString() })
+        .eq('stripe_payment_method_id', id)
+        .eq('stripe_account_id', account)
+        .is('detached_at', null);
+      if (error) throw new Error(`card detached: ${error.message}`);
+      return;
+    }
+
+    case 'payment_method.automatically_updated': {
+      // The card network replaced a saved card's number or expiry. Only cards saved here are read
+      // back; a card the restaurant keeps for its own customers is not ours to look at.
+      const id = (obj as { id?: unknown }).id;
+      if (typeof id !== 'string') return;
+      const { data, error } = await admin
+        .from('saved_payment_methods')
+        .select('id')
+        .eq('stripe_payment_method_id', id)
+        .eq('stripe_account_id', account)
+        .limit(1);
+      if (error) throw new Error(`card lookup: ${error.message}`);
+      if (!data?.length) return;
+      await syncPaymentMethod(webhookDeps(admin, secretKey), { account, paymentMethodId: id, consentVersion: null, consentAt: null, scheduleId: null });
       return;
     }
 
@@ -384,6 +442,43 @@ function warnMismatch(admin: SupabaseClient, event: StripeEvent, account: string
       account,
     });
   }
+}
+
+/**
+ * The money core's library (_shared/stripe-payments.ts) on the real Stripe with this endpoint's key.
+ * Never the stub: these are real events about real objects.
+ */
+function webhookDeps(admin: SupabaseClient, secretKey: string): PaymentsDeps {
+  return { admin, secretKey, call: stripeRequest, nowMs: () => Date.now(), mode: stripeKeyMode(secretKey) ?? 'live' };
+}
+
+/**
+ * A paid intent that asked to keep its card (setup_future_usage): store the card for its owner.
+ * Only for a Stripe Customer made here; a restaurant's own saved cards on its account are not ours.
+ * Consent is the version the intent carried (checkout checkbox or schedule agreement), at the time
+ * the intent was made.
+ */
+async function syncSavedCard(admin: SupabaseClient, account: string, pi: Record<string, unknown>, secretKey: string) {
+  const customer = typeof pi.customer === 'string' ? pi.customer : null;
+  const paymentMethod = typeof pi.payment_method === 'string' ? pi.payment_method : null;
+  if (!pi.setup_future_usage || !customer || !paymentMethod) return;
+  const { data: known, error } = await admin
+    .from('stripe_customers')
+    .select('id')
+    .eq('stripe_account_id', account)
+    .eq('stripe_customer_id', customer)
+    .limit(1);
+  if (error) throw new Error(`saved card owner: ${error.message}`);
+  if (!known?.length) return;
+  const metadata = (pi.metadata ?? {}) as Record<string, unknown>;
+  const created = typeof pi.created === 'number' ? new Date(pi.created * 1000).toISOString() : null;
+  await syncPaymentMethod(webhookDeps(admin, secretKey), {
+    account,
+    paymentMethodId: paymentMethod,
+    consentVersion: typeof metadata.save_consent === 'string' ? metadata.save_consent : null,
+    consentAt: created,
+    scheduleId: typeof metadata.schedule_id === 'string' ? metadata.schedule_id : null,
+  });
 }
 
 /**

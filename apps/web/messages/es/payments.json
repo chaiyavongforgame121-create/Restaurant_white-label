@@ -1,0 +1,67 @@
+{
+  "pay": {
+    "title": "Pago",
+    "what": {
+      "deposit": "Depósito del pedido {orderNumber}",
+      "balance": "Saldo del pedido {orderNumber}",
+      "renewal": "Renovación",
+      "charge": "Pago del pedido {orderNumber}",
+      "hostSettlement": "Pedido en grupo {orderNumber}: importe pendiente",
+      "participantHold": "Tu parte del pedido en grupo"
+    },
+    "due": "Vence el {date}",
+    "timeLeft": "Tiempo restante: {time}",
+    "holdNote": "Ahora retenemos {amount} en tu tarjeta. Al cierre solo se cobra tu pedido y el resto se libera.",
+    "policyTitle": "Cancelación y reembolsos",
+    "policyTier": "Si cancelas con {days} días o más de antelación: se devuelve el {percent}%",
+    "policyNone": "Si cancelas con menos de {days} días: sin reembolso",
+    "processingDeduction": "Si cancelas, se retiene el {percent}% del reembolso por el procesamiento de la tarjeta.",
+    "agreePolicy": "Acepto estas condiciones de cancelación",
+    "saveRequired": "Guardaremos tu tarjeta para cobrar los {amount} restantes el {date} y para futuros pedidos en {storefront}. Puedes eliminarla en tu cuenta.",
+    "saveRequiredLater": "Guardaremos tu tarjeta para cobrar el resto de este pedido y para futuros pedidos en {storefront}. Puedes eliminarla en tu cuenta.",
+    "signInRequired": "Inicia sesión para pagar. El resto del pedido se cobrará a la tarjeta que uses.",
+    "signIn": "Iniciar sesión",
+    "name": "Tu nombre",
+    "email": "Correo para tu recibo",
+    "emailRequired": "Escribe tu correo para el recibo.",
+    "payButton": "Pagar {amount}",
+    "holdButton": "Retener {amount}",
+    "processing": "Procesando…",
+    "paid": "Pagado. ¡Gracias!",
+    "paidDetail": "Pagaste {amount} a {storefront}.",
+    "held": "Retención hecha. Se cobra al cierre.",
+    "expired": "Este enlace de pago ha caducado.",
+    "cancelled": "Este pago ya no es necesario.",
+    "notFound": "No encontramos este enlace de pago.",
+    "failed": "El pago no se completó. Prueba con otra tarjeta.",
+    "unavailable": "Los pagos con tarjeta no están disponibles ahora. Contacta con el restaurante.",
+    "error": "Algo salió mal. Inténtalo de nuevo.",
+    "tryAgain": "Reintentar",
+    "backToMenu": "Volver al menú"
+  },
+  "cards": {
+    "navLabel": "Tarjetas guardadas",
+    "title": "Tarjetas guardadas",
+    "signInPrompt": "Inicia sesión para ver y eliminar tus tarjetas guardadas.",
+    "empty": "Aún no tienes tarjetas guardadas. Marca «Guardar esta tarjeta» al pagar para añadir una.",
+    "ending": "{brand} terminada en {last4}",
+    "expires": "Vence {month}/{year}",
+    "expired": "Vencida",
+    "remove": "Eliminar",
+    "removeTitle": "¿Eliminar esta tarjeta?",
+    "removeBody": "Puedes volver a guardarla al pagar.",
+    "removeConfirm": "Eliminar tarjeta",
+    "cancel": "Cancelar",
+    "removed": "Tarjeta eliminada.",
+    "inUse": "Esta tarjeta paga un cobro programado, así que no se puede eliminar ahora. Contacta con el restaurante para cambiarla.",
+    "error": "Algo salió mal. Inténtalo de nuevo.",
+    "retry": "Reintentar"
+  },
+  "save": {
+    "label": "Guardar esta tarjeta para pagar más rápido en {storefront}",
+    "hint": "Puedes eliminarla cuando quieras desde tu cuenta."
+  },
+  "order": {
+    "useLink": "Este pedido se paga con un enlace de pago. Revisa tu correo o pregunta al organizador."
+  }
+}

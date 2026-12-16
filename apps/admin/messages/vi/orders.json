@@ -258,6 +258,16 @@
     "sentPending": "Stripe đã nhận yêu cầu hoàn {amount} và vẫn đang xử lý. Tiền sẽ về thẻ của khách khi Stripe xử lý xong.",
     "notRecordedYet": "Khoản hoàn sẽ hiện trên đơn trong vài phút, khi Stripe báo kết quả.",
     "retryRecord": "Ghi nhận trên đơn",
+    "payerFallback": "Khoản thanh toán {n}",
+    "hold": "Phần trong nhóm",
+    "guarantee": "Bảo lãnh của người chủ trì",
+    "holdLine": "Tạm giữ {amount}, chưa trừ tiền",
+    "holdReleaseNote": "Hủy đơn sẽ giải phóng các khoản tạm giữ, không mất phí.",
+    "feeNote": "Stripe giữ phí của khoản này (khoảng {fee}) kể cả khi hoàn tiền.",
+    "refundThis": "Hoàn tiền khoản này",
+    "refundAll": "Hoàn tất cả ({amount})",
+    "refundAllConfirm": "Hoàn tiền mọi khoản thanh toán bằng thẻ của đơn này ({amount}) và giải phóng các khoản tạm giữ?",
+    "partlyRefunded": "Đã hoàn {amount}, nhưng chưa hoàn được mọi khoản thanh toán bằng thẻ. Hãy thử lại để xem phần còn lại và lý do — không thẻ nào bị hoàn tiền hai lần.",
     "errors": {
       "generic": "Hoàn tiền không thành công. Chưa có tiền nào được hoàn. Vui lòng thử lại.",
       "authRequired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại. Chưa có tiền nào được hoàn.",
@@ -274,6 +284,7 @@
       "stripeDisputed": "Khách đã khiếu nại khoản thanh toán này với ngân hàng nên Stripe không hoàn tiền. Chưa có tiền nào được hoàn. Hãy phản hồi khiếu nại trong Stripe Dashboard của chi nhánh.",
       "stripeAlreadyRefunded": "Stripe cho biết khoản thanh toán này đã được hoàn toàn bộ. Không hoàn thêm tiền.",
       "stripeInsufficientFunds": "Số dư Stripe của chi nhánh không đủ để hoàn tiền. Chưa có tiền nào được hoàn. Hãy nạp thêm tiền trong Stripe Dashboard rồi thử lại.",
+      "paymentIdRequired": "Đơn này có nhiều khoản thanh toán bằng thẻ. Hãy chọn khoản cần hoàn.",
       "unreachable": "Không xác nhận được việc hoàn tiền với Stripe. Có thể đã hoàn hoặc chưa. Hãy nhấn nút lần nữa: thẻ sẽ không bị hoàn tiền hai lần."
     }
   }

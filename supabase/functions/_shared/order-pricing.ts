@@ -59,8 +59,14 @@ export interface OptionSelection {
   quantity: number;
 }
 
+/** Whose line it is in a group order (v12.2): only place-order's internal group mode sends these. */
+export interface GroupLineFields {
+  group_participant_id?: string;
+  recipient_name?: string;
+}
+
 /** A dish line as place-order is sent it. */
-export interface OrderItemLine {
+export interface OrderItemLine extends GroupLineFields {
   menu_item_id: string;
   quantity: number;
   notes?: string;
@@ -70,7 +76,7 @@ export interface OrderItemLine {
 }
 
 /** A combo line as place-order is sent it. Combos carry no options. */
-export interface OrderComboLine {
+export interface OrderComboLine extends GroupLineFields {
   combo_id: string;
   quantity: number;
   notes?: string;
@@ -127,6 +133,9 @@ export function lineKey(menuItemId: string, picks: Picks, notes?: string): strin
   return `${menuItemId}|${tokens.sort().join(',')}|${notes ?? ''}`;
 }
 
+/** The person part of a line's key; the same for every line of an ordinary order, so they fold as before. */
+const personKey = (l: GroupLineFields) => `|${l.group_participant_id ?? ''}|${l.recipient_name ?? ''}`;
+
 /**
  * One line per selection. The same dish with the same options (and units), in any order, and the
  * same note is ONE line on the bill, its quantities added: SET A added from the Happy Hour strip and
@@ -135,6 +144,10 @@ export function lineKey(menuItemId: string, picks: Picks, notes?: string): strin
  * The first line of a selection keeps its place. Each merged dish line carries its options both
  * ways: `modifier_selections`, and the distinct ids in `modifier_option_ids` (read by
  * optionNotOnItem and the option lookup).
+ *
+ * In a group order (v12.2) the person is part of the selection: two people's equal lines stay
+ * apart, one person's fold, and the merged line keeps group_participant_id and recipient_name. The
+ * clients' copy never sees those fields, so it keys without them.
  *
  * Lines must have passed picksOf; one that did not throws rather than lose its options.
  */
@@ -148,7 +161,7 @@ export function consolidateLines(
     const picks = picksOf(line);
     if (picks === 'invalid') throw new Error('consolidateLines: a line failed picksOf');
     const notes = lineNotes(line.notes);
-    const key = lineKey(line.menu_item_id, picks, notes);
+    const key = lineKey(line.menu_item_id, picks, notes) + personKey(line);
     const first = itemByKey.get(key);
     if (first) {
       first.quantity += line.quantity;
@@ -160,6 +173,8 @@ export function consolidateLines(
       notes,
       modifier_option_ids: [...picks.keys()],
       modifier_selections: [...picks].map(([option_id, quantity]) => ({ option_id, quantity })),
+      group_participant_id: line.group_participant_id,
+      recipient_name: line.recipient_name,
     };
     itemByKey.set(key, merged);
     outItems.push(merged);
@@ -168,13 +183,19 @@ export function consolidateLines(
   const comboByKey = new Map<string, OrderComboLine>();
   for (const cline of combos) {
     const notes = lineNotes(cline.notes);
-    const key = `combo:${cline.combo_id}|${notes ?? ''}`;
+    const key = `combo:${cline.combo_id}|${notes ?? ''}` + personKey(cline);
     const first = comboByKey.get(key);
     if (first) {
       first.quantity += cline.quantity;
       continue;
     }
-    const merged: OrderComboLine = { combo_id: cline.combo_id, quantity: cline.quantity, notes };
+    const merged: OrderComboLine = {
+      combo_id: cline.combo_id,
+      quantity: cline.quantity,
+      notes,
+      group_participant_id: cline.group_participant_id,
+      recipient_name: cline.recipient_name,
+    };
     comboByKey.set(key, merged);
     outCombos.push(merged);
   }
@@ -259,7 +280,7 @@ export interface CoreGroup {
   selection_type: 'single' | 'multiple';
   is_required: boolean;
   min_select: number;
-  /** null reads as 1, as listItemModifierGroups reads it. */
+  /** null reads as 1, as listBranchModifierTree (packages/database/src/queries/menu.ts) reads it. */
   max_select: number | null;
   free_quantity: number;
   /** Active options only, in position order. */
@@ -311,11 +332,16 @@ const checkOrder = (groups: readonly CoreGroup[]) => [
   ...groups.filter((g) => g.kind !== 'size'),
 ];
 
-/** Rule target id -> the dish groups it means here: the group itself, or the dish's copy of it. */
+/**
+ * Rule target id -> the dish groups it means here: the group itself, or the dish's copy of it. A size
+ * group is never a target, so show and limit rules aimed at one are ignored: the trigger refuses new
+ * ones, but a merchant can turn a rule's target into a size group after the rule exists.
+ */
 function targetsOnDish(groups: readonly CoreGroup[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const add = (key: string, id: string) => out.set(key, [...(out.get(key) ?? []), id]);
   for (const g of groups) {
+    if (g.kind === 'size') continue;
     add(g.id, g.id);
     if (g.source_group_id) add(g.source_group_id, g.id);
   }
@@ -358,7 +384,7 @@ function visibleGroupIds(groups: readonly CoreGroup[], picks: Picks, targets: Ma
  * max = max_select (null = 1); each limit rule of a picked option in a visible group lowers max to
  * its max and raises min to its min, and min is then clamped to max. Without such a rule the
  * group's own limits stand, even when min > max (that group is unsatisfiable: pre-flight P1).
- * Limit rules aimed at a size group are ignored.
+ * Rules aimed at a size group are ignored (targetsOnDish).
  */
 export function activeGroups(groups: readonly CoreGroup[], picks: Picks): ActiveGroup[] {
   const targets = targetsOnDish(groups);
@@ -379,7 +405,7 @@ export function activeGroups(groups: readonly CoreGroup[], picks: Picks): Active
     if (!visible.has(g.id)) continue;
     let min = g.min_select;
     let max = g.max_select ?? 1;
-    const rules = g.kind === 'size' ? [] : limits.get(g.id) ?? [];
+    const rules = limits.get(g.id) ?? [];
     if (rules.length > 0) {
       for (const r of rules) {
         if (r.max_select != null) max = Math.min(max, r.max_select);
@@ -524,8 +550,9 @@ function compareByPosition(
 /**
  * Each dish's groups, as the storefront and the till list them: link position first, then the
  * group's own position. Groups of another branch are skipped and inactive options dropped.
+ * place-order and group-orders both build the engine's input with it (dishGroupsOf until v12.2).
  */
-export function dishGroupsOf(rows: readonly DishGroupRow[], branchId: string): Map<string, CoreGroup[]> {
+export function coreGroupsOf(rows: readonly DishGroupRow[], branchId: string): Map<string, CoreGroup[]> {
   const byDish = new Map<string, Array<{ link: number; row: GroupRow; group: CoreGroup }>>();
   for (const r of rows) {
     const g = Array.isArray(r.modifier_groups) ? r.modifier_groups[0] : r.modifier_groups;

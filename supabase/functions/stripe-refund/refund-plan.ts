@@ -29,17 +29,71 @@ export interface PaymentCandidate {
  * terminal) cannot be refunded through Stripe and is never picked.
  */
 export function pickRefundablePayment<T extends PaymentCandidate>(rows: readonly T[]): T | null {
-  const paid = rows
-    .filter(
-      (p) =>
-        p.method === 'card' &&
-        p.gateway === 'stripe' &&
-        typeof p.gateway_charge_id === 'string' &&
-        p.gateway_charge_id.startsWith('pi_') &&
-        (PAID_PAYMENT_STATUSES as readonly string[]).includes(p.status),
-    )
-    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
+  const paid = rows.filter(isPaidStripeCard).sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
   return paid[0] ?? null;
+}
+
+/** A card payment Stripe charged and this function can refund: a PaymentIntent, paid. */
+export function isPaidStripeCard(p: PaymentCandidate): boolean {
+  return (
+    p.method === 'card' &&
+    p.gateway === 'stripe' &&
+    typeof p.gateway_charge_id === 'string' &&
+    p.gateway_charge_id.startsWith('pi_') &&
+    (PAID_PAYMENT_STATUSES as readonly string[]).includes(p.status)
+  );
+}
+
+/** A payment_refunds row, as far as the remainder needs it. */
+export interface RefundRow {
+  payment_id: string;
+  amount: unknown;
+  status: string;
+}
+
+/**
+ * "Refund all" (several payers on one order): every paid Stripe card payment that our books say
+ * still has money to give back, newest first, with that remainder in cents. Each one is planned
+ * again against Stripe's own tally (planRefund) before any refund is made.
+ */
+export function pickRefundablePayments<T extends PaymentCandidate & { amount: unknown }>(
+  rows: readonly T[],
+  refunds: readonly RefundRow[],
+): { payment: T; refundableCents: number }[] {
+  return rows
+    .filter(isPaidStripeCard)
+    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    .map((payment) => {
+      const back = refunds
+        .filter((r) => r.payment_id === payment.id && (LIVE_REFUND_STATUSES as readonly string[]).includes(r.status))
+        .reduce((sum, r) => sum + storedCents(r.amount), 0);
+      return { payment, refundableCents: Math.max(0, storedCents(payment.amount) - back) };
+    })
+    .filter((p) => p.refundableCents > 0);
+}
+
+/** Card holds still open on the order (never captured): "refund all" cancels them, which costs
+ *  nothing. A declined one too, as the worker does, so nobody can confirm it with another card later. */
+export function openHolds<T extends { status: string; capture_method?: string | null; gateway_charge_id: string | null }>(
+  rows: readonly T[],
+): T[] {
+  return rows.filter(
+    (p) =>
+      p.capture_method === 'manual' &&
+      (p.status === 'pending' || p.status === 'failed') &&
+      typeof p.gateway_charge_id === 'string' &&
+      p.gateway_charge_id.startsWith('pi_'),
+  );
+}
+
+/**
+ * What Stripe keeps of a card payment it refunds: its US card fee, 2.9% + 30 cents, on the amount
+ * charged. An estimate shown to staff, never charged. Integer arithmetic, so 1500 cents gives
+ * exactly 43.5 and rounds to 44 (0.029 as a float would give 43). card-refund.ts in the back
+ * office copies this; stripe-refund-edge.test.ts keeps the two equal.
+ */
+export function estimatedStripeFeeCents(cents: number): number {
+  return Math.round((cents * 29) / 1000) + 30;
 }
 
 /** Dollars (number or numeric string) to whole cents, or null when it is not a whole-cent

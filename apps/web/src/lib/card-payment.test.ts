@@ -1,22 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// Only the request helpers touch these: a signed-in diner's token and the project URL.
+vi.mock('@favornoms/database/client', () => ({
+  getBrowserClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 'diner-jwt' } } }) } }),
+}));
+vi.mock('@favornoms/database/env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@favornoms/database/env')>()),
+  getSupabaseEnv: () => ({ url: 'https://project.supabase.co', publishableKey: 'sb_publishable_x' }),
+}));
+
 import {
   CARD_PAYMENT_TIME_TO_PAY_MINUTES,
   CHECKOUT_CARD_FAILED_REASON,
   isCheckoutCardFailure,
   isDefiniteCardFailure,
+  cardBrandLabel,
   cardFailureReasonKey,
   cardPaymentDeadline,
   cardPaymentErrorCode,
   cardPaymentView,
   cardRefundTotals,
   cardRefusalKey,
+  fetchCardConfig,
   forgetCartToClear,
+  listSavedCards,
   minutesLeftToPay,
   readPaymentReturn,
   rememberCardError,
   rememberCartToClear,
+  removeSavedCard,
+  startCardPayment,
   stripeLocale,
   takeCardError,
   takeCartToClear,
@@ -65,6 +80,13 @@ describe('cardRefusalKey / cardFailureReasonKey', () => {
     expect(cardRefusalKey('payment_in_progress')).toBe('inProgress');
     expect(cardRefusalKey(null)).toBe('generic');
     expect(cardRefusalKey('stripe_error')).toBe('generic');
+  });
+
+  it('sends a split or scheduled order to its pay link (payments.order.useLink)', () => {
+    expect(cardRefusalKey('payment_plan_order')).toBe('useLink');
+    expect(cardPaymentErrorCode(`card_payment_failed:409:${JSON.stringify({ error: 'payment_plan_order' })}`)).toBe(
+      'payment_plan_order',
+    );
   });
 
   it('names a decline in the diner’s terms', () => {
@@ -248,6 +270,81 @@ describe('stripeLocale', () => {
   });
 });
 
+describe('the requests to the payment function', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const capture = (answer: unknown, status = 200) => {
+    const calls: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({
+          url,
+          body: JSON.parse(String(init.body)) as Record<string, unknown>,
+          auth: new Headers(init.headers).get('Authorization'),
+        });
+        return new Response(JSON.stringify(answer), { status });
+      }),
+    );
+    return calls;
+  };
+
+  it('asks for an order’s payment exactly as before unless the diner ticked "Save this card"', async () => {
+    const calls = capture({ state: 'paid' });
+    await startCardPayment('order-1');
+    await startCardPayment('order-1', { saveCard: false });
+    await startCardPayment('order-1', {});
+    await startCardPayment('order-1', { saveCard: true });
+    expect(calls.map((c) => c.body)).toEqual([
+      { order_id: 'order-1' },
+      { order_id: 'order-1' },
+      { order_id: 'order-1' },
+      { order_id: 'order-1', save_card: true },
+    ]);
+    // In the database's region, as the diner.
+    expect(calls[0]?.url).toBe(
+      'https://project.supabase.co/functions/v1/stripe-create-payment-intent?forceFunctionRegion=us-east-1',
+    );
+    expect(calls[0]?.auth).toBe('Bearer diner-jwt');
+  });
+
+  it('reads the saved-card fields of the config, which an older function leaves out', async () => {
+    capture({ publishable_key: 'pk', stripe_account: 'acct_1', saved_cards: true, customer_session_client_secret: 'cuss_x' });
+    expect(await fetchCardConfig('branch-1')).toMatchObject({ saved_cards: true, customer_session_client_secret: 'cuss_x' });
+    capture({ publishable_key: 'pk', stripe_account: 'acct_1' });
+    const old = await fetchCardConfig('branch-1');
+    expect(old.saved_cards).toBeUndefined();
+    expect(old.customer_session_client_secret).toBeUndefined();
+  });
+
+  it('lists and removes saved cards for the branch', async () => {
+    const card = { id: 'spm-1', brand: 'visa', last4: '4242', exp_month: 4, exp_year: 2030, expired: false };
+    let calls = capture({ cards: [card] });
+    expect(await listSavedCards('branch-1')).toEqual([card]);
+    expect(calls[0]?.body).toEqual({ action: 'cards', branch_id: 'branch-1' });
+
+    calls = capture({ ok: true });
+    await removeSavedCard('branch-1', 'spm-1');
+    expect(calls[0]?.body).toEqual({ action: 'detach_card', branch_id: 'branch-1', saved_payment_method_id: 'spm-1' });
+
+    capture({ error: 'card_in_use' }, 409);
+    const thrown = await removeSavedCard('branch-1', 'spm-1').then(
+      () => '',
+      (err: Error) => err.message,
+    );
+    expect(cardPaymentErrorCode(thrown)).toBe('card_in_use');
+  });
+
+  it('names a card brand as people write it', () => {
+    expect(cardBrandLabel('visa')).toBe('Visa');
+    expect(cardBrandLabel('amex')).toBe('American Express');
+    expect(cardBrandLabel('cartes_bancaires')).toBe('Cartes_bancaires');
+    expect(cardBrandLabel(null)).toBe('');
+  });
+});
+
 describe('handing the order from the checkout to its order page', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -379,5 +476,39 @@ describe('a card the checkout could not charge', () => {
     expect(isCheckoutCardFailure({ status: 'cancelled', cancellation_reason: 'Out of stock' })).toBe(false);
     expect(isCheckoutCardFailure({ status: 'cancelled', cancellation_reason: null })).toBe(false);
     expect(isCheckoutCardFailure({ status: 'confirmed', cancellation_reason: CHECKOUT_CARD_FAILED_REASON })).toBe(false);
+  });
+});
+
+describe('the payments copy (money core §12.1)', () => {
+  const MESSAGES = path.resolve(__dirname, '../../messages');
+  const read = (locale: string) =>
+    JSON.parse(fs.readFileSync(path.join(MESSAGES, locale, 'payments.json'), 'utf8')) as Record<string, unknown>;
+  const flat = (obj: unknown, prefix = ''): Record<string, string> =>
+    Object.entries(obj as Record<string, unknown>).reduce<Record<string, string>>((out, [k, v]) => {
+      const key = prefix ? `${prefix}.${k}` : k;
+      return typeof v === 'string' ? { ...out, [key]: v } : { ...out, ...flat(v, key) };
+    }, {});
+  const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  const en = flat(read('en'));
+
+  it('has every key the pages use', () => {
+    for (const key of [
+      'pay.title', 'pay.holdNote', 'pay.payButton', 'pay.holdButton', 'pay.timeLeft', 'pay.due', 'pay.policyTier',
+      'pay.policyNone', 'pay.saveRequiredLater', 'pay.signInRequired', 'pay.paid', 'pay.held', 'pay.failed',
+      'pay.error', 'cards.navLabel', 'cards.ending', 'cards.expires', 'cards.inUse', 'cards.removed',
+      'save.label', 'save.hint', 'order.useLink',
+    ]) {
+      expect(en[key], key).toBeTruthy();
+    }
+  });
+
+  it.each(['es', 'th', 'vi'])('is written out in %s with the same keys and placeholders', (locale) => {
+    const other = flat(read(locale));
+    expect(Object.keys(other).sort()).toEqual(Object.keys(en).sort());
+    for (const [key, text] of Object.entries(en)) {
+      expect(other[key]?.trim(), `${locale} ${key}`).toBeTruthy();
+      expect(placeholders(other[key] ?? ''), `${locale} ${key}`).toEqual(placeholders(text));
+      expect(other[key], `${locale} ${key} untranslated`).not.toBe(text);
+    }
   });
 });

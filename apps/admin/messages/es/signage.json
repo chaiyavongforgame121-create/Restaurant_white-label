@@ -1,0 +1,122 @@
+{
+  "title": "Pantallas",
+  "subtitle": "Muestra tu menú, ofertas y fotos en los televisores de tu restaurante.",
+  "locked": "Las pantallas no están activadas para este restaurante.",
+  "switch": {
+    "label": "Mostrar contenido en las pantallas de esta sucursal",
+    "offHint": "Mientras esté desactivado, las pantallas muestran una página en pausa.",
+    "ownerOnly": "Solo el dueño o un administrador puede cambiar esto."
+  },
+  "screens": {
+    "count": "{count} de {max} pantallas",
+    "add": "Agregar pantalla",
+    "empty": "Aún no hay pantallas.",
+    "online": "En línea",
+    "offline": "Sin conexión",
+    "lastSeen": "Visto por última vez {time}",
+    "playlist": "Lista",
+    "noPlaylist": "Sin lista (muestra tu logo)",
+    "orientation": "Orientación",
+    "landscape": "Horizontal",
+    "portrait": "Vertical (TV de lado)",
+    "language": "Idioma en pantalla",
+    "rename": "Renombrar",
+    "remove": "Quitar",
+    "removeConfirm": "¿Quitar {name}? El televisor volverá a mostrar un código de vinculación."
+  },
+  "add": {
+    "title": "Agregar una pantalla",
+    "step1": "En el televisor, abre {url} en Fully Kiosk Browser.",
+    "step2": "Escribe el código de 6 dígitos que aparece en el televisor.",
+    "code": "Código",
+    "name": "Nombre de la pantalla",
+    "namePlaceholder": "TV del mostrador",
+    "submit": "Vincular pantalla",
+    "devices": "Funciona en Google TV y Android TV con Fully Kiosk Browser. Activa \"Keep screen on\" en su configuración."
+  },
+  "playlists": {
+    "title": "Listas",
+    "new": "Nueva lista",
+    "namePrompt": "Nombre de la lista",
+    "empty": "Aún no hay listas.",
+    "slides": "{count, plural, one {# diapositiva} other {# diapositivas}}",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "deleteConfirm": "¿Eliminar {name}? Las pantallas que la muestran mostrarán tu logo."
+  },
+  "slides": {
+    "add": "Agregar diapositiva",
+    "kind": {
+      "menu_board": "Tablero de menú",
+      "promo": "Promoción",
+      "image": "Imagen",
+      "youtube": "Video de YouTube"
+    },
+    "duration": "Mostrar durante (segundos)",
+    "seconds": "{count} s",
+    "days": "Días",
+    "allDay": "Todo el día",
+    "from": "Desde",
+    "to": "Hasta",
+    "active": "Mostrar esta diapositiva",
+    "onNow": "Ahora",
+    "offNow": "Ahora no",
+    "everyDay": "Todos los días",
+    "save": "Guardar",
+    "delete": "Eliminar diapositiva",
+    "deleteConfirm": "¿Eliminar esta diapositiva?",
+    "empty": "Aún no hay diapositivas. Agrega un tablero de menú para empezar.",
+    "updateNote": "Las pantallas se actualizan en un minuto.",
+    "drag": "Arrastra para reordenar",
+    "moveUp": "Subir",
+    "moveDown": "Bajar"
+  },
+  "board": {
+    "title": "Encabezado (opcional)",
+    "categories": "Categorías",
+    "allCategories": "Todas las categorías",
+    "columns": "Columnas",
+    "showImages": "Mostrar fotos",
+    "showDescriptions": "Mostrar descripciones",
+    "showCalories": "Mostrar calorías",
+    "caloriesHint": "Obligatorio en tableros de cadenas con 20 o más locales. Agrega la nota de 2,000 calorías.",
+    "hideSoldOut": "Ocultar platos agotados",
+    "qr": "Mostrar código QR para pedir"
+  },
+  "promo": {
+    "title": "Titular",
+    "body": "Texto",
+    "code": "Código promocional a mostrar",
+    "noCode": "Ninguno",
+    "codeHint": "La diapositiva se oculta cuando el código vence."
+  },
+  "image": {
+    "upload": "Subir imagen",
+    "replace": "Reemplazar imagen",
+    "remove": "Quitar imagen",
+    "fit": "Ajuste",
+    "cover": "Llenar la pantalla",
+    "contain": "Mostrar la imagen completa",
+    "limit": "{count} de {max} imágenes usadas"
+  },
+  "youtube": {
+    "url": "Enlace de YouTube",
+    "invalid": "Ese no es un enlace de video de YouTube.",
+    "hint": "Se reproduce sin sonido. Usa videos propios o que permitan insertarse. Se omite si la pantalla no tiene conexión."
+  },
+  "errors": {
+    "pairing_code_invalid": "Ese código es incorrecto o venció. Revisa el código actual en el televisor.",
+    "signage_screen_limit": "Hasta {max} pantallas por sucursal.",
+    "rate_limited": "Demasiados intentos. Espera unos minutos.",
+    "image_upload": "No se pudo subir la imagen. Puede que hayas llegado al límite de imágenes.",
+    "image_too_big": "Esa imagen es demasiado grande incluso después de reducirla.",
+    "image_unreadable": "Este navegador no puede abrir ese archivo. Prueba con un JPEG o PNG.",
+    "image_required": "Primero sube una imagen.",
+    "name": "Usa de 1 a {max} caracteres.",
+    "title": "Agrega un titular de hasta {max} caracteres.",
+    "duration": "Elige entre {min} y {max} segundos.",
+    "days": "Elige al menos un día.",
+    "time_window": "Indica una hora de inicio y una de fin distintas.",
+    "generic": "Algo salió mal. Inténtalo de nuevo."
+  }
+}

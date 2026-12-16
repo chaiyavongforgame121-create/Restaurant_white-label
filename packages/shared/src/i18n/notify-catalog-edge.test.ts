@@ -54,6 +54,25 @@ describe('notify catalog', () => {
     );
   });
 
+  it('carries the wave 2 money and group entries, each with a button that exists', () => {
+    expect(Object.keys(CATALOG)).toEqual(
+      expect.arrayContaining([
+        'payment_due', 'payment_failed', 'payment_host_settlement', 'payment_receipt',
+        'group_order_invite', 'group_order_reminder', 'group_order_unpicked', 'group_order_locked',
+        'group_order_placed', 'group_order_problem', 'group_order_ready', 'group_order_cancelled',
+      ]),
+    );
+    for (const [key, entry] of Object.entries(CATALOG)) expect(COMMON.cta[entry.cta], key).toBeDefined();
+    expect(renderNotification('payment_due', { total: '$12.00' }, 'th').cta).toBe('ชำระเงินเลย');
+    expect(renderNotification('payment_failed', {}, 'es').cta).toBe('Pagar ahora');
+    expect(renderNotification('payment_receipt', {}, 'en').cta).toBe('View order');
+    expect(renderNotification('group_order_invite', {}, 'vi').cta).toBe('Mở');
+    expect(renderNotification('payment_due', { storefront: 'Grill', total: '$12.00' }, 'en')).toMatchObject({
+      title: 'Payment due at Grill',
+      body: 'Your payment of $12.00 is ready. Pay with the link.',
+    });
+  });
+
   it.each(allTexts())('%s is filled in every language with the same placeholders as English', (_, text) => {
     for (const locale of NOTIFY_LOCALES) {
       expect(text[locale].trim(), locale).not.toBe('');
@@ -184,6 +203,38 @@ describe('notifyLink', () => {
     expect(at('javascript:alert(1)')).toBe('/r/g');
     expect(at('http://example.com')).toBe('/r/g');
     expect(at(undefined)).toBe('/r/g');
+  });
+
+  it('money: the three pay messages open the pay page for a real token; the receipt opens the order', () => {
+    const token = 'A'.repeat(40) + '_-9';
+    for (const template of ['payment_due', 'payment_failed', 'payment_host_settlement']) {
+      expect(notifyLink(template, { storefront_path: '/r/g', pay_token: token }, BRANCH)).toEqual({
+        app: 'web',
+        path: `/r/g/pay/${token}`,
+      });
+      for (const bad of ['short', `${token}x`, `${token.slice(1)}/`, '../../x', 7, undefined]) {
+        expect(notifyLink(template, { storefront_path: '/r/g', pay_token: bad }, BRANCH).path, String(bad)).toBe('/r/g');
+      }
+      expect(notifyLink(template, { pay_token: token }, BRANCH).path).toBe('/');
+      expect(notifyLink(template, { storefront_path: '//evil.example', pay_token: token }, BRANCH).path).toBe('/');
+    }
+    expect(notifyLink('payment_receipt', { order_path: '/r/g/orders/A1', storefront_path: '/r/g' }, BRANCH)).toEqual({
+      app: 'web',
+      path: '/r/g/orders/A1',
+    });
+    expect(notifyLink('payment_receipt', { storefront_path: '/r/g' }, null).path).toBe('/r/g');
+  });
+
+  it('group: every group_order_* message opens the Organizer or invite page on the storefront', () => {
+    const share = `/g/${'ab'.repeat(32)}`;
+    const host = '/group/3f0e8a52-7d1c-4a8e-9a8f-0b1c2d3e4f50';
+    for (const template of Object.keys(CATALOG).filter((k) => k.startsWith('group_order_'))) {
+      expect(notifyLink(template, { storefront_path: '/r/g', group_rel: share }, BRANCH)).toEqual({ app: 'web', path: `/r/g${share}` });
+      expect(notifyLink(template, { storefront_path: '/r/g', group_rel: share, host_rel: host }, BRANCH).path).toBe(`/r/g${host}`);
+      expect(notifyLink(template, { storefront_path: '/r/g', group_rel: '//evil.example' }, BRANCH).path).toBe('/r/g');
+    }
+    // A wave 3 group template not in CATALOG yet still opens the group, never '/'.
+    expect(notifyLink('group_order_hold_renew', { storefront_path: '/r/g', group_rel: share }, null).path).toBe(`/r/g${share}`);
   });
 
   it('every path is local (starts with "/") outside a promo https link', () => {

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   cancelOutcomeFromRefund,
@@ -5,11 +7,17 @@ import {
   checkRefundAmount,
   DISPUTE_STATUSES_MONEY_TAKEN,
   disputeTookTheMoney,
+  estimatedStripeFeeCents,
+  isOpenHold,
   isStripeCardPayment,
   keepIdempotencyKey,
   needsCardRefund,
+  refundedInAnswer,
+  refundsPerPayment,
   summarizeCardPayment,
+  summarizeCardPayments,
   summarizeCardPaymentsByOrder,
+  summarizeOrderCard,
   type CardPaymentRow,
   type PaymentRefundRow,
 } from './card-refund';
@@ -302,5 +310,229 @@ describe('cancelOutcomeFromRefund', () => {
     expect(lost).toMatchObject({ ok: false, stage: 'refund', status: 500 });
     expect(keepIdempotencyKey(500)).toBe(true);
     expect(cancelOutcomeFromRefund(refused(null, null))).toMatchObject({ ok: false, stage: 'refund', status: null });
+  });
+});
+
+describe('several payers on one order (money core §11)', () => {
+  // A split order: two people paid, one card is still only held, one attempt was declined and one
+  // hold was released. Oldest first: the dialog numbers unnamed payers in this order.
+  const rows: CardPaymentRow[] = [
+    pay({ id: 'ann', amount: '12.40', payer_name: 'Ann', capture_method: 'manual', created_at: '2026-12-20T10:00:00Z' }),
+    pay({ id: 'bob', amount: '8.10', payer_name: '  ', capture_method: 'manual', created_at: '2026-12-20T10:01:00Z' }),
+    pay({
+      id: 'host',
+      amount: '20.00',
+      authorized_amount: '25.00',
+      status: 'pending',
+      capture_method: 'manual',
+      is_guarantee: true,
+      created_at: '2026-12-20T09:00:00Z',
+    }),
+    pay({ id: 'declined', status: 'failed', capture_method: 'manual', created_at: '2026-12-20T10:02:00Z' }),
+    pay({ id: 'released', status: 'voided', capture_method: 'manual', created_at: '2026-12-20T10:03:00Z' }),
+    pay({ id: 'cash', method: 'cash', gateway: null, gateway_charge_id: null }),
+  ];
+  const refunds = [
+    refund({ id: 'r1', payment_id: 'ann', amount: '2.40', status: 'succeeded', created_at: '2026-12-20T11:00:00Z' }),
+    refund({ id: 'r2', payment_id: 'bob', amount: '1.10', status: 'pending', created_at: '2026-12-20T12:00:00Z' }),
+    refund({ id: 'r3', payment_id: 'bob', amount: '5.00', status: 'failed', created_at: '2026-12-20T10:30:00Z' }),
+  ];
+
+  it('lists every payment that took or holds money, oldest first', () => {
+    const lines = summarizeCardPayments(rows, refunds);
+    expect(lines.map((l) => l.paymentId)).toEqual(['host', 'ann', 'bob']);
+    expect(lines[0]).toMatchObject({ payer: null, isGuarantee: true, hold: true, amount: 25, refundable: 0 });
+    expect(lines[1]).toMatchObject({ payer: 'Ann', hold: false, amount: 12.4, refunded: 2.4, refundable: 10 });
+    // A blank name is no name: the dialog says "Payment {n}".
+    expect(lines[2]).toMatchObject({ payer: null, refundPending: 1.1, refunded: 0, refundable: 7 });
+    expect(lines[2]!.refunds.map((r) => r.id)).toEqual(['r3', 'r2']);
+  });
+
+  it('shows a hold not yet confirmed at its amount', () => {
+    const [line] = summarizeCardPayments([pay({ status: 'pending', capture_method: 'manual', authorized_amount: null })], []);
+    expect(line).toMatchObject({ hold: true, amount: 42.5, refundable: 0 });
+  });
+
+  it('knows an open hold: pending, manual, a PaymentIntent', () => {
+    expect(isOpenHold(pay({ status: 'pending', capture_method: 'manual' }))).toBe(true);
+    expect(isOpenHold(pay({ status: 'pending', capture_method: 'automatic' }))).toBe(false);
+    expect(isOpenHold(pay({ status: 'pending' }))).toBe(false);
+    expect(isOpenHold(pay({ status: 'completed', capture_method: 'manual' }))).toBe(false);
+    expect(isOpenHold(pay({ status: 'pending', capture_method: 'manual', gateway_charge_id: null }))).toBe(false);
+  });
+
+  it('goes payment by payment only for several paid payments or a hold', () => {
+    const lines = (list: CardPaymentRow[]) => summarizeCardPayments(list, []);
+    expect(refundsPerPayment(lines(rows))).toBe(true);
+    expect(refundsPerPayment(lines([pay(), pay({ id: 'b' })]))).toBe(true);
+    expect(refundsPerPayment(lines([pay({ status: 'pending', capture_method: 'manual' })]))).toBe(true);
+    // One payer, today's orders: a declined attempt and the paid retry, or a payment still pending.
+    expect(refundsPerPayment(lines([pay({ id: 'old', status: 'failed' }), pay()]))).toBe(false);
+    expect(refundsPerPayment(lines([pay({ status: 'pending' })]))).toBe(false);
+    expect(refundsPerPayment(lines([pay(), pay({ id: 'h', status: 'voided', capture_method: 'manual' })]))).toBe(false);
+    expect(refundsPerPayment([])).toBe(false);
+  });
+
+  it('sums every paid payer for the order, holds left out, refund lines kept oldest first', () => {
+    const s = summarizeOrderCard(rows, refunds);
+    expect(s).toMatchObject({
+      paymentId: 'bob',
+      paid: true,
+      amount: 20.5,
+      refunded: 2.4,
+      refundPending: 1.1,
+      refundable: 17,
+      disputed: false,
+    });
+    expect(s?.refunds.map((r) => r.id)).toEqual(['r3', 'r1', 'r2']);
+  });
+
+  it('is not paid while every payer only holds', () => {
+    const s = summarizeOrderCard([pay({ status: 'pending', capture_method: 'manual', authorized_amount: '50.00' })], []);
+    expect(s).toMatchObject({ paid: false, amount: 0, refundable: 0, disputed: false });
+  });
+
+  it('is disputed only when every payer’s money went to a dispute', () => {
+    const one = [pay({ id: 'a', dispute_status: 'lost' }), pay({ id: 'b', amount: '10.00' })];
+    expect(summarizeOrderCard(one, [])).toMatchObject({ disputed: false, refundable: 10 });
+    const both = [pay({ id: 'a', dispute_status: 'lost' }), pay({ id: 'b', dispute_status: 'under_review' })];
+    expect(summarizeOrderCard(both, [])).toMatchObject({ disputed: true, refundable: 0 });
+  });
+
+  it('keeps one payer exactly as before', () => {
+    const cases: CardPaymentRow[][] = [
+      [pay()],
+      [pay({ id: 'old', status: 'failed', created_at: '2026-09-24T09:00:00Z' }), pay()],
+      [pay({ status: 'pending' })],
+      [pay({ dispute_status: 'lost' })],
+      [pay(), pay({ id: 'h', status: 'voided', capture_method: 'manual' })],
+    ];
+    for (const list of cases) {
+      expect(summarizeOrderCard(list, [refund()])).toEqual(summarizeCardPayment(list, [refund()]));
+    }
+    expect(summarizeOrderCard([], [])).toBeNull();
+  });
+
+  it('counts every payer in the orders list, so "Card not refunded" covers them all', () => {
+    const out = summarizeCardPaymentsByOrder(
+      [...rows, pay({ id: 'solo', order_id: 'order-2', amount: '8.00' })],
+      [...refunds, refund({ id: 'r9', payment_id: 'solo', order_id: 'order-2', amount: '3.00' })],
+    );
+    expect(out['order-1']).toEqual({
+      paymentId: 'bob',
+      paid: true,
+      amount: 20.5,
+      refunded: 2.4,
+      refundPending: 1.1,
+      refundable: 17,
+      disputed: false,
+    });
+    expect(out['order-2']).toMatchObject({ paymentId: 'solo', refunded: 3, refundable: 5 });
+  });
+});
+
+describe('refund all answers', () => {
+  it('adds up what went back, settled only when every refund succeeded', () => {
+    expect(
+      refundedInAnswer({
+        refunds: [
+          { payment_id: 'a', amount_cents: 1240, status: 'succeeded' },
+          { payment_id: 'b', amount_cents: 810, status: 'succeeded' },
+        ],
+      }),
+    ).toEqual({ amount: 20.5, stripeStatus: 'succeeded' });
+    expect(
+      refundedInAnswer({ refunds: [{ payment_id: 'a', amount_cents: 500, status: 'pending' }, { amount_cents: 1, status: 'succeeded' }] }),
+    ).toEqual({ amount: 5.01, stripeStatus: 'pending' });
+    // Holds released only, an old function's answer, or nothing at all.
+    expect(refundedInAnswer({ refunds: [] })).toBeNull();
+    expect(refundedInAnswer({ refunds: [{ amount_cents: 0 }, { amount_cents: 1.5 }, { amount_cents: 'x' }] })).toBeNull();
+    expect(refundedInAnswer({})).toBeNull();
+    expect(refundedInAnswer(null)).toBeNull();
+  });
+
+  it('words the several-payers refusals', () => {
+    expect(cardRefundErrorKey(409, { error: 'payment_id_required' })).toBe('paymentIdRequired');
+    expect(cardRefundErrorKey(404, { error: 'payment_not_in_order' })).toBe('generic');
+  });
+
+  it('reads a cancel that refunded every payer from its refunds', () => {
+    const data = {
+      ok: true as const,
+      cancelled: true as const,
+      refund_id: null,
+      amount: 0,
+      stripe_status: null,
+      recorded: true,
+      refunds: [
+        { payment_id: 'a', amount_cents: 1000, status: 'succeeded' },
+        { payment_id: 'b', amount_cents: 250, status: 'pending' },
+      ],
+    };
+    expect(cancelOutcomeFromRefund({ ok: true, data })).toEqual({
+      ok: true,
+      refunded: { amount: 12.5, stripeStatus: 'pending' },
+    });
+    // Only holds released: nothing went back.
+    expect(cancelOutcomeFromRefund({ ok: true, data: { ...data, refunds: [] } })).toEqual({ ok: true, refunded: null });
+  });
+
+  it('keeps what went back before a refund all was refused, so the screen does not say no money moved', () => {
+    const partly = cancelOutcomeFromRefund({
+      ok: false,
+      status: 422,
+      body: { error: 'stripe_refused', refunds: [{ payment_id: 'a', amount_cents: 700, status: 'succeeded' }] },
+    });
+    expect(partly).toMatchObject({ ok: false, stage: 'refund', status: 422, refunded: 7 });
+    expect(cancelOutcomeFromRefund({ ok: false, status: 422, body: { error: 'stripe_refused' } })).not.toHaveProperty(
+      'refunded',
+    );
+    expect(
+      cancelOutcomeFromRefund({
+        ok: false,
+        status: 409,
+        body: {
+          error: 'cancel_failed',
+          cancel_error: 'not_authorized',
+          amount: 0,
+          refunds: [{ payment_id: 'a', amount_cents: 900, status: 'succeeded' }],
+        },
+      }),
+    ).toEqual({ ok: false, stage: 'cancelAfterRefund', code: 'not_authorized', amount: 9 });
+  });
+
+  it('estimates the fee Stripe keeps as 2.9% + 30 cents', () => {
+    expect(estimatedStripeFeeCents(1000)).toBe(59);
+    expect(estimatedStripeFeeCents(1500)).toBe(74);
+  });
+});
+
+describe('the several-payers dialog copy', () => {
+  const MESSAGES = path.resolve(__dirname, '../../../../../../messages');
+  const cardRefund = (locale: string) =>
+    (JSON.parse(fs.readFileSync(path.join(MESSAGES, locale, 'orders.json'), 'utf8')) as {
+      cardRefund: Record<string, unknown> & { errors: Record<string, unknown> };
+    }).cardRefund;
+  const KEYS: Record<string, string[]> = {
+    payerFallback: ['{n}'],
+    hold: [],
+    guarantee: [],
+    holdLine: ['{amount}'],
+    holdReleaseNote: [],
+    feeNote: ['{fee}'],
+    refundThis: [],
+    refundAll: ['{amount}'],
+    refundAllConfirm: ['{amount}'],
+    partlyRefunded: ['{amount}'],
+  };
+
+  it.each(['en', 'es', 'th', 'vi'])('has every line in %s, with its placeholders', (locale) => {
+    const copy = cardRefund(locale);
+    for (const [key, placeholders] of Object.entries(KEYS)) {
+      const value = copy[key];
+      expect(typeof value === 'string' && value.trim().length > 0, `${locale} cardRefund.${key}`).toBe(true);
+      expect((String(value).match(/\{\w+\}/g) ?? []).sort(), `${locale} cardRefund.${key}`).toEqual(placeholders);
+    }
+    expect(typeof copy.errors.paymentIdRequired, `${locale} cardRefund.errors.paymentIdRequired`).toBe('string');
   });
 });

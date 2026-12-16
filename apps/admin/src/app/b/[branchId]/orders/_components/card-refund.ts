@@ -27,7 +27,20 @@ export interface CardPaymentRow {
   /** gateway_metadata.dispute_status, read on its own (PostgREST `gateway_metadata->>dispute_status`)
    *  so the rest of the metadata never reaches the browser. Written by the Connect webhook. */
   dispute_status?: string | null;
+  /** Several payers on one order (money core, 20261221100000; not in types.ts until Z2). */
+  payer_name?: string | null;
+  /** 'manual' for a card hold (captured later), 'automatic' for every other card payment. */
+  capture_method?: string | null;
+  /** What a hold reserves on the card; null until the card holder has confirmed it. */
+  authorized_amount?: number | string | null;
+  /** The Host's guarantee hold of a group order. */
+  is_guarantee?: boolean | null;
 }
+
+/** The payments columns the orders list and the dialogs read: dispute_status alone, never all of
+ *  gateway_metadata. Typed as a plain string because the money core columns are not in types.ts yet. */
+export const CARD_PAYMENT_COLUMNS: string =
+  'id, order_id, amount, status, method, gateway, gateway_charge_id, created_at, payer_name, capture_method, authorized_amount, is_guarantee, dispute_status:gateway_metadata->>dispute_status';
 
 /** The payment_refunds columns this module reads. */
 export interface PaymentRefundRow {
@@ -126,7 +139,11 @@ export function summarizeCardPayment(
   // payment the function will actually refund.
   const newestFirst = [...stripe].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
   const payment = newestFirst.find((p) => PAID_STATUSES.has(p.status)) ?? newestFirst[0]!;
+  return paymentState(payment, refunds);
+}
 
+/** One payment's figures and refund lines. */
+function paymentState(payment: CardPaymentRow, refunds: readonly PaymentRefundRow[]): CardPaymentState {
   const mine = refunds
     .filter((r) => r.payment_id === payment.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -162,6 +179,118 @@ export function summarizeCardPayment(
   };
 }
 
+/** One Stripe card payment of an order with several payers (split bills, group orders). */
+export interface CardPaymentLine {
+  paymentId: string;
+  /** payments.payer_name, or null: the dialog then says "Payment {n}". */
+  payer: string | null;
+  isGuarantee: boolean;
+  /** A card hold not captured yet: no money taken, nothing to refund, releasing it is free. */
+  hold: boolean;
+  /** Dollars charged; for a hold, what it reserves on the card. */
+  amount: number;
+  refundable: number;
+  refunded: number;
+  refundPending: number;
+  disputed: boolean;
+  refunds: CardRefundLine[];
+}
+
+/** A hold still open: status pending with manual capture (money core D1, no new status value). */
+export function isOpenHold(p: CardPaymentRow): boolean {
+  return isStripeCardPayment(p) && p.capture_method === 'manual' && p.status === 'pending';
+}
+
+/**
+ * One line per Stripe card payment that took money or holds some, oldest first (the order "Payment
+ * {n}" counts in). Declined, released and abandoned attempts hold no money and are left out.
+ */
+export function summarizeCardPayments(
+  payments: readonly CardPaymentRow[],
+  refunds: readonly PaymentRefundRow[],
+): CardPaymentLine[] {
+  return payments
+    .filter((p) => isStripeCardPayment(p) && (PAID_STATUSES.has(p.status) || isOpenHold(p)))
+    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+    .map((p) => {
+      const hold = isOpenHold(p);
+      const s = paymentState(p, refunds);
+      return {
+        paymentId: p.id,
+        payer: p.payer_name?.trim() || null,
+        isGuarantee: p.is_guarantee === true,
+        hold,
+        amount: hold && p.authorized_amount != null ? cents(p.authorized_amount) / 100 : s.amount,
+        refundable: s.refundable,
+        refunded: s.refunded,
+        refundPending: s.refundPending,
+        disputed: s.disputed,
+        refunds: s.refunds,
+      };
+    });
+}
+
+/**
+ * Whether refunds go payment by payment: more than one paid payment (stripe-refund then answers
+ * payment_id_required without a payment_id) or any open hold. Otherwise the order is refunded
+ * exactly as before.
+ */
+export function refundsPerPayment(lines: readonly CardPaymentLine[]): boolean {
+  return lines.filter((l) => !l.hold).length > 1 || lines.some((l) => l.hold);
+}
+
+/**
+ * The order's card money as one figure: summarizeCardPayment for one payer (unchanged), the sum of
+ * every paid line otherwise, so the row pills and the cancel dialog count every payer.
+ */
+export function summarizeOrderCard(
+  payments: readonly CardPaymentRow[],
+  refunds: readonly PaymentRefundRow[],
+): CardPaymentState | null {
+  const lines = summarizeCardPayments(payments, refunds);
+  if (!refundsPerPayment(lines)) return summarizeCardPayment(payments, refunds);
+  const paidLines = lines.filter((l) => !l.hold);
+  const sum = (pick: (l: CardPaymentLine) => number) => paidLines.reduce((s, l) => s + cents(pick(l)), 0) / 100;
+  return {
+    paymentId: (paidLines[paidLines.length - 1] ?? lines[lines.length - 1]!).paymentId,
+    paid: paidLines.length > 0,
+    amount: sum((l) => l.amount),
+    refunded: sum((l) => l.refunded),
+    refundPending: sum((l) => l.refundPending),
+    refundable: sum((l) => l.refundable),
+    // Only when every payer's money went that way: one chargeback must not hide another payer's refund.
+    disputed: paidLines.length > 0 && paidLines.every((l) => l.disputed),
+    refunds: paidLines.flatMap((l) => l.refunds).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+  };
+}
+
+/**
+ * Stripe's US card fee, 2.9% + 30 cents, which it keeps when a payment is refunded. An estimate
+ * shown to staff. A copy of stripe-refund/refund-plan.ts (stripe-refund-edge.test.ts keeps them equal).
+ */
+export function estimatedStripeFeeCents(amountCents: number): number {
+  return Math.round((amountCents * 29) / 1000) + 30;
+}
+
+/**
+ * What a refund_all answer, or its refusal (which lists the refunds made before it), gave back:
+ * dollars, and 'succeeded' only when Stripe settled every one. Null when nothing went back.
+ */
+export function refundedInAnswer(
+  body: { refunds?: unknown } | null | undefined,
+): { amount: number; stripeStatus: string } | null {
+  const list = Array.isArray(body?.refunds) ? (body.refunds as { amount_cents?: unknown; status?: unknown }[]) : [];
+  let totalCents = 0;
+  let settled = true;
+  for (const r of list) {
+    const c = Number(r?.amount_cents);
+    if (!Number.isInteger(c) || c <= 0) continue;
+    totalCents += c;
+    if (r.status !== 'succeeded') settled = false;
+  }
+  return totalCents > 0 ? { amount: totalCents / 100, stripeStatus: settled ? 'succeeded' : 'pending' } : null;
+}
+
 /** One summary per order for the orders list, keyed by order id. */
 export function summarizeCardPaymentsByOrder(
   payments: readonly CardPaymentRow[],
@@ -175,7 +304,7 @@ export function summarizeCardPaymentsByOrder(
   }
   const out: Record<string, CardPaymentSummary> = {};
   for (const [orderId, rows] of byOrder) {
-    const state = summarizeCardPayment(
+    const state = summarizeOrderCard(
       rows,
       refunds.filter((r) => r.order_id === orderId),
     );
@@ -219,6 +348,7 @@ export type CardRefundErrorKey =
   | 'stripeDisputed'
   | 'stripeAlreadyRefunded'
   | 'stripeInsufficientFunds'
+  | 'paymentIdRequired'
   | 'unreachable';
 
 /** The body stripe-refund answers with when it refuses. */
@@ -234,6 +364,8 @@ export interface CardRefundErrorBody {
   amount?: number;
   /** cancel: true only. The order's status, on cannot_cancel_status. */
   status?: string;
+  /** refund_all only: the refunds made before the refusal (read by refundedInAnswer). */
+  refunds?: { payment_id: string; amount_cents: number; status: string }[];
 }
 
 // Cancelling a paid card order.
@@ -261,6 +393,8 @@ export interface CancelRefundSuccess {
   amount: number;
   stripe_status: string | null;
   recorded: boolean;
+  /** Every refund this request made (with refund_all, the only place they are named). */
+  refunds?: { payment_id: string; amount_cents: number; status: string }[];
 }
 
 /** How a cancel ended, for the screen to word. */
@@ -269,8 +403,9 @@ export type CancelOutcome =
   | { ok: true; refunded: { amount: number; stripeStatus: string } | null }
   /** cancel_order said no, and no money moved. `code` is its raw code for orderErrorKey. */
   | { ok: false; stage: 'cancel'; code: string }
-  /** The card could not be refunded, so nothing was cancelled. Worded by cardRefundErrorKey. */
-  | { ok: false; stage: 'refund'; status: number | null; body: CardRefundErrorBody | null }
+  /** The card could not be refunded, so nothing was cancelled. Worded by cardRefundErrorKey. With
+   *  several payers, `refunded` dollars may have gone back to some of them before the refusal. */
+  | { ok: false; stage: 'refund'; status: number | null; body: CardRefundErrorBody | null; refunded?: number }
   /** The card was refunded (`amount` dollars), then cancel_order said no: the order is still open.
    *  Asking again only retries the cancel, because nothing is left to refund. */
   | { ok: false; stage: 'cancelAfterRefund'; code: string; amount: number };
@@ -285,7 +420,8 @@ export function cancelOutcomeFromRefund(
     const amount = Number(res.data.amount) || 0;
     return {
       ok: true,
-      refunded: amount > 0 ? { amount, stripeStatus: res.data.stripe_status ?? 'pending' } : null,
+      // refund_all (several payers) names no single refund: what went back is the sum of `refunds`.
+      refunded: amount > 0 ? { amount, stripeStatus: res.data.stripe_status ?? 'pending' } : refundedInAnswer(res.data),
     };
   }
   const body = res.body;
@@ -295,10 +431,11 @@ export function cancelOutcomeFromRefund(
   }
   if (body?.error === 'cancel_failed') {
     const code = body.cancel_error ?? 'cancel_failed';
-    const amount = Number(body.amount) || 0;
+    const amount = Number(body.amount) || refundedInAnswer(body)?.amount || 0;
     return amount > 0 ? { ok: false, stage: 'cancelAfterRefund', code, amount } : { ok: false, stage: 'cancel', code };
   }
-  return { ok: false, stage: 'refund', status: res.status, body };
+  const partial = refundedInAnswer(body);
+  return { ok: false, stage: 'refund', status: res.status, body, ...(partial ? { refunded: partial.amount } : {}) };
 }
 
 /**
@@ -335,6 +472,9 @@ export function cardRefundErrorKey(
       return 'noAccount';
     case 'payment_mismatch':
       return 'mismatch';
+    // Several payers and no payment chosen; payment_not_in_order falls through to 'generic'.
+    case 'payment_id_required':
+      return 'paymentIdRequired';
     // stripe-refund's own refusal of a charge a dispute has taken, before asking Stripe: the same
     // sentence as Stripe's charge_disputed, since it means the same thing to the operator.
     case 'disputed':

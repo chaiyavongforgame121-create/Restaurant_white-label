@@ -5,9 +5,11 @@
 //
 // The v11 sweep at the bottom is the proof that place-order v12 prices every v11 payload (option
 // ids, no selections) exactly as v11.14 did: v11.14's own line code is copied below verbatim and
-// both run over generated orders.
+// both run over generated orders. The v12.1 sweep does the same for line folding after v12.2 put the
+// group person into the key.
 import {
   CONSOLIDATION_CASES,
+  GROUP_CONSOLIDATION_CASES,
   LINE_TOTAL_CASES,
   ORDER_PRICING_CASES,
   PICKS_OF_CASES,
@@ -21,8 +23,8 @@ import {
   checkSelection,
   consolidateLines,
   type CoreGroup,
+  coreGroupsOf,
   type DishGroupRow,
-  dishGroupsOf,
   giftCardCreditOf,
   lineKey,
   lineTotal,
@@ -120,7 +122,7 @@ for (const c of PICKS_OF_CASES) {
   });
 }
 
-for (const c of CONSOLIDATION_CASES) {
+for (const c of [...CONSOLIDATION_CASES, ...GROUP_CONSOLIDATION_CASES]) {
   Deno.test(`consolidateLines: ${c.name}`, () => {
     const input = structuredClone(c.items) as OrderItemLine[];
     const out = consolidateLines(input, structuredClone(c.combos));
@@ -175,7 +177,7 @@ for (const c of TOTALS_CASES) {
 // ---------------------------------------------------------------------------------------------
 // The dish groups read as engine input.
 
-Deno.test('dishGroupsOf: link order, then the group’s position; other branches and inactive options left out', () => {
+Deno.test('coreGroupsOf: link order, then the group’s position; other branches and inactive options left out', () => {
   const option = (id: string, display_order: number | null, more: Record<string, unknown> = {}) => ({
     id,
     name: id.toUpperCase(),
@@ -233,7 +235,7 @@ Deno.test('dishGroupsOf: link order, then the group’s position; other branches
     { menu_item_id: 'd1', modifier_group_id: 'g-other', display_order: 0, modifier_groups: group('g-other', 0, { branch_id: 'b2' }) },
     { menu_item_id: 'd2', modifier_group_id: 'g-late', display_order: null, modifier_groups: group('g-late', 0, { free_quantity: 2, source_group_id: 'g-lib' }) },
   ] as unknown as DishGroupRow[];
-  const byDish = dishGroupsOf(rows, 'b1');
+  const byDish = coreGroupsOf(rows, 'b1');
   same(byDish.get('d1')!.map((g) => g.id), ['g-tie-a', 'g-tie-b', 'g-late']);
   const size = byDish.get('d1')![0]!;
   same(
@@ -255,6 +257,31 @@ Deno.test('dishGroupsOf: link order, then the group’s position; other branches
     { kind: 'options', required: false, min: 0, max: null, free: 0 },
   );
   same(byDish.get('d2')!.map((g) => [g.id, g.free_quantity, g.source_group_id]), [['g-late', 2, 'g-lib']]);
+});
+
+Deno.test('coreGroupsOf: every shared case dish, read back as PostgREST rows in any order, is its case groups', () => {
+  ORDER_PRICING_CASES.forEach((c, dish) => {
+    const rows = c.groups.map((g, link) => ({
+      menu_item_id: `dish-${dish}`,
+      modifier_group_id: g.id,
+      display_order: link,
+      modifier_groups: {
+        ...g,
+        branch_id: 'b1',
+        display_order: 0,
+        created_at: null,
+        modifier_options: g.options.map(({ rules, price_delta, ...o }, position) => ({
+          ...o,
+          price_delta: String(price_delta),
+          is_active: true,
+          display_order: position,
+          created_at: null,
+          modifier_option_rules: rules,
+        })).reverse(),
+      },
+    })).reverse() as unknown as DishGroupRow[];
+    same(coreGroupsOf(rows, 'b1').get(`dish-${dish}`) ?? [], c.groups, c.name);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -428,6 +455,71 @@ Deno.test('v11 parity: 3000 generated v11 orders price, fold and store exactly a
       }
     });
     eq(sumMoney(after.map((a) => a.lineSubtotal)), v11.sumMoney(before.map((b) => b.lineSubtotal)), 'subtotal');
+  }
+});
+
+// v12.1's consolidateLines, verbatim but for names: v12.2 adds the person to the key, which no
+// ordinary payload carries.
+const v121 = {
+  consolidateLines(items: readonly OrderItemLine[], combos: readonly { combo_id: string; quantity: number; notes?: string }[]) {
+    const outItems: OrderItemLine[] = [];
+    const itemByKey = new Map<string, OrderItemLine>();
+    for (const line of items) {
+      const picks = picksOf(line);
+      if (picks === 'invalid') throw new Error('consolidateLines: a line failed picksOf');
+      const notes = v11.lineNotes(line.notes);
+      const key = lineKey(line.menu_item_id, picks, notes);
+      const first = itemByKey.get(key);
+      if (first) {
+        first.quantity += line.quantity;
+        continue;
+      }
+      const merged: OrderItemLine = {
+        menu_item_id: line.menu_item_id,
+        quantity: line.quantity,
+        notes,
+        modifier_option_ids: [...picks.keys()],
+        modifier_selections: [...picks].map(([option_id, quantity]) => ({ option_id, quantity })),
+      };
+      itemByKey.set(key, merged);
+      outItems.push(merged);
+    }
+    const outCombos: Array<{ combo_id: string; quantity: number; notes?: string }> = [];
+    const comboByKey = new Map<string, { combo_id: string; quantity: number; notes?: string }>();
+    for (const cline of combos) {
+      const notes = v11.lineNotes(cline.notes);
+      const key = `combo:${cline.combo_id}|${notes ?? ''}`;
+      const first = comboByKey.get(key);
+      if (first) {
+        first.quantity += cline.quantity;
+        continue;
+      }
+      const merged = { combo_id: cline.combo_id, quantity: cline.quantity, notes };
+      comboByKey.set(key, merged);
+      outCombos.push(merged);
+    }
+    return { items: outItems, combos: outCombos };
+  },
+};
+
+Deno.test('v12.1 parity: 3000 generated v11, v12.0 and v12.1 carts fold exactly as v12.1 did', () => {
+  const rand = rng(20261219);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
+  const OPTIONS = ['o-a', 'o-b', 'o-c', 'o-d'];
+  for (let order = 0; order < 3000; order++) {
+    const items: OrderItemLine[] = [];
+    for (let l = 0; l < 1 + Math.floor(rand() * 8); l++) {
+      const ids = OPTIONS.filter(() => rand() < 0.3).sort(() => rand() - 0.5);
+      const line: OrderItemLine = { menu_item_id: pick(['d1', 'd2', 'd3']), quantity: 1 + Math.floor(rand() * 5), notes: pick(NOTES) };
+      // v11 sends ids, v12.0 clients ids and selections, a selection-only cart units alone.
+      const style = rand();
+      if (style < 0.7) line.modifier_option_ids = ids;
+      if (style >= 0.35) line.modifier_selections = ids.map((option_id) => ({ option_id, quantity: 1 + Math.floor(rand() * 3) }));
+      items.push(line);
+      if (rand() < 0.3) items.push(structuredClone(line));
+    }
+    const combos = Array.from({ length: Math.floor(rand() * 4) }, () => ({ combo_id: pick(['c1', 'c2']), quantity: 1 + Math.floor(rand() * 3), notes: pick(NOTES) }));
+    same(consolidateLines(structuredClone(items), structuredClone(combos)), v121.consolidateLines(structuredClone(items), structuredClone(combos)), `order #${order}`);
   }
 });
 

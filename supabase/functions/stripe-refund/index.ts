@@ -1,16 +1,26 @@
 // stripe-refund — give a diner's card payment back, on the branch's own Stripe account.
 //
-// POST { order_id, amount?, reason?, idempotency_key?, cancel? }
+// POST { order_id, amount?, reason?, idempotency_key?, cancel?, payment_id?, refund_all? }
 //   amount           dollars; left out, everything that can still be refunded goes back
 //   reason           the operator's own words, stored with the refund and in Stripe's metadata
 //   idempotency_key  a random id the back office makes once per refund it means to issue and
 //                    keeps across retries of that refund (see refundIdempotencyKey)
 //   cancel           true: refund whatever is left AND cancel the order, as the caller, with
 //                    `reason` as the cancellation reason. No amount may be given.
+//   payment_id       which of the order's card payments to refund (split bills, group orders:
+//                    docs/phase2/wave2-money-core.md §8.6). Needed when the order has more than one
+//                    paid Stripe payment; with one, leaving it out is today's behaviour exactly.
+//   refund_all       true: every paid Stripe card payment is refunded in full and every open card
+//                    hold is cancelled (free), then with cancel: true the order is cancelled as
+//                    above. No amount or payment_id. Alone it needs orders.refund, as a refund.
 //
-// → 200 { ok: true, refund_id, amount, stripe_status, recorded }
-// → 200 { ok: true, cancelled: true, refund_id | null, amount, stripe_status | null, recorded }  (cancel)
-// → 4xx/5xx { error, ... }  (codes below; card-refund.ts in the back office words them)
+// → 200 { ok: true, refund_id, amount, stripe_status, recorded, refunds, released, unreturned_fee_estimate_cents }
+// → 200 { ok: true, cancelled: true, refund_id | null, amount, stripe_status | null, recorded, ... }  (cancel)
+//   refunds: [{ payment_id, amount_cents, status }] made by this request; released: [payment_id]
+//   holds cancelled; unreturned_fee_estimate_cents: Stripe's fee it keeps on those payments
+//   (estimatedStripeFeeCents). With refund_all, refund_id/amount describe no single refund (null/0).
+// → 4xx/5xx { error, ... }  (codes below; card-refund.ts in the back office words them; refund_all
+//   errors carry refunds/released done before the refusal)
 //
 // Why this exists (docs/PAYMENTS-STRIPE-CONNECT-2026-09-24.md): a diner's card payment is a
 // DIRECT charge on the branch's connected Stripe account. The money, the fee, any refund and any
@@ -56,11 +66,13 @@
 // to give a diner their money back.
 //
 // Error codes:
-//   400 invalid_body | order_id_required | invalid_amount (also: an amount sent with cancel)
+//   400 invalid_body (also: a malformed payment_id, or one sent with refund_all) | order_id_required
+//       | invalid_amount (also: an amount sent with cancel or refund_all)
 //   401 auth_required | invalid_token
 //   403 not_authorized
-//   404 order_not_found
-//   409 not_paid_by_card | no_stripe_account | payment_not_settled | payment_mismatch
+//   404 order_not_found | payment_not_in_order (payment_id is not one of the order's card payments)
+//   409 payment_id_required (several paid Stripe payments and no payment_id or refund_all)
+//       | not_paid_by_card | no_stripe_account | payment_not_settled | payment_mismatch
 //       | nothing_to_refund | over_refund (with refundable, dollars)
 //       | disputed (plain refund only) — a formal dispute (needs_response, under_review, lost) has
 //         already taken the money back; Stripe refuses such a refund, so it is not asked
@@ -76,6 +88,7 @@
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { cancelIdempotencyKey } from '../_shared/payment-policy.ts';
 import {
   booksBehindStripe,
   chargeAccount,
@@ -83,15 +96,20 @@ import {
   CLOSED_ORDER_STATUSES,
   disputeTookTheMoney,
   dollarsToCents,
+  estimatedStripeFeeCents,
   intentBelongsTo,
+  isPaidStripeCard,
   LIVE_REFUND_STATUSES,
   mayRequest,
+  openHolds,
   parseReason,
   pickRefundablePayment,
+  pickRefundablePayments,
   planRefund,
   refundIdempotencyKey,
   storedCents,
   wantsCancel,
+  type RefundRow,
 } from './refund-plan.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -110,6 +128,8 @@ interface Body {
   reason?: unknown;
   idempotency_key?: unknown;
   cancel?: unknown;
+  payment_id?: unknown;
+  refund_all?: unknown;
 }
 
 interface StripeError {
@@ -138,6 +158,42 @@ interface MadeRefund {
   recorded: boolean;
 }
 
+/** A payments row as read here (capture_method only for refund_all). */
+interface PaymentRow {
+  id: string;
+  amount: unknown;
+  status: string;
+  method: string;
+  gateway: string | null;
+  gateway_charge_id: string | null;
+  gateway_metadata: unknown;
+  created_at: string | null;
+  capture_method?: string | null;
+}
+
+/** What one request is about, for refundPayment. */
+interface RefundContext {
+  admin: SupabaseClient;
+  order: { id: string; branch_id: string; order_number: unknown };
+  userId: string;
+  reason: string | null;
+  clientKey: unknown;
+  cancel: boolean;
+}
+
+/** A refusal to answer with, and its HTTP status. */
+interface Failure {
+  error: Record<string, unknown>;
+  status: number;
+}
+
+/** What the answer lists besides the single refund's own fields. */
+interface Outcome {
+  refunds: { payment_id: string; amount_cents: number; status: string }[];
+  released: string[];
+  unreturned_fee_estimate_cents: number;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return cors(new Response('ok'));
   if (req.method !== 'POST') return cors(json({ error: 'method_not_allowed' }, 405));
@@ -159,12 +215,19 @@ Deno.serve(async (req) => {
   const orderId = typeof body.order_id === 'string' ? body.order_id : '';
   if (!UUID_RE.test(orderId)) return cors(json({ error: 'order_id_required' }, 400));
   const cancel = wantsCancel(body.cancel);
+  // Only a literal true, as cancel: refunding everything by mistake is not undone.
+  const refundAll = body.refund_all === true;
+  const chosenId = body.payment_id ?? null;
+  if (chosenId !== null && (typeof chosenId !== 'string' || !UUID_RE.test(chosenId) || refundAll)) {
+    return cors(json({ error: 'invalid_body' }, 400));
+  }
 
   // An absent amount means "everything left"; a present one must be whole, positive cents. A
-  // cancel always gives back everything left, so an amount there is a caller's mistake.
+  // cancel or a refund of everything always gives back everything left, so an amount there is a
+  // caller's mistake.
   let requestedCents: number | null = null;
   if (body.amount !== undefined && body.amount !== null) {
-    if (cancel) return cors(json({ error: 'invalid_amount' }, 400));
+    if (cancel || refundAll) return cors(json({ error: 'invalid_amount' }, 400));
     requestedCents = dollarsToCents(body.amount);
     if (requestedCents === null) return cors(json({ error: 'invalid_amount' }, 400));
   }
@@ -179,6 +242,7 @@ Deno.serve(async (req) => {
   const userId = userData.user.id;
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const outcome: Outcome = { refunds: [], released: [], unreturned_fee_estimate_cents: 0 };
 
   try {
     const { data: order, error: orderErr } = await admin
@@ -196,6 +260,7 @@ Deno.serve(async (req) => {
     // cancel a paid order, through the same rule (owner rows cover every branch, restaurant
     // owner_user_id and platform admins hold everything, active rows only). The kitchen's window
     // depends on the status read here; cancel_order checks it again under the order lock.
+    // refund_all on its own is a refund (orders.refund).
     const capabilities = await capabilitiesAt(userClient, order.branch_id as string);
     if (!mayRequest(capabilities, cancel, order.status)) return cors(json({ error: 'not_authorized' }, 403));
 
@@ -208,189 +273,62 @@ Deno.serve(async (req) => {
 
     const { data: payRows, error: payErr } = await admin
       .from('payments')
-      .select('id, amount, status, method, gateway, gateway_charge_id, gateway_metadata, created_at')
+      // capture_method exists from the money core migration on; only refund_all needs it (holds).
+      .select(`id, amount, status, method, gateway, gateway_charge_id, gateway_metadata, created_at${refundAll ? ', capture_method' : ''}`)
       .eq('order_id', order.id)
       .eq('method', 'card');
     if (payErr) {
       console.error('stripe-refund: payments read failed', payErr);
       return cors(json({ error: 'lookup_failed' }, 500));
     }
-    const payment = pickRefundablePayment(payRows ?? []);
+    const rows = (payRows ?? []) as unknown as PaymentRow[];
+    const ctx: RefundContext = { admin, order, userId, reason, clientKey: body.idempotency_key, cancel };
 
     let made: MadeRefund | null = null;
-    // Nothing to give back when there is no paid Stripe card payment, and nothing the restaurant
-    // CAN give back when a formal dispute has already taken the money (Stripe refuses those). A
-    // cancel goes straight to cancel_order then; a plain refund reports why it cannot refund.
-    const skipRefund = cancel && (!payment || disputeTookTheMoney(payment.gateway_metadata));
-    if (!payment && !cancel) return cors(json({ error: 'not_paid_by_card' }, 409));
-    // A plain refund of a charge whose dispute has already taken the money: Stripe would refuse it
-    // (charge_disputed). Answered here, before any Stripe call, with a code the back office words
-    // as "answer the dispute in the branch's Stripe Dashboard" — the same thing it offers instead.
-    if (payment && !cancel && disputeTookTheMoney(payment.gateway_metadata)) {
-      return cors(json({ error: 'disputed' }, 409));
-    }
-
-    if (payment && !skipRefund) {
-      const intentId = payment.gateway_charge_id as string;
-
-      const { data: accountRow } = await admin
-        .from('branch_payment_accounts')
-        .select('stripe_account_id')
-        .eq('branch_id', order.branch_id)
-        .maybeSingle();
-      const branchAccount = (accountRow?.stripe_account_id as string | undefined) ?? null;
-      const account = chargeAccount(payment.gateway_metadata, branchAccount);
-      if (!account) return cors(json({ error: 'no_stripe_account' }, 409));
-
-      // Read the intent back from the account it lives on. This is the server-side truth for what
-      // was captured and what has already gone back (a refund made in the branch's own Stripe
-      // Dashboard counts before the webhook has recorded it), and it proves the intent is this
-      // order's. The payments row is the only thing tying order, intent and account together;
-      // checking Stripe's own metadata as well means no bad row can ever aim a refund at another
-      // restaurant's charge.
-      const intentRes = await stripeFetch(
-        `payment_intents/${encodeURIComponent(intentId)}?expand[]=latest_charge`,
-        account,
-        { method: 'GET' },
-      );
-      if (!intentRes.ok) {
-        const failure = classifyStripeFailure(intentRes.status, intentRes.error?.error?.type);
-        console.error('stripe-refund: intent read failed', intentId, intentRes.status, intentRes.error);
-        return cors(
-          failure === 'unknown'
-            ? json({ error: 'stripe_unreachable' }, 502)
-            : json({ error: 'stripe_refused', stripe_code: intentRes.error?.error?.code ?? null }, 422),
-        );
+    if (refundAll) {
+      const failed = await refundEverything(ctx, rows, outcome);
+      if (failed) return cors(json({ ...failed.error, ...outcome }, failed.status));
+      if (!cancel && outcome.refunds.length === 0 && outcome.released.length === 0) {
+        return cors(json({ error: 'nothing_to_refund', refundable: 0, ...outcome }, 409));
       }
-      const intent = intentRes.data as StripeIntent;
-      if (!intentBelongsTo(intent, { orderId: order.id as string, paymentId: payment.id, account, branchAccount })) {
-        // An intent that names another order or payment, or an unstamped intent on an account that
-        // is not this branch's: refusing costs a support ticket, refunding could drain someone else.
-        console.error('stripe-refund: intent does not belong to this order', {
-          order: order.id,
-          payment: payment.id,
-          intent: intent.id,
-          stamped_order: intent.metadata?.order_id ?? null,
-          stamped_payment: intent.metadata?.payment_id ?? null,
-        });
-        return cors(json({ error: 'payment_mismatch' }, 409));
-      }
-      if (intent.status !== 'succeeded') {
-        return cors(json({ error: 'payment_not_settled', stripe_status: intent.status }, 409));
-      }
-      const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
-      const refundedAtStripeCents = typeof charge?.amount_refunded === 'number' ? charge.amount_refunded : null;
-
-      const refundedInBooksCents = await refundedInBooks(admin, payment.id);
-      if (refundedInBooksCents === null) return cors(json({ error: 'lookup_failed' }, 500));
-
-      const plan = planRefund({
-        capturedCents: intent.amount_received ?? 0,
-        recordedCents: storedCents(payment.amount),
-        refundedInBooksCents,
-        refundedAtStripeCents,
-        requestedCents,
-      });
-
-      if (!plan.ok) {
-        // With cancel, "nothing left to refund" is not a refusal: the money is already back, or
-        // on its way, and the cancel can go ahead. If Stripe knows of refunds our books do not
-        // (made in the Dashboard, the webhook not landed yet), they are recorded first, because
-        // cancel_order counts payment_refunds.
-        if (!(cancel && plan.error === 'nothing_to_refund')) {
-          return cors(
-            json(
-              { error: plan.error, refundable: plan.remainingCents / 100 },
-              plan.error === 'invalid_amount' ? 400 : 409,
-            ),
-          );
-        }
-        if (booksBehindStripe(refundedInBooksCents, refundedAtStripeCents)) {
-          await syncRefundsFromStripe(admin, account, intent.id);
-        }
+    } else {
+      // Several payers on one order (split bills, group orders): which one is the caller's choice.
+      // One paid payment is the order it always was, and is refunded exactly as before.
+      let payment: PaymentRow | null;
+      if (chosenId !== null) {
+        const row = rows.find((p) => p.id === chosenId);
+        if (!row) return cors(json({ error: 'payment_not_in_order' }, 404));
+        payment = isPaidStripeCard(row) ? row : null;
+      } else if (rows.filter(isPaidStripeCard).length > 1) {
+        return cors(json({ error: 'payment_id_required' }, 409));
       } else {
-        const params = new URLSearchParams({
-          payment_intent: intent.id,
-          amount: String(plan.amountCents),
-          'metadata[order_id]': order.id as string,
-          'metadata[order_number]': String(order.order_number ?? ''),
-          'metadata[payment_id]': payment.id,
-          'metadata[branch_id]': order.branch_id as string,
-          // The key stripe_connect_record_refund reads, so the Connect webhook credits the right
-          // person even if its event lands before this function has recorded the refund.
-          'metadata[created_by]': userId,
-          // Lets the Connect webhook tell a back-office refund from one made in the Dashboard, and
-          // the Dashboard's reader tell a refund that came with a cancel from a partial one.
-          'metadata[source]': cancel ? 'favornoms_cancel' : 'favornoms_back_office',
-        });
-        if (reason) params.set('metadata[reason]', reason);
+        payment = pickRefundablePayment(rows);
+      }
 
-        const refundRes = await stripeFetch('refunds', account, {
-          method: 'POST',
-          body: params,
-          idempotencyKey: refundIdempotencyKey({
-            paymentId: payment.id,
-            clientKey: body.idempotency_key,
-            amountCents: plan.amountCents,
-            alreadyRefundedCents: plan.alreadyRefundedCents,
-          }),
-        });
-        if (!refundRes.ok) {
-          const failure = classifyStripeFailure(refundRes.status, refundRes.error?.error?.type);
-          console.error('stripe-refund: refund refused', intent.id, refundRes.status, refundRes.error);
-          if (failure === 'unknown') return cors(json({ error: 'stripe_unreachable' }, 502));
-          return cors(
-            json(
-              {
-                error: 'stripe_refused',
-                stripe_code: refundRes.error?.error?.code ?? refundRes.error?.error?.type ?? null,
-              },
-              422,
-            ),
-          );
-        }
-        const refund = refundRes.data as StripeRefund;
+      // Nothing to give back when there is no paid Stripe card payment, and nothing the restaurant
+      // CAN give back when a formal dispute has already taken the money (Stripe refuses those). A
+      // cancel goes straight to cancel_order then; a plain refund reports why it cannot refund.
+      const skipRefund = cancel && (!payment || disputeTookTheMoney(payment.gateway_metadata));
+      if (!payment && !cancel) return cors(json({ error: 'not_paid_by_card' }, 409));
+      // A plain refund of a charge whose dispute has already taken the money: Stripe would refuse it
+      // (charge_disputed). Answered here, before any Stripe call, with a code the back office words
+      // as "answer the dispute in the branch's Stripe Dashboard" — the same thing it offers instead.
+      if (payment && !cancel && disputeTookTheMoney(payment.gateway_metadata)) {
+        return cors(json({ error: 'disputed' }, 409));
+      }
 
-        // Recorded through the same SQL the Connect webhook uses, keyed by the Stripe refund id, so
-        // whichever of the two lands first writes the row and the other meets it there. The status
-        // is the one in the object Stripe just returned to this server-side call ('pending' while
-        // Stripe works on it, 'succeeded' for most cards); from here on only the webhook's refund
-        // events move it, and a late 'pending' never takes a settled refund back. The same call
-        // marks the payment refunded once the succeeded refunds cover it.
-        let recorded = await recordRefund(admin, account, refund, userId, reason);
-        // Refunds Stripe held before this one that our books did not (made in the branch's own
-        // Stripe Dashboard, their webhook not landed yet) are recorded now too. cancel_order and
-        // refund_order count payment_refunds, not Stripe, so without them a cancel that has just
-        // refunded the rest was still refused ('card_refund_required') and needed a second press.
-        // The listing includes the refund made above; every row is upserted by its Stripe id.
-        const booksBehind = booksBehindStripe(refundedInBooksCents, refundedAtStripeCents);
-        if (booksBehind || (!recorded && cancel)) {
-          await syncRefundsFromStripe(admin, account, intent.id);
-        }
-        if (!recorded && cancel) {
-          // The cancel below would be refused without this row. The listing above was one more try
-          // through Stripe's own list; if that failed too, the operator retries with the same key,
-          // Stripe answers with this same refund, and the recording is attempted again. Recorded
-          // means the books now hold everything refunded before this request and this refund.
-          recorded = ((await refundedInBooks(admin, payment.id)) ?? 0) >= plan.alreadyRefundedCents + refund.amount;
-          if (!recorded) {
-            return cors(
-              json({ error: 'refund_not_recorded', refund_id: refund.id, amount: refund.amount / 100 }, 500),
-            );
-          }
-        }
-        made = {
-          refund_id: refund.id,
-          amount: refund.amount / 100,
-          stripe_status: refund.status ?? 'pending',
-          recorded,
-        };
+      if (payment && !skipRefund) {
+        const done = await refundPayment(ctx, payment, requestedCents, cancel);
+        if ('error' in done) return cors(json(done.error, done.status));
+        made = done.made;
+        if (made) addRefund(outcome, payment, made);
       }
     }
 
     if (!cancel) {
-      // Only a plain refund reaches here with made set: every other way out returned above.
-      return cors(json({ ok: true, ...(made as MadeRefund) }));
+      // A plain refund reaches here with made set (every other way out returned above); refund_all
+      // with at least one refund or released hold.
+      return cors(json({ ok: true, ...(made ?? { refund_id: null, amount: 0, stripe_status: null, recorded: true }), ...outcome }));
     }
 
     // As the caller, so cancel_order's permission checks, "by staff" in the status history and
@@ -409,6 +347,7 @@ Deno.serve(async (req) => {
             refund_id: made?.refund_id ?? null,
             amount: made?.amount ?? 0,
             stripe_status: made?.stripe_status ?? null,
+            ...outcome,
           },
           409,
         ),
@@ -423,6 +362,7 @@ Deno.serve(async (req) => {
         amount: made?.amount ?? 0,
         stripe_status: made?.stripe_status ?? null,
         recorded: made?.recorded ?? true,
+        ...outcome,
       }),
     );
   } catch (err) {
@@ -432,6 +372,234 @@ Deno.serve(async (req) => {
     return cors(json({ error: 'internal_error' }, 500));
   }
 });
+
+/** One refunded payment in the answer; Stripe keeps its fee on the amount the card was charged. */
+function addRefund(outcome: Outcome, payment: PaymentRow, made: MadeRefund) {
+  outcome.refunds.push({ payment_id: payment.id, amount_cents: Math.round(made.amount * 100), status: made.stripe_status });
+  outcome.unreturned_fee_estimate_cents += estimatedStripeFeeCents(storedCents(payment.amount));
+}
+
+/**
+ * refund_all: every paid Stripe card payment of the order with money left is refunded in full,
+ * then every card hold still open is cancelled (free: nothing was captured). Each refund is one
+ * payment's whole remainder under refundIdempotencyKey, which names the payment, so a retry with
+ * the same idempotency_key finds the payments already refunded with nothing left and skips them.
+ * Returns the first refusal; what was done before it is in `outcome`.
+ */
+async function refundEverything(ctx: RefundContext, rows: PaymentRow[], outcome: Outcome): Promise<Failure | null> {
+  const paidIds = rows.filter(isPaidStripeCard).map((p) => p.id);
+  let refunds: RefundRow[] = [];
+  if (paidIds.length) {
+    const { data, error } = await ctx.admin.from('payment_refunds').select('payment_id, amount, status').in('payment_id', paidIds);
+    if (error) {
+      console.error('stripe-refund: refunds read failed', error);
+      return { error: { error: 'lookup_failed' }, status: 500 };
+    }
+    refunds = (data ?? []) as RefundRow[];
+  }
+  for (const { payment } of pickRefundablePayments(rows, refunds)) {
+    // A formal dispute already took this one back; Stripe refuses its refund, as for a cancel.
+    if (disputeTookTheMoney(payment.gateway_metadata)) continue;
+    const done = await refundPayment(ctx, payment, null, true);
+    if ('error' in done) return done;
+    if (done.made) addRefund(outcome, payment, done.made);
+  }
+
+  const holds = openHolds(rows);
+  if (!holds.length) return null;
+  const branchAccount = await currentBranchAccount(ctx.admin, ctx.order.branch_id);
+  for (const hold of holds) {
+    const account = chargeAccount(hold.gateway_metadata, branchAccount);
+    if (!account) continue;
+    const res = await stripeFetch(`payment_intents/${encodeURIComponent(hold.gateway_charge_id as string)}/cancel`, account, {
+      method: 'POST',
+      idempotencyKey: cancelIdempotencyKey(hold.id),
+    });
+    if (!res.ok) {
+      console.error('stripe-refund: hold cancel failed', hold.id, res.status, res.error);
+      if (classifyStripeFailure(res.status, res.error?.error?.type) === 'unknown') {
+        return { error: { error: 'stripe_unreachable' }, status: 502 };
+      }
+      // shortcut: refused means captured or cancelled meanwhile; the webhook applies what it became and a captured one is refunded by asking again, when this shows up in support add a read-back here.
+      continue;
+    }
+    // Voided now rather than when the Connect webhook's payment_intent.canceled lands (it applies the same).
+    const { error } = await ctx.admin.rpc('stripe_connect_apply_payment_intent', { p_account: account, p_intent: res.data });
+    if (error) console.error('stripe-refund: applying a released hold failed', hold.id, error.message);
+    outcome.released.push(hold.id);
+  }
+  return null;
+}
+
+/** The branch's current connected account, the fallback for a payment with no stamped account. */
+async function currentBranchAccount(admin: SupabaseClient, branchId: string): Promise<string | null> {
+  const { data: accountRow } = await admin
+    .from('branch_payment_accounts')
+    .select('stripe_account_id')
+    .eq('branch_id', branchId)
+    .maybeSingle();
+  return (accountRow?.stripe_account_id as string | undefined) ?? null;
+}
+
+/**
+ * Steps 2-5 for one payment: read the intent back, plan, refund, record. `wholeRemainder` (a
+ * cancel, or refund_all) asks for everything left, and "nothing left" is then not a refusal: the
+ * money is already back, or on its way. Returns the refund made (null when nothing was left), or
+ * the refusal to answer with.
+ */
+async function refundPayment(
+  ctx: RefundContext,
+  payment: PaymentRow,
+  requestedCents: number | null,
+  wholeRemainder: boolean,
+): Promise<{ made: MadeRefund | null } | Failure> {
+  const { admin, order, userId, reason, cancel } = ctx;
+  const intentId = payment.gateway_charge_id as string;
+
+  const branchAccount = await currentBranchAccount(admin, order.branch_id);
+  const account = chargeAccount(payment.gateway_metadata, branchAccount);
+  if (!account) return { error: { error: 'no_stripe_account' }, status: 409 };
+
+  // Read the intent back from the account it lives on. This is the server-side truth for what
+  // was captured and what has already gone back (a refund made in the branch's own Stripe
+  // Dashboard counts before the webhook has recorded it), and it proves the intent is this
+  // order's. The payments row is the only thing tying order, intent and account together;
+  // checking Stripe's own metadata as well means no bad row can ever aim a refund at another
+  // restaurant's charge.
+  const intentRes = await stripeFetch(
+    `payment_intents/${encodeURIComponent(intentId)}?expand[]=latest_charge`,
+    account,
+    { method: 'GET' },
+  );
+  if (!intentRes.ok) {
+    const failure = classifyStripeFailure(intentRes.status, intentRes.error?.error?.type);
+    console.error('stripe-refund: intent read failed', intentId, intentRes.status, intentRes.error);
+    return failure === 'unknown'
+      ? { error: { error: 'stripe_unreachable' }, status: 502 }
+      : { error: { error: 'stripe_refused', stripe_code: intentRes.error?.error?.code ?? null }, status: 422 };
+  }
+  const intent = intentRes.data as StripeIntent;
+  if (!intentBelongsTo(intent, { orderId: order.id, paymentId: payment.id, account, branchAccount })) {
+    // An intent that names another order or payment, or an unstamped intent on an account that
+    // is not this branch's: refusing costs a support ticket, refunding could drain someone else.
+    console.error('stripe-refund: intent does not belong to this order', {
+      order: order.id,
+      payment: payment.id,
+      intent: intent.id,
+      stamped_order: intent.metadata?.order_id ?? null,
+      stamped_payment: intent.metadata?.payment_id ?? null,
+    });
+    return { error: { error: 'payment_mismatch' }, status: 409 };
+  }
+  if (intent.status !== 'succeeded') {
+    return { error: { error: 'payment_not_settled', stripe_status: intent.status }, status: 409 };
+  }
+  const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+  const refundedAtStripeCents = typeof charge?.amount_refunded === 'number' ? charge.amount_refunded : null;
+
+  const refundedInBooksCents = await refundedInBooks(admin, payment.id);
+  if (refundedInBooksCents === null) return { error: { error: 'lookup_failed' }, status: 500 };
+
+  const plan = planRefund({
+    capturedCents: intent.amount_received ?? 0,
+    recordedCents: storedCents(payment.amount),
+    refundedInBooksCents,
+    refundedAtStripeCents,
+    requestedCents,
+  });
+
+  if (!plan.ok) {
+    // With cancel, "nothing left to refund" is not a refusal: the money is already back, or
+    // on its way, and the cancel can go ahead. If Stripe knows of refunds our books do not
+    // (made in the Dashboard, the webhook not landed yet), they are recorded first, because
+    // cancel_order counts payment_refunds.
+    if (!(wholeRemainder && plan.error === 'nothing_to_refund')) {
+      return {
+        error: { error: plan.error, refundable: plan.remainingCents / 100 },
+        status: plan.error === 'invalid_amount' ? 400 : 409,
+      };
+    }
+    if (booksBehindStripe(refundedInBooksCents, refundedAtStripeCents)) {
+      await syncRefundsFromStripe(admin, account, intent.id);
+    }
+    return { made: null };
+  }
+
+  const params = new URLSearchParams({
+    payment_intent: intent.id,
+    amount: String(plan.amountCents),
+    'metadata[order_id]': order.id,
+    'metadata[order_number]': String(order.order_number ?? ''),
+    'metadata[payment_id]': payment.id,
+    'metadata[branch_id]': order.branch_id,
+    // The key stripe_connect_record_refund reads, so the Connect webhook credits the right
+    // person even if its event lands before this function has recorded the refund.
+    'metadata[created_by]': userId,
+    // Lets the Connect webhook tell a back-office refund from one made in the Dashboard, and
+    // the Dashboard's reader tell a refund that came with a cancel from a partial one.
+    'metadata[source]': cancel ? 'favornoms_cancel' : 'favornoms_back_office',
+  });
+  if (reason) params.set('metadata[reason]', reason);
+
+  const refundRes = await stripeFetch('refunds', account, {
+    method: 'POST',
+    body: params,
+    idempotencyKey: refundIdempotencyKey({
+      paymentId: payment.id,
+      clientKey: ctx.clientKey,
+      amountCents: plan.amountCents,
+      alreadyRefundedCents: plan.alreadyRefundedCents,
+    }),
+  });
+  if (!refundRes.ok) {
+    const failure = classifyStripeFailure(refundRes.status, refundRes.error?.error?.type);
+    console.error('stripe-refund: refund refused', intent.id, refundRes.status, refundRes.error);
+    if (failure === 'unknown') return { error: { error: 'stripe_unreachable' }, status: 502 };
+    return {
+      error: {
+        error: 'stripe_refused',
+        stripe_code: refundRes.error?.error?.code ?? refundRes.error?.error?.type ?? null,
+      },
+      status: 422,
+    };
+  }
+  const refund = refundRes.data as StripeRefund;
+
+  // Recorded through the same SQL the Connect webhook uses, keyed by the Stripe refund id, so
+  // whichever of the two lands first writes the row and the other meets it there. The status
+  // is the one in the object Stripe just returned to this server-side call ('pending' while
+  // Stripe works on it, 'succeeded' for most cards); from here on only the webhook's refund
+  // events move it, and a late 'pending' never takes a settled refund back. The same call
+  // marks the payment refunded once the succeeded refunds cover it.
+  let recorded = await recordRefund(admin, account, refund, userId, reason);
+  // Refunds Stripe held before this one that our books did not (made in the branch's own
+  // Stripe Dashboard, their webhook not landed yet) are recorded now too. cancel_order and
+  // refund_order count payment_refunds, not Stripe, so without them a cancel that has just
+  // refunded the rest was still refused ('card_refund_required') and needed a second press.
+  // The listing includes the refund made above; every row is upserted by its Stripe id.
+  const booksBehind = booksBehindStripe(refundedInBooksCents, refundedAtStripeCents);
+  if (booksBehind || (!recorded && cancel)) {
+    await syncRefundsFromStripe(admin, account, intent.id);
+  }
+  if (!recorded && cancel) {
+    // The cancel below would be refused without this row. The listing above was one more try
+    // through Stripe's own list; if that failed too, the operator retries with the same key,
+    // Stripe answers with this same refund, and the recording is attempted again. Recorded
+    // means the books now hold everything refunded before this request and this refund.
+    recorded = ((await refundedInBooks(admin, payment.id)) ?? 0) >= plan.alreadyRefundedCents + refund.amount;
+    if (!recorded) {
+      return { error: { error: 'refund_not_recorded', refund_id: refund.id, amount: refund.amount / 100 }, status: 500 };
+    }
+  }
+  return {
+    made: {
+      refund_id: refund.id,
+      amount: refund.amount / 100,
+      stripe_status: refund.status ?? 'pending',
+      recorded,
+    },
+  };
+}
 
 /** The caller's capabilities at the branch; empty when they cannot be read (refuse, never guess). */
 async function capabilitiesAt(client: SupabaseClient, branchId: string): Promise<unknown[]> {

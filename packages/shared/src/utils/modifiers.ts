@@ -129,12 +129,13 @@ interface ActiveGroup {
 function resolveActive(groups: readonly ModifierGroup[], selections: ModifierSelections): ActiveGroup[] {
   const units = new Map(groups.map((g) => [g.id, unitsIn(g, selections)]));
   // Every rule on this dish, once per dish group its target resolves to; a target the dish does
-  // not show is ignored.
+  // not show is ignored, and so is a size group (a rule's target can be turned into one later).
   const rules: Array<{ from: ModifierGroup; optionId: string; rule: OptionRule; target: ModifierGroup }> = [];
   for (const from of groups) {
     for (const o of from.options) {
       for (const rule of o.rules ?? []) {
         for (const target of groups) {
+          if (isSize(target)) continue;
           if (target.id === rule.target_group_id || target.source_group_id === rule.target_group_id) {
             rules.push({ from, optionId: o.id, rule, target });
           }
@@ -159,9 +160,7 @@ function resolveActive(groups: readonly ModifierGroup[], selections: ModifierSel
   return [...visible.filter(isSize), ...visible.filter((g) => !isSize(g))].map((group) => {
     let min = group.min_select ?? 0;
     let max = group.max_select ?? 1;
-    const limits = isSize(group)
-      ? []
-      : rules.filter((r) => r.rule.effect === 'limit' && r.target === group && picked(r));
+    const limits = rules.filter((r) => r.rule.effect === 'limit' && r.target === group && picked(r));
     if (limits.length > 0) {
       for (const { rule } of limits) {
         max = Math.min(max, rule.max_select ?? max);

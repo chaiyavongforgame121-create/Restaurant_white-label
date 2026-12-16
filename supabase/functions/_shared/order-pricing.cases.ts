@@ -176,6 +176,16 @@ const CHAIN = [
   grp('g-c', 'Soup base', [opt('o-c1', 'Clear', 0), opt('o-c2', 'Spicy', 0)], pickOne),
 ];
 
+// The rules were made while Size was an ordinary group; the merchant then made it the size group.
+// A rule aimed at a size group is ignored: Size stays shown, required and one pick.
+const SIZE_TARGET = [
+  grp('g-style', 'Style', [
+    opt('o-plain', 'Plain', 0, { rules: [show('g-size')] }),
+    opt('o-deluxe', 'Deluxe', 3, { rules: [limit('g-size', 0)] }),
+  ]),
+  grp('g-size', 'Size', [opt('o-small', 'Small', 0), opt('o-big', 'Big', 2)], { ...pickOne, kind: 'size' }),
+];
+
 export const ORDER_PRICING_CASES: readonly SelectionCase[] = [
   // 1. Legacy: no rules, one unit each: today's delta and today's names, in position order.
   {
@@ -533,6 +543,31 @@ export const ORDER_PRICING_CASES: readonly SelectionCase[] = [
     active: [['g-extras', 0, 2]],
     expect: { entries: [e('g-extras', 'o-lime', 'Lime', 0.1, 1, 0, 0.1), e('g-extras', 'o-chili', 'Chili', 0.2, 1, 0, 0.2)], delta: 0.3 },
   },
+  // Rules aimed at a size group (wave-1 review).
+  {
+    name: 'a show rule aimed at a size group is ignored: Size is shown and required',
+    groups: SIZE_TARGET,
+    picks: [],
+    active: [['g-size', 1, 1], ['g-style', 0, 1]],
+    expect: refuse('g-size', 'below_min'),
+  },
+  {
+    name: 'a limit rule aimed at a size group is ignored: Deluxe leaves Size at one pick',
+    groups: SIZE_TARGET,
+    picks: [['o-deluxe', 1], ['o-big', 1]],
+    active: [['g-size', 1, 1], ['g-style', 0, 1]],
+    expect: { entries: [e('g-size', 'o-big', 'Big', 2, 1, 0, 2), e('g-style', 'o-deluxe', 'Deluxe', 3, 1, 0, 3)], delta: 5 },
+  },
+  {
+    name: 'a show rule aimed at the library group of a dish’s size copy is ignored',
+    groups: [
+      grp('g-style', 'Style', [opt('o-plain', 'Plain', 0, { rules: [show('g-lib-size')] })]),
+      grp('g-own-size', 'Size', [opt('o-big', 'Big', 2)], { ...pickOne, kind: 'size', source_group_id: 'g-lib-size' }),
+    ],
+    picks: [['o-big', 1]],
+    active: [['g-own-size', 1, 1], ['g-style', 0, 1]],
+    expect: { entries: [e('g-own-size', 'o-big', 'Big', 2, 1, 0, 2)], delta: 2 },
+  },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -577,11 +612,15 @@ interface CaseItemLine {
   notes?: string;
   modifier_option_ids?: string[];
   modifier_selections?: Array<{ option_id: string; quantity: number }>;
+  group_participant_id?: string;
+  recipient_name?: string;
 }
 interface CaseComboLine {
   combo_id: string;
   quantity: number;
   notes?: string;
+  group_participant_id?: string;
+  recipient_name?: string;
 }
 
 export const CONSOLIDATION_CASES: ReadonlyArray<{
@@ -673,6 +712,44 @@ export const CONSOLIDATION_CASES: ReadonlyArray<{
       ],
       combos: [{ combo_id: 'c1', quantity: 3 }, { combo_id: 'c2', quantity: 1, notes: 'extra napkins' }],
       keys: ['d2||', 'd1||', 'd2||x'],
+    },
+  },
+];
+
+// Group orders (place-order v12.2, internal mode only): the person is part of the selection. Server
+// only: the clients never send group fields, so the parity test does not run these.
+const ANN = { group_participant_id: 'p-ann', recipient_name: 'Ann' };
+const BO = { group_participant_id: 'p-bo', recipient_name: 'Bo' };
+
+export const GROUP_CONSOLIDATION_CASES: typeof CONSOLIDATION_CASES = [
+  {
+    name: 'group: two people’s equal lines stay apart',
+    items: [{ menu_item_id: 'd1', quantity: 1, ...ANN }, { menu_item_id: 'd1', quantity: 1, ...BO }],
+    combos: [{ combo_id: 'c1', quantity: 1, ...ANN }, { combo_id: 'c1', quantity: 2, ...BO }],
+    expect: {
+      items: [
+        { menu_item_id: 'd1', quantity: 1, modifier_option_ids: [], modifier_selections: [], ...ANN },
+        { menu_item_id: 'd1', quantity: 1, modifier_option_ids: [], modifier_selections: [], ...BO },
+      ],
+      combos: [{ combo_id: 'c1', quantity: 1, ...ANN }, { combo_id: 'c1', quantity: 2, ...BO }],
+      keys: ['d1||', 'd1||'],
+    },
+  },
+  {
+    name: 'group: one person’s equal lines merge and keep the person',
+    items: [
+      { menu_item_id: 'd1', quantity: 1, modifier_selections: [{ option_id: 'o-egg', quantity: 1 }], ...ANN },
+      { menu_item_id: 'd1', quantity: 2, modifier_option_ids: ['o-egg'], ...ANN },
+      { menu_item_id: 'd1', quantity: 4, modifier_option_ids: ['o-egg'] },
+    ],
+    combos: [{ combo_id: 'c1', quantity: 1, notes: ' ', ...ANN }, { combo_id: 'c1', quantity: 2, ...ANN }],
+    expect: {
+      items: [
+        { menu_item_id: 'd1', quantity: 3, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 1 }], ...ANN },
+        { menu_item_id: 'd1', quantity: 4, modifier_option_ids: ['o-egg'], modifier_selections: [{ option_id: 'o-egg', quantity: 1 }] },
+      ],
+      combos: [{ combo_id: 'c1', quantity: 3, ...ANN }],
+      keys: ['d1|o-egg|', 'd1|o-egg|'],
     },
   },
 ];

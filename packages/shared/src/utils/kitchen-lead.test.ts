@@ -1,13 +1,21 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { KITCHEN_LEAD_CASES } from '../../../../supabase/functions/place-order/kitchen-lead.cases';
+import {
+  GROUP_PREP_CASES,
+  KITCHEN_LEAD_CASES,
+  ORDER_LEAD_CASES,
+} from '../../../../supabase/functions/place-order/kitchen-lead.cases';
 import * as edge from '../../../../supabase/functions/place-order/kitchen-lead';
 import {
   KITCHEN_LEAD_DEFAULT_MIN,
   KITCHEN_MINUTES_MAX,
+  LARGE_ORDER_EXTRA_DEFAULT_MIN,
+  LARGE_ORDER_PORTIONS,
+  groupPrepMinutes,
   isKitchenMinutes,
   kitchenLeadMin,
+  orderLeadMin,
 } from './kitchen-lead';
 
 // Values that are not a whole number of minutes from 0 to a week. Each must be skipped, never
@@ -161,5 +169,116 @@ describe('SQL: private.branch_kitchen_lead_min', () => {
 
   it('no longer reads schedule_lead_time_min', () => {
     expect(body).not.toContain('schedule_lead_time_min');
+  });
+});
+
+// Per-order prep time (20261219110000_kitchen_release_stock). orders.prep_minutes replaces the
+// branch lead for its order; place-order holds by edge.orderLeadMin, the release job lets out by
+// private.order_lead_min and the kitchen board counts down by this copy.
+const ORDER_TABLE = ORDER_LEAD_CASES.map(
+  ([label, prep, settings, lead]): [string, number | null, string, number] => [label, prep, settings, lead],
+);
+
+describe('orderLeadMin', () => {
+  it.each(ORDER_TABLE)('%s: %s, %s -> %i', (_label, prep, settings, lead) => {
+    expect(orderLeadMin(prep, JSON.parse(settings))).toBe(lead);
+    expect(edge.orderLeadMin(prep, JSON.parse(settings))).toBe(lead);
+  });
+
+  it('is kitchenLeadMin for an order without its own prep time', () => {
+    for (const [, settings] of KITCHEN_LEAD_CASES) {
+      expect(orderLeadMin(null, JSON.parse(settings))).toBe(kitchenLeadMin(JSON.parse(settings)));
+      expect(orderLeadMin(undefined, JSON.parse(settings))).toBe(kitchenLeadMin(JSON.parse(settings)));
+    }
+  });
+
+  it.each(BAD)('reads a prep time that is %s as the branch lead, in both copies', (_label, value) => {
+    const settings = { prep_time_min: 20, busy_extra_prep_min: 10 };
+    expect(orderLeadMin(value as never, settings)).toBe(30);
+    expect(edge.orderLeadMin(value as never, settings)).toBe(30);
+  });
+
+  it('turns a -0 into 0', () => {
+    expect(orderLeadMin(-0, {})).toBe(0);
+    expect(edge.orderLeadMin(-0, {})).toBe(0);
+  });
+});
+
+describe('groupPrepMinutes', () => {
+  const table = GROUP_PREP_CASES.map(
+    ([label, settings, portions, prep]): [string, string, number, number | null] => [label, settings, portions, prep],
+  );
+
+  it.each(table)('%s: %s, %i -> %s', (_label, settings, portions, prep) => {
+    expect(groupPrepMinutes(JSON.parse(settings), portions)).toBe(prep);
+    expect(edge.groupPrepMinutes(JSON.parse(settings), portions)).toBe(prep);
+  });
+
+  it('a big order is more than 10 portions; the default extra is 15; both copies agree', () => {
+    expect(LARGE_ORDER_PORTIONS).toBe(10);
+    expect(LARGE_ORDER_EXTRA_DEFAULT_MIN).toBe(15);
+    expect(edge.LARGE_ORDER_PORTIONS).toBe(LARGE_ORDER_PORTIONS);
+    expect(edge.LARGE_ORDER_EXTRA_DEFAULT_MIN).toBe(LARGE_ORDER_EXTRA_DEFAULT_MIN);
+  });
+
+  it.each(BAD)('reads an extra that is %s the same in both copies', (_label, value) => {
+    const settings = { prep_time_min: 20, large_order_extra_min: value };
+    expect(edge.groupPrepMinutes(settings, 11)).toBe(groupPrepMinutes(settings, 11));
+  });
+
+  it('stays inside the range orders.prep_minutes accepts', () => {
+    for (const [, settings, portions] of table) {
+      const prep = groupPrepMinutes(JSON.parse(settings), portions);
+      if (prep !== null) expect(isKitchenMinutes(prep)).toBe(true);
+    }
+  });
+});
+
+// The release job's half. supabase/tests/kitchen_release_stock.sql runs ORDER_LEAD_CASES against
+// private.order_lead_min; this keeps its rows the table's rows.
+describe('SQL test: ORDER_LEAD_CASES row for row', () => {
+  const file = fileURLToPath(new URL('../../../../supabase/tests/kitchen_release_stock.sql', import.meta.url));
+  const sql = readFileSync(file, 'utf8');
+  // perform pg_temp.order_lead_case('<label>', <prep or null>, '<settings>', <lead>);
+  const rows = [
+    ...sql.matchAll(/pg_temp\.order_lead_case\('((?:[^']|'')*)', (null|-?\d+), '((?:[^']|'')*)', (\d+)\);/g),
+  ].map((m): [string, number | null, string, number] => [
+    m[1]!.replace(/''/g, "'"),
+    m[2] === 'null' ? null : Number(m[2]),
+    m[3]!.replace(/''/g, "'"),
+    Number(m[4]),
+  ]);
+
+  it('carries every row of the table, in order, and no other', () => {
+    expect(rows).toEqual(ORDER_TABLE);
+  });
+});
+
+// The newest migration that defines private.order_lead_min must keep this rule, and the release
+// job must read it with the order's prep_minutes.
+describe('SQL: private.order_lead_min and the release job', () => {
+  const dir = fileURLToPath(new URL('../../../../supabase/migrations/', import.meta.url));
+  const newest = (marker: string) => {
+    const files = readdirSync(dir)
+      .filter((f) => f.endsWith('.sql'))
+      .filter((f) => readFileSync(dir + f, 'utf8').includes(marker))
+      .sort();
+    const sql = files.length ? readFileSync(dir + files[files.length - 1]!, 'utf8') : '';
+    const from = sql.indexOf('$function$', sql.indexOf(marker));
+    return from < 0 ? '' : sql.slice(from, sql.indexOf('$function$', from + 1));
+  };
+
+  it('order_lead_min: the prep time when it is 0-10080, else the branch lead', () => {
+    const body = newest('create or replace function private.order_lead_min(');
+    expect(body).toContain(`when p_prep between 0 and ${KITCHEN_MINUTES_MAX} then p_prep`);
+    expect(body).toContain('else private.branch_kitchen_lead_min(p_settings)');
+  });
+
+  it('release_scheduled_orders lets an order out by its own lead and takes its stock first', () => {
+    const body = newest('create or replace function private.release_scheduled_orders(');
+    expect(body).toContain('make_interval(mins => private.order_lead_min(o.prep_minutes, b.settings))');
+    const take = body.indexOf('perform private.take_stock_for_order(r.id);');
+    expect(take).toBeGreaterThan(-1);
+    expect(body.indexOf('set held = false')).toBeGreaterThan(take);
   });
 });

@@ -5,6 +5,77 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v12.2 — internal group mode: a locked group round becomes one order; per-order prep time
+//   v12.2 (2026-12-xx): the owner's requests A1 (group core) and A4 (group ordering) of
+//        docs/PHASE-2-ANALYSIS-2026-12-16.md, answered in docs/PHASE-2-DECISIONS-2026-12-16.md line 324
+//        ("สั่งกลุ่ม: ปิดรับก่อนเวลารับอาหาร 60 นาที ... หลังปิดรับผู้จัดกดเปิดรับอีกครั้งได้จนกว่า
+//        ออเดอร์เข้าครัว": group cutoff, reopen until the order goes to the kitchen) and line 347
+//        ("ตั๋วครัวกลุ่มเป็นใบเดียวแบ่งช่องตามชื่อ": one kitchen ticket per group, split by name).
+//        Spec: docs/phase2/wave2-group-ordering.md section 7.4 (the lane's slot LANE-G).
+//        SQL half: 20261219100000_group_orders_core (G1: group tables, orders.group_order_id,
+//        orders.group_round_id, orders_group_round_live_uniq, order_items.group_participant_id,
+//        order_items.recipient_name) and 20261219110000_kitchen_release_stock (G2: orders.prep_minutes,
+//        private.order_lead_min, held lines take their stock at release).
+//        - Internal mode: `internal` = the Authorization header is exactly `Bearer <service-role
+//          key>` (compared in code, never logged). Only the group-orders function sends it, once
+//          per round at its cutoff or on "Send now". New optional fields: group_order_id,
+//          group_round_id, acting_user_id; per item and combo line group_participant_id (uuid) and
+//          recipient_name (trimmed, at most 60 characters, cut on code points so an emoji is never split).
+//        - New refusals:
+//            403 { error: 'internal_only' }        any group field without the key (a diner's
+//                                                   request can never name a round, person or user)
+//            400 { error: 'internal_needs_group' } the key, but group_order_id, group_round_id or
+//                                                   acting_user_id missing or not a uuid
+//            400 { error: 'group_field_refused', field } reward_id, promo_code, gift_card_code,
+//                                                   discount_percent, table_id, table_number,
+//                                                   session_id, customer_lookup_phone, a source other
+//                                                   than 'web', a payment_method other than 'cash'
+//                                                   (groups pay cash until v12.3's split plan), or a
+//                                                   group_participant_id that is not a uuid
+//            403 { error: 'feature_not_entitled', feature: 'group_ordering' } the restaurant lacks
+//                                                   the key, or the branch's group_orders_enabled is
+//                                                   false (edgeHasFeature + edgeBranchSwitchOn)
+//            409 { error: 'group_round_not_locked' } the round is not this group's, this branch's,
+//                                                   the acting user's (its Organizer), or not locked
+//            409 { error: 'group_already_submitted', order_id } the round already has a live order
+//                                                   (23505 on orders_group_round_live_uniq, read back)
+//            500 { error: 'group_round_lookup_failed', detail } the round read failed
+//        - Internal mode reads the round (group_order_rounds with group_orders!inner) before the open
+//          check; scheduled_for is the round's service_at, whatever the body says. The diner is
+//          acting_user_id (no getUser), so the Organizer's customer row at the branch is found or
+//          made as for any diner; staffPlaced stays false; no IP or phone rate limit. A delivery
+//          with no drop-off defaults to 'hand_to_me' as a till sale does (the group sends only the
+//          Organizer's saved address). Every other rule (open check, scheduling policy, booking
+//          windows, payment matrix 'scheduled' column, stock, options) applies as to a diner.
+//        - consolidateLines keys gain `|group_participant_id|recipient_name`: one person's equal
+//          lines fold, two people's stay apart, the merged line keeps both fields. Ordinary lines
+//          carry neither, so they fold exactly as before (../_shared/order-pricing.cases.ts
+//          GROUP_CONSOLIDATION_CASES; the clients never send the fields).
+//        - Per-order prep time: a group order of more than 10 portions (dish and combo quantities)
+//          gets prep_minutes = groupPrepMinutes(settings, portions) (branch lead +
+//          large_order_extra_min, default 15), written to orders.prep_minutes; held is
+//          scheduled - now > orderLeadMin(prepMinutes, settings) minutes for every order.
+//          orderLeadMin(null, s) is kitchenLeadMin(s), so every ordinary order is held as before and
+//          its row is v12.1's (prep_minutes, group_order_id, group_round_id are named only when set;
+//          order_items.group_participant_id and recipient_name likewise).
+//        - The payment matrix column is chosen from the parsed time (scheduledFor) instead of the
+//          raw field: the same answer for every non-group payload (a bad scheduled_for was already
+//          refused), and 'scheduled' for a group round, whose time comes from the round.
+//        - ../_shared/order-pricing.ts: dishGroupsOf is renamed coreGroupsOf (the group spec's name;
+//          group-orders builds its menu lookup with it), behaviour unchanged, pinned by a round trip
+//          of every shared case dish through PostgREST-shaped rows. Rules aimed at a size group, show
+//          as well as limit, are ignored by both engines (the trigger refuses new ones, but a
+//          merchant can turn a rule's target into a size group after the rule exists; a show rule
+//          used to hide the size group): cases in the shared table, run by the server test and the
+//          clients' parity test (packages/shared modifiers.ts changed with it).
+//        - v11, v12.0 and v12.1 payloads price, fold, hold and store exactly as before: none carries
+//          a group field; the v11 sweeps in ../_shared/order-pricing.test.ts still pass.
+//        - DEPLOY ORDER: G1 and G2 applied (both live by 2026-12-16), then this function, then
+//          group-orders (G3) and the web app (G4). Management API / MCP deploy passes the same files
+//          as v12.1 (index.ts, card.ts, kitchen-lead.ts, asap-delivery.ts, item-options.ts,
+//          closed-refusal.ts, order-timing.ts, ../_shared/entitlements.ts,
+//          ../_shared/order-pricing.ts): no new file. kitchen-lead.ts now carries G2's orderLeadMin
+//          and groupPrepMinutes, so it must be the working-tree copy.
 // place-order v12.1 — the diner's language and tracked-link attribution; no pricing change
 //   v12.1 (2026-12-xx): the two order facts the Phase 2 lane adds after v12.0, in one version
 //        (docs/phase2/wave1-modifiers-v2.md section 5.5). docs/PHASE-2-DECISIONS-2026-12-16.md:

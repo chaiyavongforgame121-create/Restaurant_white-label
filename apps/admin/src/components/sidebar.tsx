@@ -8,7 +8,7 @@ import { useTranslations } from 'next-intl';
 import {
   BarChart3, Building2, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
   CreditCard, Gift, Landmark, LayoutDashboard, Link2, Monitor,
-  Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, UserRound,
+  Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, Tv, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
 import type { Entitlements, FeatureKey } from '@favornoms/shared';
@@ -151,6 +151,8 @@ export function Sidebar({
     { href: `/counter/${branchId}`, label: t('nav.counter'), icon: Store, capability: 'counter.access' },
     // The storefront's menu code: printed and placed by whoever runs the menu.
     { href: `${base}/qr`, label: t('nav.qrCode'), icon: QrCode, capability: 'menu.manage' },
+    // Menu boards, run by whoever runs the menu; only where the restaurant has the feature.
+    { href: `${base}/signage`, label: t('nav.signage'), icon: Tv, feature: 'digital_signage', capability: 'menu.manage' },
     { href: `${base}/reports`, label: t('nav.reports'), icon: BarChart3, capability: 'reports.view' },
     // Shown for single-branch restaurants too: it is the only screen that puts
     // driver payouts and the subscription next to revenue, which the per-branch
@@ -170,8 +172,8 @@ export function Sidebar({
         { href: `${base}/inventory`, label: t('nav.inventory'), icon: Package, capability: 'inventory.manage' },
       ],
     },
-    // The AI suite (Digital Signage, AI Voice) is not ready for merchants yet (owner, 2026-09-19),
-    // so it has no entry here; its "coming soon" pages stay unlinked until it is.
+    // AI Voice is not ready for merchants yet (owner, 2026-09-19), so it has no entry or page.
+    // Digital Signage is the core entry above.
     {
       id: 'people',
       title: t('sections.peopleGrowth'),

@@ -1,0 +1,122 @@
+{
+  "title": "Màn hình",
+  "subtitle": "Hiển thị thực đơn, ưu đãi và hình ảnh trên TV tại nhà hàng.",
+  "locked": "Nhà hàng này chưa bật tính năng màn hình.",
+  "switch": {
+    "label": "Hiển thị nội dung trên màn hình của chi nhánh này",
+    "offHint": "Khi tắt, màn hình hiển thị trang tạm dừng.",
+    "ownerOnly": "Chỉ chủ hoặc quản trị viên mới thay đổi được."
+  },
+  "screens": {
+    "count": "{count}/{max} màn hình",
+    "add": "Thêm màn hình",
+    "empty": "Chưa có màn hình nào.",
+    "online": "Trực tuyến",
+    "offline": "Ngoại tuyến",
+    "lastSeen": "Lần cuối {time}",
+    "playlist": "Danh sách phát",
+    "noPlaylist": "Không có danh sách (hiện logo)",
+    "orientation": "Hướng màn hình",
+    "landscape": "Ngang",
+    "portrait": "Dọc (TV xoay đứng)",
+    "language": "Ngôn ngữ trên màn hình",
+    "rename": "Đổi tên",
+    "remove": "Gỡ",
+    "removeConfirm": "Gỡ {name}? TV sẽ quay lại hiển thị mã ghép nối."
+  },
+  "add": {
+    "title": "Thêm màn hình",
+    "step1": "Trên TV, mở {url} bằng Fully Kiosk Browser.",
+    "step2": "Nhập mã 6 chữ số hiển thị trên TV.",
+    "code": "Mã",
+    "name": "Tên màn hình",
+    "namePlaceholder": "TV quầy",
+    "submit": "Ghép nối màn hình",
+    "devices": "Hoạt động trên Google TV và Android TV với Fully Kiosk Browser. Bật \"Keep screen on\" trong cài đặt."
+  },
+  "playlists": {
+    "title": "Danh sách phát",
+    "new": "Danh sách mới",
+    "namePrompt": "Tên danh sách phát",
+    "empty": "Chưa có danh sách phát.",
+    "slides": "{count} trang chiếu",
+    "edit": "Sửa",
+    "delete": "Xóa",
+    "deleteConfirm": "Xóa {name}? Màn hình đang phát sẽ hiện logo."
+  },
+  "slides": {
+    "add": "Thêm trang chiếu",
+    "kind": {
+      "menu_board": "Bảng thực đơn",
+      "promo": "Khuyến mãi",
+      "image": "Hình ảnh",
+      "youtube": "Video YouTube"
+    },
+    "duration": "Hiển thị trong (giây)",
+    "seconds": "{count} giây",
+    "days": "Ngày",
+    "allDay": "Cả ngày",
+    "from": "Từ",
+    "to": "Đến",
+    "active": "Hiển thị trang này",
+    "onNow": "Đang chiếu",
+    "offNow": "Chưa đến giờ",
+    "everyDay": "Hằng ngày",
+    "save": "Lưu",
+    "delete": "Xóa trang chiếu",
+    "deleteConfirm": "Xóa trang chiếu này?",
+    "empty": "Chưa có trang chiếu. Hãy thêm bảng thực đơn để bắt đầu.",
+    "updateNote": "Màn hình cập nhật trong vòng một phút.",
+    "drag": "Kéo để sắp xếp",
+    "moveUp": "Lên trên",
+    "moveDown": "Xuống dưới"
+  },
+  "board": {
+    "title": "Tiêu đề (không bắt buộc)",
+    "categories": "Danh mục",
+    "allCategories": "Tất cả danh mục",
+    "columns": "Số cột",
+    "showImages": "Hiện ảnh",
+    "showDescriptions": "Hiện mô tả",
+    "showCalories": "Hiện calo",
+    "caloriesHint": "Bắt buộc trên bảng thực đơn của chuỗi từ 20 cửa hàng trở lên. Thêm câu khuyến cáo 2.000 calo.",
+    "hideSoldOut": "Ẩn món đã hết",
+    "qr": "Hiện mã QR để đặt món"
+  },
+  "promo": {
+    "title": "Tiêu đề",
+    "body": "Nội dung",
+    "code": "Mã khuyến mãi hiển thị",
+    "noCode": "Không",
+    "codeHint": "Trang chiếu tự ẩn khi mã hết hạn."
+  },
+  "image": {
+    "upload": "Tải ảnh lên",
+    "replace": "Thay ảnh",
+    "remove": "Gỡ ảnh",
+    "fit": "Cách hiển thị",
+    "cover": "Lấp đầy màn hình",
+    "contain": "Hiện toàn bộ ảnh",
+    "limit": "Đã dùng {count}/{max} ảnh"
+  },
+  "youtube": {
+    "url": "Liên kết YouTube",
+    "invalid": "Đó không phải liên kết video YouTube.",
+    "hint": "Phát không tiếng. Dùng video của bạn hoặc video cho phép nhúng. Bỏ qua khi màn hình mất mạng."
+  },
+  "errors": {
+    "pairing_code_invalid": "Mã sai hoặc đã hết hạn. Hãy xem mã hiện tại trên TV.",
+    "signage_screen_limit": "Tối đa {max} màn hình mỗi chi nhánh.",
+    "rate_limited": "Thử quá nhiều lần. Hãy đợi vài phút.",
+    "image_upload": "Không tải ảnh lên được. Có thể bạn đã đạt giới hạn ảnh.",
+    "image_too_big": "Ảnh quá lớn ngay cả sau khi thu nhỏ.",
+    "image_unreadable": "Trình duyệt này không mở được tệp đó. Hãy thử ảnh JPEG hoặc PNG.",
+    "image_required": "Hãy tải ảnh lên trước.",
+    "name": "Dùng từ 1 đến {max} ký tự.",
+    "title": "Thêm tiêu đề tối đa {max} ký tự.",
+    "duration": "Chọn từ {min} đến {max} giây.",
+    "days": "Chọn ít nhất một ngày.",
+    "time_window": "Đặt giờ bắt đầu và giờ kết thúc khác nhau.",
+    "generic": "Đã có lỗi. Hãy thử lại."
+  }
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as plan from '../../../../../../../../supabase/functions/stripe-refund/refund-plan';
+import * as backOffice from './card-refund';
 import { DISPUTE_STATUSES_MONEY_TAKEN as BACK_OFFICE_DISPUTE_STATUSES, summarizeCardPayment } from './card-refund';
 
 /**
@@ -309,5 +310,82 @@ describe('stripe-refund: cancel with refund', () => {
     expect(plan.booksBehindStripe(500, 500)).toBe(false);
     expect(plan.booksBehindStripe(700, 500)).toBe(false);
     expect(plan.booksBehindStripe(0, null)).toBe(false);
+  });
+});
+
+describe('stripe-refund: several payers on one order (money core §8.6)', () => {
+  const row = (id: string, over: Partial<plan.PaymentCandidate & { amount: unknown }> = {}) => ({
+    id,
+    amount: '20.00',
+    status: 'completed',
+    method: 'card',
+    gateway: 'stripe',
+    gateway_charge_id: `pi_${id}`,
+    created_at: '2026-12-20T10:00:00Z',
+    ...over,
+  });
+
+  it('counts only paid Stripe card payments when deciding a payment_id is needed', () => {
+    const rows = [row('a'), row('b', { status: 'pending' }), row('c', { gateway_charge_id: null })];
+    expect(rows.filter(plan.isPaidStripeCard).map((p) => p.id)).toEqual(['a']);
+    // One paid payment: the order it always was (pickRefundablePayment, unchanged).
+    expect(plan.pickRefundablePayment(rows)?.id).toBe('a');
+  });
+
+  it('refunds all: every paid payment with money left, newest first, with what is left of each', () => {
+    const rows = [
+      row('old', { created_at: '2026-12-20T09:00:00Z' }),
+      row('new', { created_at: '2026-12-20T11:00:00Z', amount: 12.5 }),
+      row('done', { status: 'refunded' }),
+      row('hold', { status: 'pending' }),
+    ];
+    const refunds = [
+      { payment_id: 'old', amount: '5.00', status: 'succeeded' },
+      { payment_id: 'old', amount: '1.00', status: 'pending' },
+      { payment_id: 'old', amount: '9.00', status: 'failed' },
+      { payment_id: 'done', amount: '20.00', status: 'succeeded' },
+    ];
+    expect(plan.pickRefundablePayments(rows, refunds).map((p) => [p.payment.id, p.refundableCents])).toEqual([
+      ['new', 1250],
+      ['old', 1400],
+    ]);
+    expect(plan.pickRefundablePayments([], refunds)).toEqual([]);
+  });
+
+  it('a partly refunded payment marked refunded still gives back the rest', () => {
+    const rows = [row('p', { status: 'refunded' })];
+    expect(plan.pickRefundablePayments(rows, [{ payment_id: 'p', amount: '15.00', status: 'succeeded' }])).toEqual([
+      { payment: rows[0], refundableCents: 500 },
+    ]);
+  });
+
+  it('releases only open card holds, never a captured or a released one', () => {
+    const holds = [
+      { id: 'h1', status: 'pending', capture_method: 'manual', gateway_charge_id: 'pi_h1' },
+      { id: 'h2', status: 'pending', capture_method: 'manual', gateway_charge_id: null },
+      { id: 'h3', status: 'completed', capture_method: 'manual', gateway_charge_id: 'pi_h3' },
+      { id: 'h4', status: 'voided', capture_method: 'manual', gateway_charge_id: 'pi_h4' },
+      { id: 'p1', status: 'pending', capture_method: 'automatic', gateway_charge_id: 'pi_p1' },
+      { id: 'p2', status: 'pending', gateway_charge_id: 'pi_p2' },
+      // Declined: its intent could still be confirmed with another card, so it is cancelled too.
+      { id: 'h5', status: 'failed', capture_method: 'manual', gateway_charge_id: 'pi_h5' },
+      { id: 'p3', status: 'failed', capture_method: 'automatic', gateway_charge_id: 'pi_p3' },
+    ];
+    expect(plan.openHolds(holds).map((h) => h.id)).toEqual(['h1', 'h5']);
+  });
+
+  it('estimates the fee Stripe keeps as 2.9% + 30 cents, rounded half up in whole cents', () => {
+    expect(plan.estimatedStripeFeeCents(1000)).toBe(59);
+    // 43.5 exactly: integer arithmetic, where 1500 * 0.029 in floating point would give 43.
+    expect(plan.estimatedStripeFeeCents(1500)).toBe(74);
+    expect(plan.estimatedStripeFeeCents(50)).toBe(31);
+    expect(plan.estimatedStripeFeeCents(0)).toBe(30);
+    for (let c = 0; c <= 100_000; c += 7) expect(Number.isInteger(plan.estimatedStripeFeeCents(c))).toBe(true);
+  });
+
+  // The back office copies the estimate (card-refund.ts, money core §11, MC6); until that copy lands this is skipped.
+  const backOfficeFee = (backOffice as unknown as Record<string, unknown>).estimatedStripeFeeCents as ((cents: number) => number) | undefined;
+  it.skipIf(typeof backOfficeFee !== 'function')('shows staff the same fee estimate the function answers with', () => {
+    for (let c = 0; c <= 200_000; c += 50) expect(backOfficeFee!(c), String(c)).toBe(plan.estimatedStripeFeeCents(c));
   });
 });

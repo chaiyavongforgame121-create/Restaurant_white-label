@@ -17,7 +17,9 @@
     "help",
     "landing",
     "errors",
-    "favorites"
+    "favorites",
+    "payments",
+    "group"
   ],
   "admin": [
     "common",
@@ -53,7 +55,10 @@
     "misc",
     "platformBilling",
     "timelog",
-    "marketing"
+    "marketing",
+    "production",
+    "menuImport",
+    "signage"
   ],
   "driver": [
     "nav",

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { computeServiceFee, SERVICE_FEE_MAX_PERCENT as SHARED_FEE_CAP } from '@favornoms/shared';
 import * as card from '../../../../supabase/functions/place-order/card';
 import * as logic from '../../../../supabase/functions/stripe-create-payment-intent/logic';
+import { SAVE_CONSENT_VERSION } from '../../../../supabase/functions/_shared/payment-policy';
 import {
   CARD_MIN_CHARGE_CENTS,
   CARD_PAYMENT_CUTOFF_MARGIN_MINUTES,
@@ -374,5 +375,136 @@ describe('stripe-create-payment-intent: the PaymentIntent it asks Stripe for', (
     expect(logic.STRIPE_ACCOUNT_ID.test('acct_abc/../x')).toBe(false);
     expect(logic.PAYMENT_INTENT_ID.test('pi_3Nabc')).toBe(true);
     expect(logic.PAYMENT_INTENT_ID.test('pi_3Nabc/cancel')).toBe(false);
+  });
+});
+
+describe('stripe-create-payment-intent: saved cards (money core §8.3)', () => {
+  const base = { cents: 2140, orderId: 'order-1', orderNumber: 'A-2609-0005', paymentId: 'pay-1', branchId: 'branch-1' };
+
+  it('asks Stripe for exactly today’s intent when nothing is saved (every restaurant but the demo store)', () => {
+    const plain = logic.paymentIntentParams(base);
+    const keys = [...plain.keys()];
+    expect(keys).toEqual([
+      'amount',
+      'currency',
+      'payment_method_types[0]',
+      'description',
+      'metadata[order_id]',
+      'metadata[order_number]',
+      'metadata[payment_id]',
+      'metadata[branch_id]',
+    ]);
+    expect(logic.paymentIntentParams({ ...base, customer: null, saveCard: false }).toString()).toBe(plain.toString());
+  });
+
+  it('names the diner’s Customer, so a redisplayed saved card can pay, without saving anything new', () => {
+    const p = logic.paymentIntentParams({ ...base, customer: 'cus_A1', saveCard: false });
+    expect(p.get('customer')).toBe('cus_A1');
+    expect(p.has('setup_future_usage')).toBe(false);
+    expect(p.has('metadata[save_consent]')).toBe(false);
+  });
+
+  it('keeps the card only when the diner ticked the box, with the consent version on the intent', () => {
+    const p = logic.paymentIntentParams({ ...base, customer: 'cus_A1', saveCard: true });
+    expect(p.get('customer')).toBe('cus_A1');
+    expect(p.get('setup_future_usage')).toBe('off_session');
+    expect(p.get('metadata[save_consent]')).toBe('v1');
+    expect(p.get('amount')).toBe('2140');
+  });
+
+  it('refuses to save a card with no Customer to keep it on', () => {
+    expect(() => logic.paymentIntentParams({ ...base, saveCard: true })).toThrow('save_needs_customer');
+    expect(() => logic.intentUpdateParams({ customer: null, saveCard: true })).toThrow('save_needs_customer');
+  });
+
+  it('uses the consent version the schedule links use for the checkout box', () => {
+    expect(logic.SAVE_CONSENT_VERSION).toBe(SAVE_CONSENT_VERSION);
+  });
+
+  it('builds a Customer Session that only redisplays saved cards, with Stripe’s exact keys', () => {
+    expect(logic.customerSessionParams('cus_A1')).toEqual({
+      customer: 'cus_A1',
+      'components[payment_element][enabled]': true,
+      'components[payment_element][features][payment_method_redisplay]': 'enabled',
+      'components[payment_element][features][payment_method_allow_redisplay_filters][0]': 'always',
+      'components[payment_element][features][payment_method_allow_redisplay_filters][1]': 'unspecified',
+      'components[payment_element][features][payment_method_save]': 'disabled',
+      'components[payment_element][features][payment_method_remove]': 'disabled',
+    });
+    expect(logic.stripeForm(logic.customerSessionParams('cus_A1')).get('components[payment_element][enabled]')).toBe('true');
+  });
+
+  it('updates a reused intent only when its saving differs from what the diner now wants', () => {
+    const plainIntent = { customer: null, setup_future_usage: null };
+    expect(logic.needsIntentUpdate(plainIntent, { customer: null, saveCard: false })).toBe(false);
+    expect(logic.needsIntentUpdate(plainIntent, { customer: 'cus_A1', saveCard: false })).toBe(true);
+    expect(logic.needsIntentUpdate(plainIntent, { customer: 'cus_A1', saveCard: true })).toBe(true);
+    const saving = { customer: 'cus_A1', setup_future_usage: 'off_session' };
+    expect(logic.needsIntentUpdate(saving, { customer: 'cus_A1', saveCard: true })).toBe(false);
+    expect(logic.needsIntentUpdate(saving, { customer: 'cus_A1', saveCard: false })).toBe(true);
+    // A customer already on the intent is left alone when saved cards are off.
+    expect(logic.needsIntentUpdate({ customer: 'cus_A1', setup_future_usage: null }, { customer: null, saveCard: false })).toBe(false);
+    // An expanded customer object is not the id it was compared with.
+    expect(logic.needsIntentUpdate({ customer: { id: 'cus_A1' } }, { customer: 'cus_A1', saveCard: false })).toBe(true);
+  });
+
+  it('clears saving on an update by sending the fields empty', () => {
+    const off = logic.intentUpdateParams({ customer: 'cus_A1', saveCard: false });
+    expect(off.get('customer')).toBe('cus_A1');
+    expect(off.get('setup_future_usage')).toBe('');
+    expect(off.get('metadata[save_consent]')).toBe('');
+    const on = logic.intentUpdateParams({ customer: 'cus_A1', saveCard: true });
+    expect(on.get('setup_future_usage')).toBe('off_session');
+    expect(on.get('metadata[save_consent]')).toBe('v1');
+  });
+
+  it('calls a card expired only after the last day of its expiry month (UTC)', () => {
+    const lastDay = Date.UTC(2026, 11, 31, 23, 59);
+    expect(logic.cardExpired(12, 2026, lastDay)).toBe(false);
+    expect(logic.cardExpired(12, 2026, Date.UTC(2027, 0, 1))).toBe(true);
+    expect(logic.cardExpired(1, 2027, lastDay)).toBe(false);
+    expect(logic.cardExpired(null, 2026, Date.UTC(2030, 0, 1))).toBe(false);
+    expect(logic.savedCardView({ id: 'c1', brand: 'visa', last4: '4242', exp_month: 1, exp_year: 2020 }, lastDay)).toEqual({
+      id: 'c1',
+      brand: 'visa',
+      last4: '4242',
+      exp_month: 1,
+      exp_year: 2020,
+      expired: true,
+    });
+  });
+});
+
+describe('pay-link: what the pay page is told (money core §8.4)', () => {
+  const now = Date.UTC(2026, 11, 20, 12);
+  const open = { used_at: null, cancelled_at: null, expires_at: new Date(now + 60_000).toISOString() };
+
+  it('reads a link as open, paid, cancelled or expired, paid first', () => {
+    expect(logic.payLinkStatus(open, now)).toBe('open');
+    expect(logic.payLinkStatus({ ...open, expires_at: new Date(now).toISOString() }, now)).toBe('expired');
+    expect(logic.payLinkStatus({ ...open, expires_at: 'not a date' }, now)).toBe('expired');
+    expect(logic.payLinkStatus({ ...open, cancelled_at: '2026-12-20T00:00:00Z' }, now)).toBe('cancelled');
+    expect(logic.payLinkStatus({ ...open, used_at: '2026-12-20T00:00:00Z', cancelled_at: '2026-12-20T00:00:00Z' }, now)).toBe('paid');
+  });
+
+  it('shows a cancellation policy only when it has a refund tier to agree to', () => {
+    expect(logic.payLinkPolicy({})).toBeNull();
+    expect(logic.payLinkPolicy(null)).toBeNull();
+    expect(logic.payLinkPolicy({ refund_tiers: [] })).toBeNull();
+    const policy = { refund_tiers: [{ min_days: 7, percent: 100 }], processing_deduction_percent: 3 };
+    expect(logic.payLinkPolicy(policy)).toEqual(policy);
+  });
+
+  it('tells a held card from a paid one, and a closed order’s late payment from a success', () => {
+    const row = { status: 'pending', capture_method: 'manual', amount: '12.50', authorized_amount: '12.50' };
+    expect(logic.payLinkPaymentState(row, { ok: true, action: 'hold_authorized' })).toBe('held');
+    expect(logic.payLinkPaymentState({ ...row, authorized_amount: '12.49' }, null)).toBe('awaiting');
+    expect(logic.payLinkPaymentState({ ...row, capture_method: 'automatic' }, null)).toBe('awaiting');
+    expect(logic.payLinkPaymentState({ ...row, status: 'completed' }, null)).toBe('paid');
+    expect(logic.payLinkPaymentState({ ...row, status: 'completed' }, { ok: true, action: 'refund_required' })).toBe('canceled');
+    expect(logic.payLinkPaymentState({ ...row, status: 'voided' }, null)).toBe('canceled');
+    expect(logic.payLinkPaymentState({ ...row, status: 'failed' }, null)).toBe('failed');
+    expect(logic.payLinkPaymentState({ ...row, authorized_amount: null, stripe_status: 'processing' }, null)).toBe('processing');
+    expect(logic.payLinkPaymentState(null, null)).toBe('awaiting');
   });
 });

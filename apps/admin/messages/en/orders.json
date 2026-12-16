@@ -258,6 +258,16 @@
     "sentPending": "Stripe accepted the refund of {amount} and is still processing it. The money reaches the customer’s card once Stripe completes it.",
     "notRecordedYet": "It will appear on the order within a few minutes, once Stripe reports it.",
     "retryRecord": "Record on the order",
+    "payerFallback": "Payment {n}",
+    "hold": "Group share",
+    "guarantee": "Host guarantee",
+    "holdLine": "Card hold {amount}, not charged",
+    "holdReleaseNote": "Cancelling the order releases card holds at no cost.",
+    "feeNote": "Stripe keeps its fee on this payment (about {fee}) even after a refund.",
+    "refundThis": "Refund this payment",
+    "refundAll": "Refund all ({amount})",
+    "refundAllConfirm": "Refund every card payment on this order ({amount}) and release any card holds?",
+    "partlyRefunded": "{amount} was refunded, but not every card payment could be. Try again to see what is left and why — no card is refunded twice.",
     "errors": {
       "generic": "The refund didn’t go through. No money was returned. Please try again.",
       "authRequired": "Your session has expired. Sign in again. No money was returned.",
@@ -274,6 +284,7 @@
       "stripeDisputed": "The customer has disputed this payment with their bank, so Stripe won’t refund it. No money was returned. Answer the dispute in this branch’s Stripe Dashboard.",
       "stripeAlreadyRefunded": "Stripe says this payment has already been refunded in full. No money was returned.",
       "stripeInsufficientFunds": "This branch’s Stripe balance is too low to cover the refund. No money was returned. Add funds in the Stripe Dashboard and try again.",
+      "paymentIdRequired": "This order has several card payments. Choose the one to refund.",
       "unreachable": "Couldn’t confirm the refund with Stripe. It may or may not have gone through. Press the button again: the card won’t be refunded twice."
     }
   }

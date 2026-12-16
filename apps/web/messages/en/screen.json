@@ -1,0 +1,16 @@
+{
+  "pairTitle": "Pair this screen",
+  "pairStep": "In FavorNoms, open Screens and choose Add screen. Enter this code:",
+  "pairExpires": "A new code appears in {minutes} min.",
+  "needsInternet": "Connect this screen to the internet to pair it.",
+  "paused": "Screen paused",
+  "soldOut": "Sold out",
+  "calorieStatement": "2,000 calories a day is used for general nutrition advice, but calorie needs vary.",
+  "calories": "{count} cal",
+  "scanToOrder": "Scan to order",
+  "promoCode": "Use code {code}",
+  "percentOff": "{value}% off",
+  "amountOff": "{amount} off",
+  "offline": "Offline",
+  "busy": "Pairing is busy. Trying again in a minute."
+}

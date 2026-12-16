@@ -82,6 +82,7 @@ import {
   type NotifyLocale,
   type RenderedNotification,
 } from '../_shared/notify-catalog.ts';
+import { groupTimeVars } from '../_shared/notify-catalog-group.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -491,6 +492,8 @@ async function dispatch(
   if (row.channel === 'in_app') return;
   // Email off: skipped before any lookup, and never retried.
   if (row.channel === 'email' && !BREVO_KEY) throw new SkipError('email_off');
+  // A Group Order Participant has no login, so no push subscription.
+  if (row.channel === 'push' && row.recipient_type === 'group_participant') throw new SkipError('no_push');
 
   // Every order notification used to deep-link to `/orders/{uuid}`, which does not exist:
   // the customer app serves orders at /r/{restaurant}/{branch}/orders/{order_number} —
@@ -510,6 +513,12 @@ async function dispatch(
   const locale = profile?.language ?? 'en';
   // A driver's own unit, else the branch's; customers and staff have no unit of their own.
   const unit = profile?.unit ?? enriched.branchUnit ?? 'mi';
+  if (row.template.startsWith('group_order_')) {
+    // The times in words, in this reader's language and the branch's zone. The Organizer page link
+    // (host_rel) is the Organizer's alone: everyone else is sent to the invite page.
+    Object.assign(row.variables, groupTimeVars(row.variables, locale));
+    if (row.recipient_type !== 'customer') delete row.variables.host_rel;
+  }
   if (!Object.hasOwn(CATALOG, row.template) && !warnedTemplates.has(row.template)) {
     warnedTemplates.add(row.template);
     console.warn('notify-worker: no catalog entry, sending English fallback', row.template);
@@ -556,6 +565,8 @@ const RECIPIENT_SOURCE: Record<string, { table: string; columns: string }> = {
   customer: { table: 'customers', columns: 'user_id, email, phone, branch_id, preferred_language' },
   driver: { table: 'drivers', columns: 'user_id, email, phone, preferred_language, distance_unit' },
   staff: { table: 'staff_members', columns: 'user_id, preferred_language' },
+  // A Group Order Participant: no login; the language they joined in.
+  group_participant: { table: 'group_participants', columns: 'email, language, status' },
 };
 
 /** One recipient's profile, or null for a row that is gone or a type with no table. */
@@ -571,14 +582,18 @@ async function loadRecipient(supabase: Db, type: string, id: string): Promise<Re
     branch_id?: string | null;
     preferred_language?: string | null;
     distance_unit?: string | null;
+    language?: string | null;
+    status?: string | null;
   } | null;
   if (!r) return null;
+  if (type === 'group_participant' && r.status === 'removed') throw new SkipError('participant_removed');
+  const language = type === 'group_participant' ? r.language : r.preferred_language;
   return {
     userId: r.user_id ?? null,
     email: r.email ?? null,
     phone: r.phone ?? null,
     branchId: r.branch_id ?? null,
-    language: isNotifyLocale(r.preferred_language) ? r.preferred_language : 'en',
+    language: isNotifyLocale(language) ? language : 'en',
     unit: r.distance_unit ? parseDistanceUnit(r.distance_unit) : null,
   };
 }
@@ -596,6 +611,9 @@ async function sendEmail(
     email = await customerEmail(supabase, row, profile);
   } else if (row.recipient_type === 'driver') {
     email = profile?.email ?? null;
+  } else if (row.recipient_type === 'group_participant') {
+    // The address the person gave the group (their row), never one from `variables`.
+    email = sendableEmail(profile?.email);
   } else if (row.recipient_type === 'staff' && profile?.userId) {
     // staff_members.user_id → auth.users.email (requires service role, which we have)
     const adminClient = supabase as unknown as { auth: { admin: { getUserById: (id: string) => Promise<{ data: { user?: { email?: string } } }> } } };

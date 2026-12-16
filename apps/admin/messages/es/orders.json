@@ -258,6 +258,16 @@
     "sentPending": "Stripe aceptó el reembolso de {amount} y aún lo está procesando. El dinero llega a la tarjeta del cliente cuando Stripe lo complete.",
     "notRecordedYet": "Aparecerá en el pedido en unos minutos, cuando Stripe lo informe.",
     "retryRecord": "Registrar en el pedido",
+    "payerFallback": "Pago {n}",
+    "hold": "Parte del grupo",
+    "guarantee": "Garantía del anfitrión",
+    "holdLine": "Retención de {amount}, sin cobrar",
+    "holdReleaseNote": "Cancelar el pedido libera las retenciones sin coste.",
+    "feeNote": "Stripe se queda su comisión de este pago (unos {fee}) aunque lo reembolses.",
+    "refundThis": "Reembolsar este pago",
+    "refundAll": "Reembolsar todo ({amount})",
+    "refundAllConfirm": "¿Reembolsar todos los pagos con tarjeta de este pedido ({amount}) y liberar las retenciones?",
+    "partlyRefunded": "Se reembolsaron {amount}, pero no todos los pagos con tarjeta. Inténtalo de nuevo para ver qué falta y por qué; ninguna tarjeta se reembolsa dos veces.",
     "errors": {
       "generic": "El reembolso no se completó. No se devolvió dinero. Inténtalo de nuevo.",
       "authRequired": "Tu sesión expiró. Inicia sesión de nuevo. No se devolvió dinero.",
@@ -274,6 +284,7 @@
       "stripeDisputed": "El cliente disputó este pago con su banco, así que Stripe no lo reembolsará. No se devolvió dinero. Responde la disputa en el panel de Stripe de esta sucursal.",
       "stripeAlreadyRefunded": "Stripe indica que este pago ya se reembolsó por completo. No se devolvió dinero.",
       "stripeInsufficientFunds": "El saldo de Stripe de esta sucursal no alcanza para cubrir el reembolso. No se devolvió dinero. Agrega fondos en el panel de Stripe e inténtalo de nuevo.",
+      "paymentIdRequired": "Este pedido tiene varios pagos con tarjeta. Elige cuál reembolsar.",
       "unreachable": "No se pudo confirmar el reembolso con Stripe. Puede que se haya hecho o no. Pulsa el botón otra vez: la tarjeta no se reembolsará dos veces."
     }
   }

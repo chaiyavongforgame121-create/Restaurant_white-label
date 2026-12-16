@@ -624,7 +624,10 @@ describe('the withdrawn AI Suite is not sold anywhere a merchant can read it', (
     // _components -> plan -> settings -> [branchId], where the two pages used to live.
     const app = path.resolve(__dirname, '../../..');
     expect(fs.existsSync(path.join(app, 'ai-voice', 'page.tsx'))).toBe(false);
-    expect(fs.existsSync(path.join(app, 'signage', 'page.tsx'))).toBe(false);
+    // Signage is back as a real key-gated screen (wave 2); it must not revive the old sales copy.
+    const signage = fs.readFileSync(path.join(app, 'signage', 'page.tsx'), 'utf8');
+    expect(signage).toContain("hasFeature(ent, 'digital_signage')");
+    expect(signage).not.toMatch(/AI Suite|aiSuite|signageLocked|signageIncluded/);
     for (const locale of LOCALES) {
       const locked = (messages(locale, 'misc') as { lockedFeature: Record<string, string> })
         .lockedFeature;
