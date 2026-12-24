@@ -63,6 +63,8 @@ export interface SalesReport extends SectionWindow {
     delivery_fees: number;
     /** Card-only by construction — place-order charges it after the payment gate. */
     service_fees: number;
+    /** The restaurant's own charge on catering events. Missing until 20261223150000 is applied. */
+    service_charges?: number;
     tips: number;
     /** sum(orders.total): tax, fees and tips included. What the old KPI called Revenue. */
     gross_receipts: number;

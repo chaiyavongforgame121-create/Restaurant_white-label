@@ -32,6 +32,7 @@ import {
 import { CATEGORY_EMOJIS, CategoryManager } from './category-manager';
 import { MenuReorder } from './menu-reorder';
 import { ItemModifierEditor, type ItemModifierEditorHandle } from './item-modifier-editor';
+import { CateringItemFields, type CateringItemFieldsHandle } from './catering-item-fields';
 import { menuErrorKey, stationErrorKey } from './menu-errors';
 import { MENU_STOCK_COLUMNS, type MenuItemStockRow } from './menu-stock';
 import { StationManager, StationNameInput } from './station-manager';
@@ -88,6 +89,8 @@ interface Props {
   currency: string;
   /** Diners who saved each dish as a favorite (get_item_favorite_counts); {} when that read failed. */
   favoriteCounts?: Record<string, number>;
+  /** The restaurant has catering: the dish form, sizes and categories then show its fields. */
+  catering: boolean;
 }
 
 /** Logs the raw failure and returns the translated message the merchant sees instead. */
@@ -108,6 +111,7 @@ export function MenuManager({
   timezone,
   currency,
   favoriteCounts = {},
+  catering,
 }: Props) {
   const t = useTranslations('menu');
   const rawLocale = useLocale();
@@ -511,6 +515,7 @@ export function MenuManager({
           items={items}
           onChanged={refresh}
           onNotice={setNotice}
+          catering={catering}
         />
       </Sheet>
 
@@ -559,6 +564,7 @@ export function MenuManager({
           }
           onStationsStale={refresh}
           onSaved={handleSaved}
+          catering={catering}
         />
       </Sheet>
     </div>
@@ -699,7 +705,7 @@ function nutritionColumns(n: NutritionDraft) {
 
 function ItemEditor({
   branchId, categories, stations, item, initialStock, timezone, locale, onSaved, onCategoryCreated,
-  onStationCreated, onStationsStale,
+  onStationCreated, onStationsStale, catering,
 }: {
   branchId: string;
   categories: MenuCategory[];
@@ -718,6 +724,7 @@ function ItemEditor({
    * holds one added elsewhere): re-read it. Settles once the list is back.
    */
   onStationsStale: () => Promise<void>;
+  catering: boolean;
 }) {
   const t = useTranslations('menu');
   const errorText = useMenuErrorText();
@@ -786,6 +793,7 @@ function ItemEditor({
     void onStationsStale().finally(() => setStationsRefreshing(false));
   };
   const modifierRef = React.useRef<ItemModifierEditorHandle>(null);
+  const cateringRef = React.useRef<CateringItemFieldsHandle>(null);
 
   const addAllergen = (raw: string) => {
     const v = raw.trim();
@@ -980,6 +988,7 @@ function ItemEditor({
         ...(trackStock ? { low_stock_threshold: threshold } : {}),
         allergens,
         ...nutritionColumns(nutrition),
+        ...cateringRef.current?.columns(),
       };
       // Both branches ask for the id back. The insert needs it to attach any option
       // groups built inline (draft mode); the update needs it as proof. An update that
@@ -1442,8 +1451,9 @@ function ItemEditor({
           {t('editor.isNew')}
         </label>
       </div>
+      <CateringItemFields ref={cateringRef} item={item} catering={catering} />
       <div className="rounded-xl border border-border bg-muted/20 p-3">
-        <ItemModifierEditor ref={modifierRef} branchId={branchId} itemId={item?.id ?? null} />
+        <ItemModifierEditor ref={modifierRef} branchId={branchId} itemId={item?.id ?? null} catering={catering} />
       </div>
 
       {/* Next to the button that failed. This screen used to speak only through

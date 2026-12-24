@@ -28,9 +28,11 @@ export interface ReceiptOrder {
   subtotal: number | string;
   delivery_fee: number | string;
   service_fee: number | string;
+  service_charge?: number | string;
   tax_amount: number | string;
   tip_amount: number | string;
   discount_amount: number | string;
+  meal_credit_amount?: number | string;
   total: number | string;
   customer_name: string | null;
   customer_phone: string | null;
@@ -82,6 +84,8 @@ export function toReceiptInput(order: ReceiptOrder, ctx: ReceiptContext): Receip
   const tax = num(order.tax_amount);
   const tip = num(order.tip_amount);
   const discount = num(order.discount_amount);
+  const mealCredit = num(order.meal_credit_amount ?? 0);
+  const total = num(order.total);
 
   // ReceiptInput carries subtotal/delivery/service and nothing else, so a taxed or tipped
   // order would print a TOTAL its own lines never reach. Until the printer package grows
@@ -139,8 +143,11 @@ export function toReceiptInput(order: ReceiptOrder, ctx: ReceiptContext): Receip
     subtotal: num(order.subtotal),
     deliveryFee: num(order.delivery_fee) || undefined,
     serviceFee: num(order.service_fee) || undefined,
-    total: num(order.total),
-    paymentMethod: ctx.paymentMethod ?? 'unpaid',
+    serviceCharge: num(order.service_charge ?? 0) || undefined,
+    mealCredit: mealCredit || undefined,
+    total,
+    // An order the credit covered in full has no payments row, and is not unpaid.
+    paymentMethod: ctx.paymentMethod ?? (mealCredit > 0 && total === 0 ? 'Meal credit' : 'unpaid'),
     customerName: order.customer_name,
     customerPhone: order.customer_phone,
     customerAddress: formatReceiptAddress(order.delivery_address),

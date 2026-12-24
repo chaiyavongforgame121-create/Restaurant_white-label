@@ -11,6 +11,10 @@
 // get_branch_*_report RPCs. Without it the CSV was "the last 10 000 rows of all time",
 // which never matched the report the merchant was looking at when they clicked Export.
 //
+// customer_zone is the customer map's list of one area (docs/phase2/wave4-insights.md §8.4). It is
+// read as the caller, not as the service role: get_customer_zone itself asks for customers.export,
+// returns only customers who agreed to marketing, and writes the audit row.
+//
 // Phone columns stay E.164 (+15552345678) on purpose, although every screen shows
 // "+1 (555) 234-5678": a CSV is as much for the next program as for a person, and SMS and
 // mailing-list imports, de-duplication and matching rows back to these tables all want the
@@ -324,6 +328,34 @@ Deno.serve(async (req) => {
       }));
     headers = ['item_name', 'is_combo', 'quantity', 'orders', 'revenue'];
     filename = `menu-${stamp}.csv`;
+  } else if (kind === 'customer_zone') {
+    // null for anything that is not a whole number: Number(null) is 0, and zone 0,0 is the store's own.
+    const int = (name: string) => {
+      const v = url.searchParams.get(name) ?? '';
+      return /^-?\d{1,6}$/.test(v) ? Number(v) : null;
+    };
+    const { data, error } = await asCaller.rpc('get_customer_zone', {
+      p_branch_id: branchId,
+      p_from: fromDay,
+      p_to: toDay,
+      p_min_orders: int('min_orders'),
+      p_min_spend: Number(url.searchParams.get('min_spend')) || 0,
+      p_segment: url.searchParams.get('segment'),
+      p_zone_q: int('q'),
+      p_zone_r: int('r'),
+      p_zip: url.searchParams.get('zip'),
+      p_export: true,
+    });
+    if (error?.code === '42501') return json({ error: 'not_authorized' }, 403);
+    // The function's own refusals: too_few, bad_zone, bad_segment, range_*, no_origin, feature_off.
+    if (error?.code === 'P0001') return json({ error: error.message }, 400);
+    queryError = error?.message ?? queryError;
+    // Diners type their own name and email, and a spreadsheet runs a cell that starts like a formula.
+    const plain = (v: unknown) => (typeof v === 'string' && /^\s*[=+\-@]/.test(v) ? `'${v}` : v);
+    const members = ((data as { customers?: Record<string, unknown>[] } | null)?.customers ?? []);
+    rows = members.map((c) => ({ ...c, name: plain(c.name), email: plain(c.email) }));
+    headers = ['name', 'phone', 'email', 'orders', 'spend', 'last_order_at'];
+    filename = `customers-zone-${stamp}.csv`;
   } else {
     return json({ error: 'unknown_kind' }, 400);
   }

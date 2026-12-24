@@ -93,6 +93,7 @@
     "tax": "Impuestos",
     "deliveryFees": "Costos de envío",
     "serviceFees": "Cargos por servicio (solo tarjeta)",
+    "serviceCharges": "Cargos por servicio de catering",
     "tips": "Propinas",
     "grossReceipts": "Total cobrado",
     "breakdownCaption": "El total cobrado es todo el dinero que cambió de manos, con impuestos, cargos y propinas incluidos: la cifra que esta pantalla antes llamaba “Ingresos”."

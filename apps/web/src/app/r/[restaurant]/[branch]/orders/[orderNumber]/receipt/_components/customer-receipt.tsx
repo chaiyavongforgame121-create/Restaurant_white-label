@@ -12,7 +12,7 @@ import {
 } from '@favornoms/shared';
 import { Button, Card, useUiLocale } from '@favornoms/ui';
 
-interface OrderRow {
+export interface OrderRow {
   id: string;
   order_number: string;
   status: string;
@@ -21,9 +21,11 @@ interface OrderRow {
   subtotal: number | string;
   delivery_fee: number | string;
   service_fee: number | string;
+  service_charge: number | string;
   tax_amount: number | string;
   tip_amount: number | string;
   discount_amount: number | string;
+  meal_credit_amount: number | string;
   total: number | string;
   customer_name: string | null;
   customer_phone: string | null;
@@ -158,6 +160,9 @@ export function CustomerReceipt({ order, storeName, branchAddress }: Props) {
           {n(order.service_fee) > 0 && (
             <Row label={t('receipt.serviceFee')} value={formatCurrency(n(order.service_fee))} />
           )}
+          {n(order.service_charge) > 0 && (
+            <Row label={t('receipt.serviceCharge')} value={formatCurrency(n(order.service_charge))} />
+          )}
           {n(order.discount_amount) > 0 && (
             <Row label={t('receipt.discount')} value={`-${formatCurrency(n(order.discount_amount))}`} />
           )}
@@ -166,6 +171,9 @@ export function CustomerReceipt({ order, storeName, branchAddress }: Props) {
           )}
           {n(order.tip_amount) > 0 && (
             <Row label={t('receipt.tip')} value={formatCurrency(n(order.tip_amount))} />
+          )}
+          {n(order.meal_credit_amount) > 0 && (
+            <Row label={t('receipt.mealCredit')} value={`-${formatCurrency(n(order.meal_credit_amount))}`} />
           )}
           <div className="my-1 h-px bg-border" />
           <Row
@@ -192,7 +200,7 @@ export function CustomerReceipt({ order, storeName, branchAddress }: Props) {
 
 function Row({ label, value, emphasize }: { label: string; value: string; emphasize?: boolean }) {
   return (
-    <div className={`flex items-center justify-between ${emphasize ? 'text-base font-bold' : ''}`}>
+    <div className={`flex items-center justify-between gap-3 ${emphasize ? 'text-base font-bold' : ''}`}>
       <dt className={emphasize ? '' : 'text-muted-foreground'}>{label}</dt>
       <dd className={`font-display tabular-nums ${emphasize ? 'text-primary text-xl' : ''}`}>{value}</dd>
     </div>

@@ -9,7 +9,7 @@ import { cutoffChoices, formatMoney, isUiLocale, nextOfficeLunch, type MenuCateg
 import { Button, cn, Segmented } from '@favornoms/ui';
 import { bookingWindowsFor, slotWindowsFor } from '@/lib/order-timing';
 import { bookedTimeLabel, buildScheduleDays, type ClosurePeriod, type OpeningWindow } from '@/lib/schedule-slots';
-import { createGroup, groupErrorText, type GroupError, type GroupPayMode, type GroupSetup } from '@/lib/group-api';
+import { createGroup, groupErrorText, roundMenu, type GroupError, type GroupPayMode, type GroupSetup } from '@/lib/group-api';
 import type { ComboRow } from '../../../_components/combo-sheet';
 import { Field } from '../../../g/[token]/_components/invite-view';
 
@@ -411,7 +411,11 @@ export function SetupView({
           </Field>
         </div>
 
-        <MenuLimit menu={menu} round={round} onChange={(patch) => update(patch)} />
+        <MenuLimit
+          menu={roundMenu(menu, chosenCutoff ? { service_at: round.serviceAt, cutoff_at: chosenCutoff.at } : null)}
+          round={round}
+          onChange={(patch) => update(patch)}
+        />
         {err('menu')}
 
         {setup.party_enabled && (

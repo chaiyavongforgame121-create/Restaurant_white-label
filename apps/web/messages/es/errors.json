@@ -50,6 +50,8 @@
     "signInToOrder": "Inicia sesión para hacer tu pedido.",
     "emptyOrder": "Tu carrito está vacío. Agrega algo antes de hacer tu pedido.",
     "quantityTooHigh": "Un producto de tu carrito supera el límite de 99 por pedido. Reduce la cantidad e inténtalo de nuevo.",
+    "belowMinQty": "Un producto de tu carrito no llega a su cantidad mínima. Aumenta la cantidad e inténtalo de nuevo.",
+    "needsLeadTime": "Un producto de tu carrito debe pedirse con más anticipación. Elige una hora más tarde e inténtalo de nuevo.",
     "phoneRequired": "Agrega un número de teléfono para que el restaurante pueda contactarte.",
     "addressRequired": "Agrega una dirección de entrega.",
     "cardNotConfigured": "Este restaurante no puede aceptar pagos con tarjeta en línea en este momento. Elige otra forma de pago.",

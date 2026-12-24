@@ -190,6 +190,8 @@
       "expired": "This gift card has expired."
     }
   },
+  "useMealCredit": "Use meal credit ({amount} available)",
+  "mealCreditChanged": "Your meal credit changed. Review your total.",
   "tip": {
     "title": "Add a tip",
     "driverAll": "{percent}% goes to your driver.",

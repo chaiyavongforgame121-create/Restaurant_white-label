@@ -53,7 +53,7 @@ only), a heat-map of raw points, and reports for a custom date range (Reports al
 | `audit_logs (restaurant_id, branch_id, actor_id, actor_type, action, entity_type, entity_id, metadata)`; the Activity page prints `action` raw. | `20261112100000_delete_removed_staff_member.sql:235`; `activity/page.tsx:45` |
 | `notifications_outbox (branch_id, channel, recipient_type, recipient_id, template, variables)`; staff recipients are `staff_members.id`, language `staff_members.preferred_language` (wave 0), email to the auth user; `in_app` is a no-op. Unknown template renders as raw English. | `notify-worker/index.ts:13,489-599` |
 | Catalog: `notify-catalog-<area>.ts` spread into `CATALOG`; `notifyLink` sends every `staff` template to `/b/{branch}/orders` (`low_stock` → `inventory`). | `notify-catalog.ts:11,365` |
-| Cron → edge pattern: `private.get_setting('supabase_url'/'service_role_key')` + `net.http_post` with `Bearer <service key>`; the function treats `token === SUPABASE_SERVICE_ROLE_KEY` as internal. | `20260908111000_…:692`; `dispatch-driver/index.ts:60-79` |
+| Cron → edge pattern: `private.get_setting('supabase_url'/'service_role_key')` + `net.http_post` with `Bearer <service key>`; the function treats `token === SUPABASE_SERVICE_ROLE_KEY` as internal. **Not used here:** live has neither setting, so that call never goes out, and no service key is stored for this. The tick copies `private.tick_group_orders` instead (§3.11): live has `notify_worker_url`, and no `notify_worker_secret` yet. | `20260908111000_…:692`; `dispatch-driver/index.ts:60-79`; `20261219100000_group_orders_core.sql` ("Rounds due"); live read 2026-12-25 |
 | Running a query "as nobody" inside a definer function is done with `set_config('request.jwt.claims', …, true)` at run time; a custom GUC in a function `SET` clause is refused on this project. Not needed here (I3). | `20260918190000_branch_setup.sql:339`; memory |
 | `MapView({ center, zoom, onMapReady, fallback, interactive })`, `loadMapboxGl()`, token from `NEXT_PUBLIC_MAPBOX_TOKEN`; admin already depends on `@favornoms/maps`. | `packages/maps/src/map-view.tsx`, `gl.ts`, `token.ts` |
 | `@favornoms/ui`: `Sheet side 'bottom'|'right'`, `Segmented`, `Card`, `Badge`, `Button`, `EmptyState`; no Select or Switch (native elements). | `packages/ui/src/components` |
@@ -435,14 +435,16 @@ Sets `status = 'drafted'`, `draft_ref = {table, id, code?}`. Returns `draft_ref`
 ```sql
 create or replace function private.insights_tick() returns void
 language plpgsql security definer set search_path = public, net, private, pg_temp as $$
-declare v_url text; v_key text; v_branch uuid;
+declare v_url text; v_target text; v_secret text; v_headers jsonb; v_branch uuid;
 begin
   perform private.insights_enqueue_due();
   -- Out of attempts: mark once (the SQL error text is kept after the prefix) and let the sibling's message go.
   for v_branch in
     with gave_up as (
       update public.insight_reports
-         set status = 'failed', last_error = 'gave_up: ' || coalesce(last_error, ''), updated_at = now()
+         set status = case when ai is not null then 'ready' when numbers_reason is not null then 'numbers_only'
+                           else 'failed' end,   -- an "Ask again" that gave up goes back to the text it had
+             regenerating = false, last_error = 'gave_up: ' || coalesce(last_error, ''), updated_at = now()
        where status in ('generating','failed') and attempts >= 3
          and coalesce(last_error, '') not like 'gave_up%' and coalesce(last_error, '') <> 'feature_off'
          and updated_at < now() - interval '10 minutes'
@@ -457,17 +459,27 @@ begin
                          and updated_at < now() - interval '10 minutes')) then
     return;                         -- the usual case: no write, no HTTP call
   end if;
-  v_url := private.get_setting('supabase_url');
-  v_key := private.get_setting('service_role_key');
-  if v_url is null or v_key is null then return; end if;
-  perform net.http_post(
-    url := v_url || '/functions/v1/insights-report',
-    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer ' || v_key),
-    body := '{}'::jsonb, timeout_milliseconds := 5000);
+  begin
+    v_url := nullif(btrim(coalesce(private.get_setting('notify_worker_url'), '')), '');
+    v_target := regexp_replace(v_url, '/notify-worker(\?.*)?$', '/insights-report\1');
+    if v_url is not null and v_target <> v_url then   -- an unknown URL shape: nothing is posted
+      v_secret := nullif(private.get_setting('notify_worker_secret'), '');
+      v_headers := jsonb_build_object('Content-Type', 'application/json');
+      if v_secret is not null then
+        v_headers := v_headers || jsonb_build_object('x-worker-secret', v_secret);
+      end if;
+      perform net.http_post(url := v_target, body := jsonb_build_object('action', 'tick'),
+        headers := v_headers, timeout_milliseconds := 5000);
+    end if;
+  exception when others then
+    raise warning 'insights_tick kick: % (%)', sqlerrm, sqlstate;
+  end;
 end $$;
 
 select cron.schedule('insights-tick', '*/5 * * * *', $$select private.insights_tick()$$);
 ```
+
+The kick is the one of `private.tick_group_orders`. It carries no service key, and none is stored in the database for it.
 
 ### 3.12 Grants
 
@@ -493,15 +505,28 @@ commit;
 ## 4. Edge function `insights-report`
 
 New `supabase/functions/insights-report/index.ts` (Deno) and `report-logic.ts` (pure, imports nothing, tested from
-Vitest). Deployed like `dispatch-driver` (same gateway JWT setting), with `_shared/entitlements.ts` for
-`featureNotEntitledBody`.
+Vitest). Deployed with `--no-verify-jwt`, like `group-orders` (the tick sends no token), with
+`_shared/entitlements.ts` for `featureNotEntitledBody`.
 
 ### 4.1 Two callers
 
 | Caller | Request | Flow |
 |---|---|---|
-| Cron (`token === SUPABASE_SERVICE_ROLE_KEY`) | `POST {}` | `EdgeRuntime.waitUntil(runBatches())`, answer `202 {"accepted": true}` at once. `runBatches`: loop `admin.rpc('insights_claim', {p_limit: 3})` → for each payload `run(payload)` then `admin.rpc('insights_complete', …)`; stop when a claim returns `[]` or 100 s have passed (Free plan wall clock 150 s). |
+| Cron | `POST {"action": "tick"}`, no token; `x-worker-secret` when `NOTIFY_WORKER_SECRET` is set | With the secret set, a missing or wrong header → `403 forbidden` (constant-time compare). `EdgeRuntime.waitUntil(runBatches())`, answer `202 {"accepted": true}` at once. `runBatches`: loop `admin.rpc('insights_claim', {p_limit: 3})` → for each payload `run(payload)` then `admin.rpc('insights_complete', …)`; stop when a claim returns `[]` or 100 s have passed (Free plan wall clock 150 s). |
 | Signed-in user ("Ask again") | `POST {report_id}` + `?forceFunctionRegion=us-east-1` | `userClient.rpc('insights_ask_again', {p_report_id})` as the caller (PostgREST checks the JWT; no `getUser`); map errors (below); `run(payload)`; `admin.rpc('insights_complete')`; answer `200 {status, numbers_reason?}`. |
+
+**The open tick.** Until the owner sets `NOTIFY_WORKER_SECRET` anyone may send the tick, as `group-orders`'
+`submit_due`. It takes no report id, returns no data and makes nothing due: only the cron creates reports. It cannot
+multiply AI calls either, because `insights_claim` hands them out: `for update skip locked` (two runs never get the
+same report), a taken report is not taken again for 10 minutes, and 3 times at most, with at most 2 AI calls each
+time. The caps of I7 are checked at the claim and counted at `insights_complete`, so runs side by side can pass a cap
+by the reports in hand, never by more than what was already due. To close it: first set `notify_worker_secret` in
+`private.app_settings`, then `NOTIFY_WORKER_SECRET` to the same value.
+
+**Ask again without the gateway's JWT check.** No bearer is refused before any request. Every other token goes to
+PostgREST with `insights_ask_again`: a forged, expired or unreadable one gets PostgREST's 401, the anon key may not run
+the function (`42501`), and a signed-in stranger, a cashier or the service key is refused by its own capability check.
+The AI is called only after that RPC has returned a payload.
 
 User errors: no bearer → `401 auth_required`; no `report_id` → `400 report_id_required`; `42501` → `403
 not_authorized`; `feature_off` → `403 featureNotEntitledBody('ai_analyst')`; `P0002` → `404 not_found`;
@@ -653,9 +678,11 @@ edited; it is redeployed with the two `_shared` files.
 1. ``getBranchAccess(branchId, `/b/${branchId}/insights`)``. `!can('reports.view')` → `<AccessDenied title={t('accessDenied.title')} reason={t('accessDenied.reason', {branch})} />` (`t = getTranslations('insights')`; the literal `can('reports.view')` keeps `sidebar-capabilities.test.ts` green).
 2. `Promise.all`:
    - `getEntitlementsForBranch(supabase, branchId)`;
-   - list: `from('insight_reports' as never).select('id, period_kind, period_start, period_end, status').eq('branch_id', branchId).order('period_start', {ascending: false}).limit(30)`;
+   - list: `from('insight_reports' as never).select('id, period_kind, period_start, period_end, status').eq('branch_id', branchId).order('period_end', {ascending: false}).order('period_start', {ascending: false}).limit(30)`;
    - detail: `select('*, insight_actions(*)').eq('branch_id', branchId)`, plus `.eq('id', report)` when
-     `searchParams.report` is a UUID, `.order('period_start', {ascending: false}).order('created_at', {ascending: false}).limit(1)`;
+     `searchParams.report` is a UUID, in the same order (`period_end`, then `period_start`, both descending; actions by
+     `position`), `.limit(1)`. By its last day, because by its first day a month sorts behind its own weeks and "Your
+     monthly report is ready" would open last week's; a week and a month that end together show the week first;
    - `from('insight_usage' as never).select('regens, ai_calls').eq('branch_id', branchId).eq('month', <first of UTC month>)`;
    - `from('insight_mutes' as never).select('restaurant_id').eq('user_id', user.id).eq('restaurant_id', branch.restaurant_id)`.
    One parallel round; no RPC.
@@ -918,7 +945,7 @@ Add `| 'customers.map'` and `| 'customers.export'` to `Capability` (with a one-l
 | `generating` | complete with AI text (or stub) | `ready` | actions inserted, usage, notification (§3.9) |
 | `generating` | complete without text (thin, cap, AI error, refusal, invalid) | `numbers_only` | usage, notification |
 | `generating`, `failed` | 10 min with no complete, `attempts < 3` | `generating` (re-claimed) | `attempts + 1` |
-| `generating` | 10 min, `attempts >= 3` | `failed` | `last_error = 'gave_up'` |
+| `generating`, `failed` | 10 min, `attempts >= 3` | `failed`; an "Ask again" goes back to `ready` / `numbers_only` with the text it had | `last_error = 'gave_up: …'` |
 | `queued` | claim finds the feature off | `failed` | `attempts = 3`, `last_error = 'feature_off'` |
 | any | metrics SQL error | `failed` | `last_error` |
 | `ready`, `numbers_only` | Ask again (`insights_ask_again`) | `generating` (`regenerating = true`) | `regens + 1`; no new notification |
@@ -1131,6 +1158,8 @@ Link channel names come from wave 1's `marketing` `links.channels.*`.
 | Fewer than 10 orders | Numbers only, no AI call, notification still sent. Ask again refused (`thin_data`). |
 | Monday the 1st | Both rows created in the same tick; one `insights_both_ready` after the second completes. |
 | Edge function crashes mid-report | Row stays `generating`; re-claimed after 10 minutes, up to 3 attempts, then `failed`. |
+| Somebody calls the open tick again and again | Each call is one cheap claim. No report is written twice, no AI call is added (§4.1). |
+| `notify_worker_url` missing or of an unknown shape | The tick posts nothing; reports stay `queued` and go out once it is right. A failed kick only warns. |
 | Two "Ask again" clicks | The second gets `409 not_ready` (row is `generating`). |
 | AI writes a digit, unknown key or a too-long line | One retry with the reason; then numbers only (`ai_invalid`). |
 | AI refuses / truncates / 5xx | Refusal → `ai_refused` at once; truncation or 5xx → one retry, then `ai_failed`. |
@@ -1164,6 +1193,7 @@ Link channel names come from wave 1's `marketing` `links.channels.*`.
 | File | Cases |
 |---|---|
 | `apps/admin/src/lib/insights-report-edge.test.ts` (imports `supabase/functions/insights-report/report-logic`) | `validateAi`: accepts a good answer; rejects digits (ASCII and Thai), unknown key, suffix on a name, missing language, 401-char text; trims arrays to 3; clamps percent; channel fallback; drops `feature_item` without a valid item and dismissed kinds; metric default per kind. `aiSchema`: `required` equals langs, `additionalProperties: false` on every object, no `minimum/maxLength/maxItems` anywhere. `readAnthropicMessage`: thinking then text, refusal, max_tokens, empty, non-JSON. `costUsd`: ≤ 100k, > 100k, cache tokens counted, unknown model null. `userPrompt`: a payload with an extra `customer_name` field and an extra metrics key outside the catalog does not leak them. `STUB_REPLY` passes `validateAi` for `['en']` and all four languages. `METRIC_KINDS` equals the admin mirror in `insight-text.ts`. |
+| `supabase/functions/insights-report/index.test.ts` (Deno, isolated config) | The tick: no token needed, no data back, twenty at once make one AI call per claimed report, `403` without the secret once it is set. Ask again: no token, a garbage token, the anon key, a cashier and the service key never reach the AI. |
 | `apps/admin/src/app/b/[branchId]/insights/_lib/insight-text.test.ts` | money `$1,234.50` (en) and the th/es/vi forms; signed change with U+2212; `.prev`, `.ly`, `.ly_change`; null → `—`; unknown key → `—`; `best_day` 1 → Monday in 4 locales; `peak_hour` 18; `pickLang` fallback to en. |
 | `apps/admin/src/app/b/[branchId]/customer-map/_lib/hex.test.ts` | `pointToCell(origin) = (0,0)`; every cell center within ±10 cells maps back to itself; corner distance = size (±1 m); neighbours differ by one axial step; `circlePolygon` closed with `steps + 1` points; parity fixtures: 6 points (km offsets) with the `(q, r)` the dry run also asserts in SQL. |
 | `packages/shared/src/i18n/notify-catalog-insights-edge.test.ts` | 3 templates, `audience 'staff'`, 4 non-empty languages, only `{branch_name}` as a placeholder. |
@@ -1187,7 +1217,11 @@ Link channel names come from wave 1's `marketing` `links.channels.*`.
    three succeed, each followed by a service-role `insights_complete`; the fourth raises `regen_cap`; no new outbox rows.
 5. `draft_insight_action` on a `promo_percent` action creates an inactive promo; `set_insight_action_status` moves
    per §9.2 and refuses `expired → done`.
-6. As `anon`: selects on the four tables return nothing; `insights_claim` refused.
+6. As `anon`: selects on the four tables return nothing; `insights_claim` refused. `insights_ask_again` is refused to
+   the anon key, a stranger and the service key, and changes nothing.
+7. The tick's call: `notify_worker_url` is set in the known shape; one POST of `{"action": "tick"}` without
+   `Authorization`; with a query string and a secret both are carried; an unknown shape or no URL posts nothing; a
+   failed kick only warns.
 
 `supabase/tests/customer_map_dry_run.sql`:
 
@@ -1208,7 +1242,7 @@ Link channel names come from wave 1's `marketing` `links.channels.*`.
 |---|---|---|
 | `supabase/migrations/20261223140000_ai_analyst.sql` | new | IA1 |
 | `supabase/tests/ai_analyst_dry_run.sql` | new | IA1 |
-| `supabase/functions/insights-report/index.ts`, `report-logic.ts` | new | IA2 |
+| `supabase/functions/insights-report/index.ts`, `report-logic.ts`, `index.test.ts` | new | IA2 |
 | `apps/admin/src/lib/insights-report-edge.test.ts` | new | IA2 |
 | `supabase/functions/_shared/notify-catalog-insights.ts` | new | IA2 |
 | `packages/shared/src/i18n/notify-catalog-insights-edge.test.ts` | new | IA2 |
@@ -1254,7 +1288,7 @@ RPC merges after its migration is applied.
 | R4-1 | §13.2 | GATE-4 (waves 0-3 merged, Z3 done) | at once |
 | CM1 | customer map migration + dry run (§7) and `hex.ts` with its test | R4-1 merged | dry run after wave 0 is live; apply with the owner's go |
 | IA1 | AI analyst migration + dry run (§2, §3, §12.2) | R4-1 merged (batch order only) | dry run after wave 0, wave 1 link tracking (`20261218110000`) and wave 2 `20261219130000` are live and the DB is under 500 MB; apply with the owner's go **after** R4-2 is merged and `notify-worker` redeployed (the tick starts at apply) |
-| IA2 | edge function, `report-logic.ts`, catalog file, tests (§4, §5) | IA1's file merged (RPC names and payload, §3.6-§3.9) | merge at once (nothing calls `insights-report` before IA1 is applied); deploy `insights-report` after IA1 is applied |
+| IA2 | edge function, `report-logic.ts`, catalog file, tests (§4, §5) | IA1's file merged (RPC names and payload, §3.6-§3.9) | merge at once (nothing calls `insights-report` before IA1 is applied); deploy `insights-report` (`--no-verify-jwt`) after IA1 is applied |
 | IA3 | insights page, action card, renderer, platform AI cost, `insights.json` (§6, §10.1) | R4-1; IA1 merged; IA2's `report-logic.ts` merged (metric catalog parity) | merge after IA1 is applied |
 | CM2 | map page, view, panel, export kind, capabilities, `customerMap.json` (§8, §10.2) | R4-1; CM1 merged | merge after CM1 is applied; then `export-csv` deploy |
 | R4-2 | §13.2 | IA2 merged | `notify-worker` redeployed with every catalog file |
@@ -1269,7 +1303,7 @@ RPC merges after its migration is applied.
    the first insight notification is never rendered as a raw template name.
 4. Apply `20261223140000_ai_analyst.sql` after the catering and meal plan migrations (version order; the tick starts;
    rows wait `queued` until step 5).
-5. Deploy `insights-report` (with `_shared/entitlements.ts`), then `export-csv`.
+5. Deploy `insights-report` (`--no-verify-jwt`, with `_shared/entitlements.ts`), then `export-csv`.
 6. Admin deploy (Vercel). Z4.
 7. Within 5 minutes the demo branch has its latest weekly and monthly reports.
 

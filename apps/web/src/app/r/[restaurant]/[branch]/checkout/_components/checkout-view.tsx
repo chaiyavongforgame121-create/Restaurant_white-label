@@ -17,6 +17,7 @@ import {
   formatDistance,
   formatMoney,
   isUiLocale,
+  mealCreditOf,
   parseDeliverySettings,
   parseDistanceUnit,
   parseTipConfig,
@@ -300,6 +301,11 @@ interface Props {
   schedulePolicy?: unknown;
   /** The branch's coordinates, the map picker's starting centre; null when unknown (the browser asks). */
   branchGeo?: { lat: number; lng: number } | null;
+  /**
+   * Meal credit this diner can spend here (my_meal_credit_available), read by the server page only
+   * where meal plans are on. 0, the default, shows no switch and sends nothing about credit.
+   */
+  mealCreditAvailable?: number;
 }
 
 type BookingPolicy = { windows: OpeningWindow[] | null; closures: ClosurePeriod[] };
@@ -339,6 +345,7 @@ export function CheckoutView({
   branchSettings: serverSettings = null,
   schedulePolicy = null,
   branchGeo = null,
+  mealCreditAvailable = 0,
 }: Props) {
   const t = useTranslations();
   const rawLocale = useLocale();
@@ -725,6 +732,7 @@ export function CheckoutView({
     | { status: 'valid'; balance: number }
     | { status: 'error'; code: string }
   >({ status: 'idle' });
+  const [mealCreditOn, setMealCreditOn] = React.useState(false);
 
   // Distance-based quote when the address has coordinates (server-authoritative —
   // place-order runs the same quote_delivery formula); legacy flat fee otherwise.
@@ -908,8 +916,17 @@ export function CheckoutView({
   const taxAmount = computeSalesTax(taxableBase, salesTaxRate);
   const giftCardCredit =
     giftCardState.status === 'valid' ? Math.min(giftCardState.balance, taxableBase) : 0;
+  // After the gift card, on the food, tax and delivery left; never on the tip or the card fee. Not on
+  // a table's order, where place-order refuses it.
+  const mealCredit =
+    mealCreditOn && !isDineIn
+      ? mealCreditOf(mealCreditAvailable, taxableBase, giftCardCredit, taxAmount, deliveryFee)
+      : 0;
   const total = r2(
-    Math.max(0, taxableBase + deliveryFee + serviceFee + tipAmount + taxAmount - giftCardCredit),
+    Math.max(
+      0,
+      taxableBase + deliveryFee + serviceFee + tipAmount + taxAmount - giftCardCredit - mealCredit,
+    ),
   );
   // A card is charged only when there is something to charge: a gift card or reward that covers
   // the whole order places it with no payment at all, card or not, exactly as place-order does.
@@ -1706,6 +1723,10 @@ export function CheckoutView({
         // pickup is held until its kitchen time, ready for collection at this time.
         scheduled_for: bookedFor || undefined,
         gift_card_code: giftCardState.status === 'valid' ? giftCardCode.trim() : undefined,
+        // Only when the total on screen has credit taken off it; every other payload is as before.
+        use_meal_credit: mealCredit > 0 || undefined,
+        // What it took off, so place-order never charges more than this screen's total for it.
+        meal_credit_shown: mealCredit || undefined,
         items: orderLines.items,
         combos: orderLines.combos,
         // place-order v12.1 keeps it as the diner's language; older servers ignore both fields.
@@ -1794,6 +1815,15 @@ export function CheckoutView({
         setSubmitting(false);
         return;
       }
+      // The credit was spent elsewhere since this page loaded. It comes off the order, so the total on
+      // screen is what the next press charges, and the page re-reads what is left for the switch.
+      if (body?.error === 'meal_credit_changed') {
+        setMealCreditOn(false);
+        router.refresh();
+        setError(t('checkout.mealCreditChanged'));
+        setSubmitting(false);
+        return;
+      }
       // The server named the dish, combo or option it no longer offers. Take out exactly the lines
       // that use it — pressing the button again would only fail the same way — and say so. A code
       // with no id, or an id no line uses any more, falls through to the sentence below.
@@ -1831,6 +1861,18 @@ export function CheckoutView({
           setSubmitting(false);
           return;
         }
+      }
+      // The dish's own minimum or notice (place-order v12.4). Named like the stock refusals above, and
+      // the line stays: the diner raises the quantity or books a later time.
+      if (body?.error === 'below_min_qty' || body?.error === 'needs_lead_time') {
+        const dish = lines.find((l) => !l.comboId && l.menuItemId === body.item_id);
+        const reason =
+          body.error === 'below_min_qty'
+            ? t('catering.err.below_min_qty', { min: Number(body.min_qty) })
+            : t('catering.err.needs_lead_time', { hours: Number(body.lead_hours) });
+        setError(dish ? `${dish.name}: ${reason}` : reason);
+        setSubmitting(false);
+        return;
       }
       // The merchant unticked "Accept ASAP delivery orders" while this page was open. Hide the box
       // as the page would have from the start, drop the diner's tick, measure the time list from
@@ -2646,6 +2688,21 @@ export function CheckoutView({
           )}
         </Card>
 
+        {mealCreditAvailable > 0 && !isDineIn && (
+          <Card className="p-5">
+            <label className="flex min-h-touch cursor-pointer items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={mealCreditOn}
+                onChange={(e) => setMealCreditOn(e.target.checked)}
+                className="focus-ring h-5 w-5 shrink-0 accent-primary"
+              />
+              {t('checkout.useMealCredit', { amount: formatCurrency(mealCreditAvailable) })}
+            </label>
+          </Card>
+        )}
+
         <Card className="p-5">
           <h2 className="font-display text-lg font-semibold">{t('checkout.tip.title')}</h2>
           <p className="text-xs text-muted-foreground">
@@ -2835,6 +2892,7 @@ export function CheckoutView({
                 }
               />
             )}
+            {mealCredit > 0 && <Row label={t('mealPlans.creditLine')} value={`-${formatCurrency(mealCredit)}`} />}
             <div className="my-2 h-px bg-border" />
             <Row label={t('cart.total')} value={formatCurrency(total)} bold />
           </dl>

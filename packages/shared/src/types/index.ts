@@ -61,6 +61,8 @@ export interface MenuCategory {
   nameTranslations?: LocalizedText;
   displayOrder: number;
   iconEmoji?: string;
+  /** menu_categories.menu_scope: where the category is sold. Absent = 'regular'. */
+  menuScope?: 'regular' | 'catering' | 'both';
 }
 
 export type DietaryTag = 'vegan' | 'halal' | 'spicy' | 'gluten-free' | 'new' | 'chef-pick';
@@ -110,6 +112,14 @@ export interface MenuItem {
    * Only the back office asks for these; the storefront query filters them out entirely.
    */
   isActive?: boolean;
+  /** menu_items.sell_unit. Absent = 'item'. Unnamed: utils/catering.ts exports the name SellUnit. */
+  sellUnit?: 'item' | 'piece' | 'box' | 'tray' | 'set' | 'per_person';
+  /** How many people one unit feeds; absent when the merchant has not filled it in. */
+  serves?: number;
+  /** The fewest a diner may order. Absent = 1. */
+  minQty?: number;
+  /** Hours of notice the dish needs. Absent = 0. */
+  leadHours?: number;
 }
 
 export type OrderChannel = 'dine_in' | 'pickup' | 'delivery' | 'qr_ordering';

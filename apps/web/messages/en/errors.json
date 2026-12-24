@@ -50,6 +50,8 @@
     "signInToOrder": "Please sign in to place your order.",
     "emptyOrder": "Your cart is empty. Add something before placing your order.",
     "quantityTooHigh": "One item in your cart is over the limit of 99 per order. Lower its quantity and try again.",
+    "belowMinQty": "One item in your cart is under its minimum quantity. Raise its quantity and try again.",
+    "needsLeadTime": "One item in your cart has to be ordered further ahead. Choose a later time and try again.",
     "phoneRequired": "Please add a phone number so the restaurant can reach you.",
     "addressRequired": "Please add a delivery address.",
     "cardNotConfigured": "This restaurant can’t take card payments online right now. Please choose another way to pay.",

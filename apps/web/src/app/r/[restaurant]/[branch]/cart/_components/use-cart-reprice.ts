@@ -98,7 +98,8 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
         itemIds.length
           ? supabase
               .from('menu_items')
-              .select('id, price, is_active, out_of_stock, sold_out_until')
+              // The new columns are not in the generated types yet; the cast keeps the others typed.
+              .select('id, price, is_active, out_of_stock, sold_out_until, min_qty, menu_categories(menu_scope)' as '*')
               .eq('branch_id', branchId)
               .in('id', itemIds)
           : null,
@@ -139,13 +140,17 @@ export function useCartReprice(branchId: string, storefrontVersion: number): Car
       // Seed every id as gone: an item the query did not return has been deleted, or moved to
       // another branch, and either way it cannot be ordered here.
       for (const id of itemIds) live.set(id, { price: 0, available: false });
-      for (const row of itemRows?.data ?? []) {
+      for (const row of (itemRows?.data ?? []) as Array<
+        NonNullable<NonNullable<typeof itemRows>['data']>[number] & { min_qty?: number; menu_categories?: { menu_scope: string } | null }
+      >) {
         const soldOut =
           row.out_of_stock === true ||
           (!!row.sold_out_until && new Date(row.sold_out_until).getTime() > now);
         live.set(row.id, {
           price: discounted.get(row.id) ?? Number(row.price),
-          available: row.is_active && !soldOut,
+          // A Catering-only dish is refused at the button like one that is off the menu.
+          available: row.is_active && !soldOut && row.menu_categories?.menu_scope !== 'catering',
+          minQty: row.min_qty,
         });
       }
       for (const id of comboIds) live.set(id, { price: 0, available: false });

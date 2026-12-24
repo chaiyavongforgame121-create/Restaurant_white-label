@@ -51,5 +51,14 @@
     "sugar": "Sugar {n} g",
     "sodium": "Sodium {n} mg"
   },
-  "whatsIncluded": "What's included"
+  "whatsIncluded": "What's included",
+  "badge": {
+    "serves": "Serves {n}",
+    "min": "Min {n}",
+    "lead": "Order {n} h ahead"
+  },
+  "chip": {
+    "catering": "Catering",
+    "mealPlans": "Meal plans"
+  }
 }

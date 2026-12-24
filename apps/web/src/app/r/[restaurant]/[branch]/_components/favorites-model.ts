@@ -57,9 +57,10 @@ export function itemsInOrder<T extends Pick<MenuItem, 'id'>>(ids: readonly strin
 
 /**
  * What one tap on a favorite does: nothing while sold out, the item sheet when the dish has choices
- * to make (a required group or a default option, get_my_favorites.needs_choices), else a plain add.
+ * to make (a required group or a default option, get_my_favorites.needs_choices) or a minimum quantity
+ * to show and start from, else a plain add of one.
  */
-export function favoriteAction(item: Pick<MenuItem, 'outOfStock'>, needsChoices: boolean): 'sold_out' | 'sheet' | 'add' {
+export function favoriteAction(item: Pick<MenuItem, 'outOfStock' | 'minQty'>, needsChoices: boolean): 'sold_out' | 'sheet' | 'add' {
   if (item.outOfStock) return 'sold_out';
-  return needsChoices ? 'sheet' : 'add';
+  return needsChoices || (item.minQty ?? 1) > 1 ? 'sheet' : 'add';
 }

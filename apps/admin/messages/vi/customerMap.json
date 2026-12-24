@@ -1,0 +1,68 @@
+{
+  "nav": {
+    "customerMap": "Bản đồ khách hàng"
+  },
+  "title": "Bản đồ khách hàng",
+  "subtitle": "Khách của bạn đặt món từ đâu. Khu vực có dưới 3 khách sẽ bị ẩn.",
+  "locked": "Bản đồ khách hàng chưa được bật cho nhà hàng này.",
+  "accessDenied": {
+    "title": "Bản đồ khách hàng dành cho chủ và quản lý",
+    "reason": "Vai trò của bạn tại {branch} không xem được bản đồ khách hàng. Hãy hỏi chủ hoặc quản trị viên nếu cần."
+  },
+  "filters": {
+    "period": "Khoảng thời gian",
+    "days": "{count} ngày qua",
+    "minOrders": "Số đơn",
+    "ordersAtLeast": "Từ {count} đơn",
+    "minSpend": "Chi tiêu",
+    "anySpend": "Mọi mức",
+    "spendAtLeast": "Từ {amount}",
+    "segment": "Khách hàng",
+    "all": "Tất cả",
+    "new": "Mới",
+    "returning": "Quay lại"
+  },
+  "totals": {
+    "customers": "{count} khách",
+    "noLocation": "{count} khách không có địa chỉ (tự lấy hoặc ăn tại chỗ)",
+    "hidden": "{count} khách ở khu vực có dưới 3 khách",
+    "far": "{count} khách ở xa (hơn {distance})"
+  },
+  "legend": {
+    "title": "Khách theo khu vực",
+    "store": "Cửa hàng của bạn",
+    "radius": "Khu vực giao hàng ({distance})"
+  },
+  "zones": {
+    "title": "Khu vực đông khách nhất",
+    "name": "Khu vực {n}",
+    "row": "{count} khách · {orders} đơn · {spend}",
+    "empty": "Không có khu vực nào có từ 3 khách trở lên với bộ lọc này."
+  },
+  "zips": {
+    "title": "Mã ZIP nhiều khách nhất",
+    "name": "ZIP {zip}"
+  },
+  "panel": {
+    "titleZone": "Khách ở {name}",
+    "row": "{orders} đơn · {spend} · gần nhất {date}",
+    "unnamed": "Khách chưa có tên",
+    "new": "Mới",
+    "consent": "Đồng ý nhận tiếp thị",
+    "open": "Mở thẻ khách hàng",
+    "more": "Đang hiển thị {count} khách đầu tiên.",
+    "logged": "Việc mở danh sách này được ghi vào nhật ký hoạt động.",
+    "tooFew": "Khu vực này có dưới 3 khách."
+  },
+  "export": {
+    "button": "Xuất (đã đồng ý tiếp thị)",
+    "note": "Chỉ xuất khách đã đồng ý nhận tiếp thị, và mỗi lần xuất đều được ghi lại.",
+    "none": "Không ai trong khu vực này đồng ý nhận tiếp thị."
+  },
+  "noLocation": "Hãy đặt vị trí chi nhánh trong Cài đặt chi nhánh để xem bản đồ.",
+  "noMap": "Bản đồ không tải được. Các danh sách bên dưới vẫn dùng được.",
+  "mapLabel": "Bản đồ khu vực khách hàng",
+  "errors": {
+    "generic": "Đã xảy ra lỗi. Hãy thử lại sau một phút."
+  }
+}

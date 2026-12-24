@@ -6,9 +6,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import {
-  BarChart3, Building2, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
-  CreditCard, Gift, Landmark, LayoutDashboard, Link2, Monitor,
-  Network, Package, Palette, QrCode, Receipt, ShieldCheck, Star, Store, Tag, Tv, UserRound,
+  BarChart3, Building2, CalendarDays, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
+  CreditCard, Gift, Landmark, LayoutDashboard, Link2, MapPinned, Monitor,
+  Network, Package, Palette, QrCode, Receipt, ShieldCheck, Sparkles, Star, Store, Tag, Tv, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
 import type { Entitlements, FeatureKey } from '@favornoms/shared';
@@ -105,6 +105,10 @@ export function Sidebar({
 }: Props) {
   const t = useTranslations('shell');
   const tm = useTranslations('marketing');
+  const tct = useTranslations('catering');
+  const tmp = useTranslations('mealPlans');
+  const tc = useTranslations('customerMap');
+  const ti = useTranslations('insights');
   const pathname = usePathname();
   const router = useRouter();
   // Below lg the sidebar is a drawer, opened from ☰ in the phone header or More in the tab bar.
@@ -143,6 +147,9 @@ export function Sidebar({
   const core: NavItem[] = [
     { href: `${base}/dashboard`, label: t('nav.dashboard'), icon: LayoutDashboard, capability: 'dashboard.view' },
     { href: `${base}/orders`, label: t('nav.orders'), icon: Receipt, capability: 'orders.view' },
+    // Both only where the restaurant has the feature; the branch's own switch is on its settings card.
+    { href: `${base}/catering`, label: tct('nav.catering'), icon: ChefHat, feature: 'catering', capability: 'orders.view' },
+    { href: `${base}/meal-plans`, label: tmp('nav.mealPlans'), icon: CalendarDays, feature: 'meal_plans', capability: 'orders.view' },
     // "Live deliveries" alone read as a report of past deliveries to more than one
     // merchant; the hover says which of the two screens this is.
     { href: `${base}/deliveries`, label: t('nav.liveDeliveries'), icon: RiderIcon, feature: 'delivery', windDown: 'runsOut', capability: 'delivery.manage', description: t('nav.liveDeliveriesHint') },
@@ -187,8 +194,10 @@ export function Sidebar({
         { href: `${base}/drivers`, label: t('nav.drivers'), icon: RiderIcon, feature: 'delivery', capability: 'drivers.manage' },
         { href: `${base}/payouts`, label: t('nav.driverPayouts'), icon: Wallet, feature: 'delivery', windDown: 'ridersOwed', capability: 'drivers.manage' },
         { href: `${base}/customers`, label: t('nav.customers'), icon: UserRound, capability: 'customers.view' },
+        { href: `${base}/customer-map`, label: tc('nav.customerMap'), icon: MapPinned, feature: 'customer_map', capability: 'customers.map' },
         { href: `${base}/promos`, label: t('nav.promos'), icon: Tag, capability: 'promos.manage' },
         { href: `${base}/links`, label: tm('nav.links'), icon: Link2, feature: 'link_tracking', capability: 'promos.manage' },
+        { href: `${base}/insights`, label: ti('nav.insights'), icon: Sparkles, feature: 'ai_analyst', capability: 'reports.view' },
         // Each branch runs its own programme (settings, rewards, points), so this is
         // this branch's loyalty screen. Gated by loyalty.manage (admin and owner):
         // it sets what points are worth here. Writes are refused by RLS regardless.

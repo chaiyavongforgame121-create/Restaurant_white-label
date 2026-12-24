@@ -158,8 +158,8 @@ export const toCents = (dollars: number | string | null | undefined) => Math.rou
 /**
  * The organizer page's "About" quotes: splitOrderCharges + payerAmounts on the roster's food, with
  * the tax and the card fee place-order would add. Delivery and discounts are left out (as the hold
- * estimate). Every person in `people` gets an entry (0 when they owe nothing); empty when the
- * figures cannot be split.
+ * estimate; the line says delivery is added, pay.owesAboutDelivery). Every person in `people` gets an
+ * entry (0 when they owe nothing); empty when the figures cannot be split.
  */
 export function owedEstimates(i: {
   people: ReadonlyArray<{ id: string; foodCents: number }>;

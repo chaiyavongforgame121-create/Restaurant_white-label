@@ -69,6 +69,18 @@ export interface PlaceOrderInput {
   /** Good only at the branch that issued it; 409 gift_card_changed when it no longer covers the credit. */
   gift_card_code?: string;
   /**
+   * place-order v12.4: true pays with the signed-in diner's meal credit, after the gift card: the
+   * food, tax and delivery, never the tip or the card fee (mealCreditOf). 409 meal_credit_changed
+   * when there is none to use: spent since the page loaded, meal plans switched off, or a table's order.
+   */
+  use_meal_credit?: boolean;
+  /**
+   * place-order v12.4, with use_meal_credit: the credit the total on screen took off, in dollars. Never
+   * more is taken, and when less is left the order is refused 409 meal_credit_changed, so a diner is
+   * never charged more than they were shown.
+   */
+  meal_credit_shown?: number;
+  /**
    * Staff only (403 discount_requires_staff otherwise): a percentage 0..100 taken off the food
    * before tax and the card service fee, as min(subtotal, round2(subtotal x pct / 100)). Recorded
    * in orders.discount_amount and in audit_logs. 400 invalid_discount_percent when out of range.

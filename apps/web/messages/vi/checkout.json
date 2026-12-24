@@ -190,6 +190,8 @@
       "expired": "Thẻ quà tặng này đã hết hạn."
     }
   },
+  "useMealCredit": "Dùng tín dụng bữa ăn (còn {amount})",
+  "mealCreditChanged": "Tín dụng đã thay đổi. Vui lòng xem lại tổng.",
   "tip": {
     "title": "Thêm tiền tip",
     "driverAll": "{percent}% dành cho tài xế của bạn.",

@@ -247,5 +247,23 @@
       "import": "{count, plural, one {Importar # artículo} other {Importar # artículos}}",
       "noValidRows": "No hay filas válidas para importar."
     }
-  }
+  },
+  "scope": {
+    "label": "Se muestra en",
+    "regular": "Menú",
+    "catering": "Catering",
+    "both": "Ambos"
+  },
+  "sellUnit": {
+    "label": "Se vende por",
+    "item": "Unidad",
+    "piece": "Pieza",
+    "box": "Caja",
+    "tray": "Bandeja",
+    "set": "Juego",
+    "per_person": "Por persona"
+  },
+  "serves": "Rinde (personas)",
+  "minQty": "Pedido mínimo",
+  "leadHours": "Pedir con anticipación (horas)"
 }

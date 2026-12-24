@@ -246,7 +246,7 @@ describe('stripe-refund: cancel with refund', () => {
     const { readFileSync } = await import('node:fs');
     const { fileURLToPath } = await import('node:url');
     const sql = readFileSync(
-      fileURLToPath(new URL('../../../../../../../../supabase/migrations/20261016100000_roles_core.sql', import.meta.url)),
+      fileURLToPath(new URL('../../../../../../../../supabase/migrations/20261223150000_wave4_joins.sql', import.meta.url)),
       'utf8',
     );
     const match = /v_kitchen_window := v_order\.status in \(([^)]*)\);/.exec(sql);
@@ -256,7 +256,7 @@ describe('stripe-refund: cancel with refund', () => {
     // And the rule that uses it is the paid-order one, answered before card_refund_required.
     expect(sql.indexOf("raise exception 'paid_order_needs_refund'")).toBeGreaterThan(-1);
     expect(sql.indexOf("raise exception 'paid_order_needs_refund'")).toBeLessThan(
-      sql.indexOf("raise exception 'card_refund_required'", sql.indexOf('function public.cancel_order')),
+      sql.indexOf("raise exception 'card_refund_required'", sql.indexOf('FUNCTION public.cancel_order')),
     );
   });
 

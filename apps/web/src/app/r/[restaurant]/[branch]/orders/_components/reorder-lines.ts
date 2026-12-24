@@ -63,6 +63,8 @@ export interface LiveDish {
   price: number | string;
   image_url: string | null;
   is_active: boolean;
+  /** 'catering': sold for events only, which place-order refuses in a cart. */
+  menu_categories?: Embedded<{ menu_scope: string }>;
 }
 
 export interface LiveCombo {
@@ -142,7 +144,7 @@ export function planReorder(
   for (const line of lines) {
     if (line.menu_item_id) {
       const dish = dishById.get(line.menu_item_id);
-      if (!dish || !dish.is_active) { dropped += 1; continue; }
+      if (!dish || !dish.is_active || one(dish.menu_categories)?.menu_scope === 'catering') { dropped += 1; continue; }
       // The groups the dish shows now. A dish offers an option only through a group linked to it: a
       // dish given its own copy of a library group since this order no longer offers the library's
       // options, though other dishes still do, and place-order would refuse them.
@@ -217,6 +219,9 @@ export function planReorder(
         },
         quantity: line.quantity,
       });
+    } else {
+      // A deleted dish, or a line staff wrote on a catering quote: nothing on the menu to add.
+      dropped += 1;
     }
   }
 

@@ -45,9 +45,11 @@
     "subtotal": "Subtotal",
     "delivery": "Costo de envío",
     "serviceFee": "Cargo por servicio",
+    "serviceCharge": "Cargo por servicio (no es propina)",
     "discount": "Descuento",
     "salesTax": "Impuestos",
     "tip": "Propina",
+    "mealCredit": "Crédito de comidas",
     "total": "Total (USD)",
     "thanks": "¡Gracias por tu pedido! Vuelve pronto."
   }

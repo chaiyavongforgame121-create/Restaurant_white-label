@@ -10,6 +10,7 @@ import {
 import {
   hasFeature,
   kitchenLeadMin,
+  menuForScope,
   parseDistanceUnit,
   parseServiceFeePercent,
   sortItemsInMenuOrder,
@@ -36,7 +37,7 @@ export default async function CounterPage({ params }: Props) {
   const { entitlements } = subscription;
   const tr = await getTranslations('counter');
   const nowIso = new Date().toISOString();
-  const [{ data: branch }, categories, unsortedItems, floor, combos, effective, soldOut, modifierTree] =
+  const [{ data: branch }, allCategories, unsortedItems, floor, combos, effective, soldOut, modifierTree] =
     await Promise.all([
       // sales_tax_rate and settings ride along because the till has to price the cart the way
       // place-order will. Without them the Charge button quoted the food alone while the server
@@ -82,9 +83,12 @@ export default async function CounterPage({ params }: Props) {
     ]);
   if (!branch) notFound();
   const settings = (branch.settings ?? {}) as Record<string, unknown>;
+  // Catering-only categories and their dishes sell through a catering order, not at the till.
+  const regular = menuForScope(allCategories, unsortedItems, 'regular');
+  const { categories } = regular;
   // In the admin's order: category by category, then dish by dish. display_order is a position
   // inside a category, so listing by it alone interleaved every category's first dishes.
-  const items = sortItemsInMenuOrder(unsortedItems, categories);
+  const items = sortItemsInMenuOrder(regular.items, categories);
   const seatedTableIds = new Set(floor.sessions.map((s) => s.table_id));
   const tables = floor.tables
     .filter((t) => t.is_active)

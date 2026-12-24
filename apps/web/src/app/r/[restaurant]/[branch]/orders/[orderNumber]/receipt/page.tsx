@@ -4,7 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { sortOrderLines } from '@favornoms/shared';
 import { getServerClient } from '@favornoms/database/server';
 import { resolveTenant, storefrontNames } from '@/lib/tenant';
-import { CustomerReceipt } from './_components/customer-receipt';
+import { CustomerReceipt, type OrderRow } from './_components/customer-receipt';
 
 interface Props {
   params: Promise<{ restaurant: string; branch: string; orderNumber: string }>;
@@ -22,12 +22,12 @@ export default async function CustomerReceiptPage({ params }: Props) {
   const { restaurant, branch, orderNumber } = await params;
   const tenant = await resolveTenant(restaurant, branch);
   const supabase = await getServerClient();
-  const { data: order } = await supabase
+  const { data } = await supabase
     .from('orders')
     .select(
       `id, order_number, status, channel, created_at,
-       subtotal, delivery_fee, service_fee, tax_amount, tip_amount,
-       discount_amount, total, customer_name, customer_phone,
+       subtotal, delivery_fee, service_fee, service_charge, tax_amount, tip_amount,
+       discount_amount, meal_credit_amount, total, customer_name, customer_phone,
        delivery_address,
        order_items(id, item_name, quantity, unit_price, subtotal, modifier_total, modifiers,
          category_position, item_position, created_at)`,
@@ -35,12 +35,13 @@ export default async function CustomerReceiptPage({ params }: Props) {
     .eq('branch_id', tenant.branch.id)
     .eq('order_number', orderNumber)
     .maybeSingle();
-  if (!order) notFound();
+  if (!data) notFound();
+  const order = data as OrderRow;
 
   return (
     <CustomerReceipt
       // Menu order, category by category, as the restaurant's own receipt prints it.
-      order={{ ...order, order_items: sortOrderLines(order.order_items ?? []) } as never}
+      order={{ ...order, order_items: sortOrderLines(order.order_items ?? []) }}
       storeName={storefrontNames(tenant).full}
       branchAddress={tenant.branch.address}
     />

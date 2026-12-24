@@ -88,6 +88,21 @@ const entry = (group_id: string, option_id: string, option_name: string, price_d
 });
 
 describe('planReorder', () => {
+  it('leaves out, and counts, what only a catering quote sells', () => {
+    const setupFee: PastLine = { menu_item_id: null, combo_id: null, quantity: 1, notes: null, modifiers: [] };
+    const plan = planReorder(
+      [ordered(CURRY, []), ordered(KRAPOW, [['mild', 'Mild']]), setupFee],
+      live({
+        dishes: [
+          dish(CURRY, 'Curry tray', { menu_categories: { menu_scope: 'catering' } }),
+          dish(KRAPOW, 'Pad Krapow', { menu_categories: { menu_scope: 'both' } }),
+        ],
+      }),
+    );
+    expect(plan.adds).toMatchObject([{ kind: 'item', dish: { id: KRAPOW } }]);
+    expect(plan.dropped).toBe(2);
+  });
+
   it('puts a dish back with the options it still shows, priced and named as they are now', () => {
     const plan = planReorder(
       [ordered(KRAPOW, [['medium', 'Medium']], { quantity: 3, notes: 'no onions' })],

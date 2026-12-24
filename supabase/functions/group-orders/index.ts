@@ -31,16 +31,27 @@
 // finished (finish_group_round_submit). orders_group_round_live_uniq makes a second order for a round
 // impossible, so a retry after a lost answer is safe. A pay_at_pickup round goes as cash, as in step 1.
 // A card round (money §19.3) goes as place-order v12.3's split order; from its answer the people's
-// holds are settled (settlementOwed → planSettlement → lockSplitPayments) before the finish. A
-// settlement that fails cancels the order and the round (the round's money trigger releases holds).
+// holds are settled (settlementOwed → planSettlement → lockSplitPayments) before the finish. When that
+// answer was lost, the order is read back and settled from its own rows; payments_lock_split writes a
+// plan once per order, so settling again is harmless. A settlement that fails cancels the order and the
+// round (cancel_unpaid_group_round; the round's money trigger releases the holds).
 //
 // Deploy file list: index.ts, group-rules.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts,
 // ../_shared/payment-policy.ts, ../place-order/card.ts, ../_shared/stripe-payments.ts,
-// ../_shared/stripe-connect.ts, ../_shared/stripe-stub.ts. After 20261222100000_group_payments.
+// ../_shared/stripe-connect.ts, ../_shared/stripe-stub.ts. After 20261222110000_group_pay_fixes
+// and 20261223120000_catering (the dish read names its columns: without it no pick can be saved).
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { coreGroupsOf, type DishGroupRow, isUuid, roundHalfUp, sumMoney } from '../_shared/order-pricing.ts';
+import {
+  coreGroupsOf,
+  type DishGroupRow,
+  foodCentsByParticipant,
+  isUuid,
+  orderMoneyCents,
+  roundHalfUp,
+  sumMoney,
+} from '../_shared/order-pricing.ts';
 import { participantHoldCents, participantPayState, planSettlement, type PayRowSnapshot } from '../_shared/payment-policy.ts';
 import { serviceFeePercentOf } from '../place-order/card.ts';
 import {
@@ -69,6 +80,7 @@ import {
   placeOrderBody,
   priceGroupLines,
   type RoundLimits,
+  type RoundTimes,
   settlementHolds,
   settlementOwed,
   type SettlementRow,
@@ -83,6 +95,8 @@ const WORKER_SECRET = Deno.env.get('NOTIFY_WORKER_SECRET') ?? '';
 const FUNCTION_REGION_QUERY = 'forceFunctionRegion=us-east-1';
 /** Most people one assign_many reaches (a group's max). */
 const MAX_ASSIGN = 100;
+/** claim_group_round_submit's lease. */
+const LEASE_MS = 5 * 60_000;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -189,7 +203,7 @@ interface Body {
   payment_id?: unknown;
 }
 
-/** group_lines_context's answer (§4.5). */
+/** group_lines_context's answer (§4.5); it does not carry the round's cutoff, so readMenu reads it. */
 interface LinesContext {
   branch_id: string;
   group_order_id: string;
@@ -238,9 +252,9 @@ Deno.serve(async (req: Request) => {
 // Picks
 
 /**
- * The branch's rows the lines name, read at once beside the rate limit (no serial query): dishes,
- * combos and the dishes' option groups (place-order's select). The rate limit fails open, as
- * place-order's does: an outage of it must not block a save.
+ * The branch's rows the lines name and the round with its cutoff, read at once beside the rate limit
+ * (no serial query): dishes, combos and the dishes' option groups (place-order's select). The rate
+ * limit fails open, as place-order's does: an outage of it must not block a save.
  */
 async function readMenu(
   admin: SupabaseClient,
@@ -248,15 +262,16 @@ async function readMenu(
   lines: GroupLineIn[],
   rateKey: string,
   rateMax: number,
-): Promise<{ menu: MenuLookup } | { response: Response }> {
+): Promise<{ menu: MenuLookup; round: LinesContext['round'] & RoundTimes } | { response: Response }> {
   const dishIds = [...new Set(lines.flatMap((l) => (l.menu_item_id ? [l.menu_item_id] : [])))];
   const comboIds = [...new Set(lines.flatMap((l) => (l.combo_id ? [l.combo_id] : [])))];
   const none = Promise.resolve({ data: [], error: null });
-  const [rate, itemsRead, combosRead, groupsRead] = await Promise.all([
+  const [rate, roundRead, itemsRead, combosRead, groupsRead] = await Promise.all([
     admin.rpc('check_rate_limit', { p_bucket_key: rateKey, p_max_count: rateMax, p_window_seconds: 600 }),
+    admin.from('group_order_rounds').select('cutoff_at').eq('id', ctx.round.id).single(),
     dishIds.length > 0
       ? admin.from('menu_items')
-        .select('id, branch_id, name, price, is_active, category_id, available_channels, out_of_stock, sold_out_until')
+        .select('id, branch_id, name, price, is_active, category_id, available_channels, out_of_stock, sold_out_until, min_qty, lead_hours, menu_categories(menu_scope)')
         .in('id', dishIds)
       : none,
     comboIds.length > 0
@@ -275,13 +290,16 @@ async function readMenu(
   if ((rate.data as { allowed?: boolean } | null)?.allowed === false) {
     return { response: json(429, { error: 'rate_limited', retry_after_seconds: 600 }) };
   }
-  for (const [read, where] of [[itemsRead, 'menu read'], [combosRead, 'combo read'], [groupsRead, 'option read']] as const) {
+  for (const [read, where] of [[roundRead, 'round read'], [itemsRead, 'menu read'], [combosRead, 'combo read'], [groupsRead, 'option read']] as const) {
     if (read.error) return { response: dbFail(read.error, where) };
   }
-  const items = new Map(((itemsRead.data ?? []) as MenuItemRow[]).map((r) => [r.id, r]));
+  const items = new Map(((itemsRead.data ?? []) as unknown as MenuItemRow[]).map((r) => [r.id, r]));
   const combos = new Map(((combosRead.data ?? []) as ComboRow[]).map((r) => [r.id, r]));
   const groups = coreGroupsOf((groupsRead.data ?? []) as unknown as DishGroupRow[], ctx.branch_id);
-  return { menu: { branchId: ctx.branch_id, items, combos, groupsOf: (id) => groups.get(id) ?? [] } };
+  return {
+    menu: { branchId: ctx.branch_id, items, combos, groupsOf: (id) => groups.get(id) ?? [] },
+    round: { ...ctx.round, cutoff_at: (roundRead.data as { cutoff_at: string }).cutoff_at },
+  };
 }
 
 async function linesContext(
@@ -318,7 +336,7 @@ async function saveLines(req: Request, body: Body, admin: SupabaseClient): Promi
   const payRead = readPay(admin, ctx);
   const read = await readMenu(admin, ctx, shape.lines, `group_save:${ctx.participant_id}`, 60);
   if ('response' in read) return read.response;
-  const priced = priceGroupLines(shape.lines, read.menu, ctx.channel, ctx.round, new Date());
+  const priced = priceGroupLines(shape.lines, read.menu, ctx.channel, read.round, new Date());
   if (!priced.ok) return refuse(priced.refusal);
   const over = budgetRefusal(priced.total, ctx.budget_per_person == null ? null : Number(ctx.budget_per_person));
   if (over) return refuse(over);
@@ -639,7 +657,7 @@ async function assignMany(req: Request, body: Body, admin: SupabaseClient): Prom
 
   const read = await readMenu(admin, ctx, shape.lines, `group_assign:${ctx.group_order_id}`, 30);
   if ('response' in read) return read.response;
-  const priced = priceGroupLines(shape.lines, read.menu, ctx.channel, ctx.round, new Date());
+  const priced = priceGroupLines(shape.lines, read.menu, ctx.channel, read.round, new Date());
   if (!priced.ok) return refuse(priced.refusal);
 
   let added = 0;
@@ -706,6 +724,12 @@ async function finish(admin: SupabaseClient, roundId: string, orderId: string | 
   if (error) console.error('group-orders: finish_group_round_submit failed', roundId, error.code, error.message);
 }
 
+/** The round finished with its order. */
+async function sent(admin: SupabaseClient, roundId: string, orderId: string, number?: unknown): Promise<SubmitOutcome> {
+  await finish(admin, roundId, orderId, null);
+  return { state: 'submitted', order_id: orderId, order_number: typeof number === 'string' ? number : await orderNumber(admin, orderId) };
+}
+
 /**
  * One locked round to the kitchen (§7.2 submit). Only a claim that says `ready` is sent; a refusal from
  * place-order is written on the round (submit_error) and the Organizer is told by the database.
@@ -716,14 +740,15 @@ async function submitRound(admin: SupabaseClient, roundId: string): Promise<Subm
     console.error('group-orders: claim_group_round_submit failed', roundId, error.code, error.message);
     return { state: 'failed', reason: 'server_error' };
   }
-  const claim = data as { state: string; order_id?: string };
+  const claim = data as { state: string; order_id?: string; unsettled?: boolean };
   switch (claim.state) {
     case 'ready':
       break;
     case 'already':
-      return isUuid(claim.order_id)
-        ? { state: 'submitted', order_id: claim.order_id, order_number: await orderNumber(admin, claim.order_id) }
-        : { state: 'failed', reason: 'already' };
+      if (!isUuid(claim.order_id)) return { state: 'failed', reason: 'already' };
+      // A card round's order whose place-order answer was lost: placed, its people's holds not settled.
+      if (claim.unsettled) return await settleSent(admin, roundId, claim.order_id);
+      return { state: 'submitted', order_id: claim.order_id, order_number: await orderNumber(admin, claim.order_id) };
     case 'waiting':
     case 'busy':
       return { state: 'waiting', reason: claim.state };
@@ -770,13 +795,10 @@ async function submitRound(admin: SupabaseClient, roundId: string): Promise<Subm
   if (res.status === 201 || (res.status === 409 && answer.error === 'group_already_submitted')) {
     // An order exists but was not named: never a problem note; the claim's repair path finds it.
     if (!isUuid(orderId)) return { state: 'waiting', reason: 'order_unnamed' };
-    if (split && res.status === 201) {
-      const failed = await settle(admin, split, orderId, answer);
-      if (failed) return await settlementFailed(admin, ready, orderId, failed);
-    }
-    await finish(admin, roundId, orderId, null);
-    const number = typeof answer.order_number === 'string' ? answer.order_number : await orderNumber(admin, orderId);
-    return { state: 'submitted', order_id: orderId, order_number: number };
+    // A 409 names another send's order and none of its figures.
+    if (split && res.status === 409) return await settleSent(admin, roundId, orderId);
+    if (split) return await settleRound(admin, split, roundId, orderId, answer);
+    return await sent(admin, roundId, orderId, answer.order_number);
   }
   if (res.status >= 500 && typeof answer.error !== 'string') {
     // A gateway failure, not place-order's word: treated as no answer.
@@ -833,8 +855,9 @@ const MONEY_KEYS = ['total_cents', 'tax_cents', 'delivery_cents', 'service_fee_c
 
 /**
  * The split order's settlement: who owes what from place-order's own figures, the group's live rows,
- * planSettlement, then payments_lock_split in one transaction. null when locked, else the error code.
- * A lock refused as plan_row_invalid (a row changed under it, nothing written) is planned once more.
+ * planSettlement, then payments_lock_split in one transaction. null when locked (now or before), else
+ * the error code. Planned once more when the lock was refused as plan_row_invalid (a row changed under
+ * it, nothing written) or its answer was lost (db_error: it may have committed, and then says so).
  */
 async function settle(admin: SupabaseClient, split: SplitCtx, orderId: string, answer: Record<string, unknown>): Promise<string | null> {
   const money = answer.money as Record<string, unknown> | null | undefined;
@@ -865,10 +888,7 @@ async function settle(admin: SupabaseClient, split: SplitCtx, orderId: string, a
         await lockSplitPayments(deps, { orderId, plan, hostParticipantId: split.hostId, hostUserId: split.hostUserId, hostEmail: split.hostEmail });
         return null;
       } catch (err) {
-        if (attempt === 0 && err instanceof PaymentsError && err.code === 'plan_row_invalid') continue;
-        // A lock whose answer was lost may have committed: that order is settled, and cancelling it would
-        // keep early captures already tied to it (the order's cancel releases holds, it refunds nothing).
-        if (err instanceof PaymentsError && err.code === 'db_error' && (await lockLanded(admin, orderId))) return null;
+        if (attempt === 0 && err instanceof PaymentsError && (err.code === 'plan_row_invalid' || err.code === 'db_error')) continue;
         throw err;
       }
     }
@@ -878,38 +898,84 @@ async function settle(admin: SupabaseClient, split: SplitCtx, orderId: string, a
   }
 }
 
-/** payments_lock_split wrote this order's plan: a row tied to it, or its Host link (a total of 50+ cents has one). */
-async function lockLanded(admin: SupabaseClient, orderId: string): Promise<boolean> {
-  const [rows, link] = await Promise.all([
-    admin.from('payments').select('id').eq('order_id', orderId).limit(1),
-    admin.from('pay_links').select('id').eq('order_id', orderId).eq('purpose', 'host_settlement').limit(1),
-  ]);
-  return (rows.data?.length ?? 0) > 0 || (link.data?.length ?? 0) > 0;
+/** An orders row read back: place-order's own figures (dollars, as stored) and whose line is whose. */
+interface SentOrder {
+  group_order_id: string | null;
+  order_number: string;
+  created_at: string;
+  subtotal: number;
+  total: number;
+  tax_amount: number;
+  delivery_fee: number;
+  service_fee: number;
+  tip_amount: number;
+  discount_amount: number;
+  order_items: { group_participant_id: string | null; subtotal: number }[];
 }
 
 /**
- * A split order that could not be settled is never left waiting: the order is called off, the Organizer
- * told (finish_group_round_submit writes submit_error and queues group_order_problem, push and e-mail),
- * and the round cancelled, so group_rounds_money_on_cancel releases every hold and refunds early captures.
+ * A split order whose place-order answer was lost, settled from its own rows as its 201 would have been.
+ * The round's lease is ours, so 'waiting' is claimed again when it runs out.
  */
-async function settlementFailed(admin: SupabaseClient, ready: SubmitClaim, orderId: string, code: string): Promise<SubmitOutcome> {
-  console.error('group-orders: settlement failed', ready.round.id, orderId, code);
-  // Awaiting payment, never in the kitchen: cancelled as the money worker cancels an expired split order.
-  const { error: oErr } = await admin.from('orders')
-    .update({ status: 'cancelled', cancellation_reason: 'group_payment' })
+async function settleSent(admin: SupabaseClient, roundId: string, orderId: string): Promise<SubmitOutcome> {
+  const { data, error } = await admin.from('orders')
+    .select('group_order_id, order_number, created_at, subtotal, total, tax_amount, delivery_fee, service_fee, tip_amount, discount_amount, ' +
+      'order_items(group_participant_id, subtotal)')
     .eq('id', orderId)
-    .eq('status', 'pending');
-  if (oErr) console.error('group-orders: split order cancel failed', orderId, oErr.message);
-  await finish(admin, ready.round.id, null, 'payment_failed');
-  // shortcut: private.cancel_group_round is not exposed to PostgREST, so its round and group writes are repeated here, without its group_order_cancelled e-mails to Participants; call a service-role wrapper instead once G1 adds one.
-  const { error: rErr } = await admin.from('group_order_rounds')
-    .update({ status: 'cancelled', cancel_reason: 'payment', submitting_at: null })
-    .eq('id', ready.round.id)
-    .in('status', ['open', 'locked']);
-  if (rErr) console.error('group-orders: round cancel failed', ready.round.id, rErr.message);
-  // A card group has one round (group_orders_card_pay_single_round), so the group goes with it.
-  const now = new Date().toISOString();
-  const { error: gErr } = await admin.from('group_orders').update({ cancelled_at: now, updated_at: now }).eq('id', ready.group.id).is('cancelled_at', null);
-  if (gErr) console.error('group-orders: group cancel failed', ready.group.id, gErr.message);
+    .single();
+  const order = data as unknown as SentOrder | null;
+  const split = order?.group_order_id ? await readSplit(admin, order.group_order_id) : null;
+  if (!order || !split) {
+    console.error('group-orders: sent order read failed', roundId, orderId, error?.message ?? 'no split');
+    return { state: 'waiting', reason: 'order_read_failed' };
+  }
+  const lines = order.order_items.map((l) => ({ group_participant_id: l.group_participant_id, lineTotal: Number(l.subtotal) }));
+  // place-order writes the order, then its lines: one short of them is given a lease's time, then called off.
+  if (cents(sumMoney(lines.map((l) => l.lineTotal))) !== cents(order.subtotal) && Date.now() - Date.parse(order.created_at) < LEASE_MS) {
+    return { state: 'waiting', reason: 'order_in_flight' };
+  }
+  let food: Record<string, number> | null = null;
+  try {
+    food = foodCentsByParticipant(lines);
+  } catch {
+    // A line without its person cannot be split: settle refuses it.
+  }
+  const money = orderMoneyCents({
+    total: order.total,
+    tax: order.tax_amount,
+    deliveryFee: order.delivery_fee,
+    serviceFee: order.service_fee,
+    tip: order.tip_amount,
+    discount: order.discount_amount,
+  });
+  return await settleRound(admin, split, roundId, orderId, { money, group_food_cents: food, order_number: order.order_number });
+}
+
+/** A placed split order: its holds settled, then the round finished; else both called off. */
+async function settleRound(
+  admin: SupabaseClient,
+  split: SplitCtx,
+  roundId: string,
+  orderId: string,
+  answer: Record<string, unknown>,
+): Promise<SubmitOutcome> {
+  const failed = await settle(admin, split, orderId, answer);
+  return failed ? await settlementFailed(admin, roundId, orderId, failed) : await sent(admin, roundId, orderId, answer.order_number);
+}
+
+/**
+ * A split order that could not be settled is never left waiting: cancel_unpaid_group_round calls off the
+ * order and the round (every hold released, early captures refunded) and tells the Organizer and the
+ * Participants, in one transaction. An order settled after all (another send was first) stands.
+ */
+async function settlementFailed(admin: SupabaseClient, roundId: string, orderId: string, code: string): Promise<SubmitOutcome> {
+  console.error('group-orders: settlement failed', roundId, orderId, code);
+  const { data, error } = await admin.rpc('cancel_unpaid_group_round', { p_round_id: roundId });
+  if (error) {
+    // Nothing was called off: the round is claimed again when its lease runs out.
+    console.error('group-orders: cancel_unpaid_group_round failed', roundId, error.code, error.message);
+    return { state: 'waiting', reason: 'cancel_failed' };
+  }
+  if (data === 'already_locked' || data === 'already_in_kitchen') return await sent(admin, roundId, orderId);
   return { state: 'failed', reason: 'payment_failed' };
 }

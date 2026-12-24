@@ -47,6 +47,15 @@ export function sumMoney(amounts: readonly number[]): number {
   return cents / 100;
 }
 
+/**
+ * cents x rate to a whole cent, half-up. The rate is read to 6 decimals, so cents x ppm is an exact
+ * integer and the one division cannot misplace a half cent (7.25% of $2.00 is 15, where r2 gives
+ * 14). For catering and meal plans; taxOf and the fees below keep r2, so no order total moves.
+ */
+export function rateOfCents(cents: number, rate: number): number {
+  return roundHalfUp((cents * Math.round(rate * 1e6)) / 1e6);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Order lines. Mirror of consolidateOrderLines() in packages/shared/src/utils/modifiers.ts.
 
@@ -239,7 +248,21 @@ export function giftCardCreditOf(balance: number, taxableBase: number): number {
   return r2(Math.min(balance, taxableBase));
 }
 
-/** r2(max(0, taxableBase + deliveryFee + serviceFee + tip + tax - giftCardCredit)). */
+/**
+ * Meal credit that can go on an order (v12.4): the food left after the gift card, the tax and the
+ * delivery, never the tip or the card fee. Sums and a min of whole cents (no rate), so r2 is exact.
+ */
+export function mealCreditOf(
+  available: number,
+  taxableBase: number,
+  giftCardCredit: number,
+  tax: number,
+  deliveryFee: number,
+): number {
+  return r2(Math.min(available, Math.max(0, taxableBase - giftCardCredit + tax + deliveryFee)));
+}
+
+/** r2(max(0, taxableBase + deliveryFee + serviceFee + tip + tax - giftCardCredit - mealCredit)). */
 export function orderTotalOf(i: {
   taxableBase: number;
   deliveryFee: number;
@@ -247,8 +270,10 @@ export function orderTotalOf(i: {
   tip: number;
   tax: number;
   giftCardCredit: number;
+  /** v12.4; absent = 0. */
+  mealCredit?: number;
 }): number {
-  return r2(Math.max(0, i.taxableBase + i.deliveryFee + i.serviceFee + i.tip + i.tax - i.giftCardCredit));
+  return r2(Math.max(0, i.taxableBase + i.deliveryFee + i.serviceFee + i.tip + i.tax - i.giftCardCredit - (i.mealCredit ?? 0)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -708,4 +733,30 @@ export function orderMoneyCents(i: {
     tip_cents: cents(i.tip),
     discount_cents: cents(i.discount),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Catering rules on a dish (place-order v12.4, docs/phase2/wave4-catering-meal-plans.md 3.3).
+// menu_items.min_qty and lead_hours apply wherever the dish is sold.
+
+/**
+ * A diner's consolidated line against the dish's minimum quantity, then its lead time (an ASAP
+ * order, serviceAtMs null, is wanted now). null = fine. Staff orders skip it: the caller's to decide.
+ */
+export function cateringLineRefusal(
+  line: { item_id: string; quantity: number },
+  item: { min_qty?: number | null; lead_hours?: number | null },
+  serviceAtMs: number | null,
+  nowMs: number,
+):
+  | { error: 'below_min_qty'; item_id: string; min_qty: number }
+  | { error: 'needs_lead_time'; item_id: string; lead_hours: number }
+  | null {
+  const minQty = item.min_qty ?? 1;
+  if (line.quantity < minQty) return { error: 'below_min_qty', item_id: line.item_id, min_qty: minQty };
+  const leadHours = item.lead_hours ?? 0;
+  if (leadHours > 0 && (serviceAtMs ?? nowMs) < nowMs + leadHours * 3_600_000) {
+    return { error: 'needs_lead_time', item_id: line.item_id, lead_hours: leadHours };
+  }
+  return null;
 }

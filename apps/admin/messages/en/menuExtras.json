@@ -247,5 +247,23 @@
       "import": "{count, plural, one {Import # item} other {Import # items}}",
       "noValidRows": "No valid rows to import."
     }
-  }
+  },
+  "scope": {
+    "label": "Shown on",
+    "regular": "Menu",
+    "catering": "Catering",
+    "both": "Both"
+  },
+  "sellUnit": {
+    "label": "Sold by",
+    "item": "Item",
+    "piece": "Piece",
+    "box": "Box",
+    "tray": "Tray",
+    "set": "Set",
+    "per_person": "Per person"
+  },
+  "serves": "Serves (people)",
+  "minQty": "Minimum order",
+  "leadHours": "Order ahead (hours)"
 }

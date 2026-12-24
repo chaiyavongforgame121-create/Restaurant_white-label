@@ -143,6 +143,9 @@ export function SectionSales({
                 <Row label={t('tax')} value={money(data.totals.tax)} />
                 <Row label={t('deliveryFees')} value={money(data.totals.delivery_fees)} />
                 <Row label={t('serviceFees')} value={money(data.totals.service_fees)} />
+                {(data.totals.service_charges ?? 0) > 0 && (
+                  <Row label={t('serviceCharges')} value={money(data.totals.service_charges ?? 0)} />
+                )}
                 <Row label={t('tips')} value={money(data.totals.tips)} />
                 <Row
                   label={t('grossReceipts')}

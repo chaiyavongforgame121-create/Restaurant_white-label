@@ -45,9 +45,11 @@
     "subtotal": "Tạm tính",
     "delivery": "Phí giao hàng",
     "serviceFee": "Phí dịch vụ",
+    "serviceCharge": "Phí dịch vụ (không phải tiền tip)",
     "discount": "Giảm giá",
     "salesTax": "Thuế",
     "tip": "Tiền tip",
+    "mealCredit": "Tín dụng bữa ăn",
     "total": "Tổng cộng (USD)",
     "thanks": "Cảm ơn bạn đã đặt hàng — hẹn gặp lại!"
   }

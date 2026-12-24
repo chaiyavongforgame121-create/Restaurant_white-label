@@ -43,6 +43,12 @@ export interface RoundLimits {
   allowed_category_ids: string[] | null;
 }
 
+/** When a round's picks close and its food is due, as the database writes them. */
+export interface RoundTimes {
+  cutoff_at: string;
+  service_at: string;
+}
+
 /**
  * The one menu-limit rule (§3.2): no limit when all three lists are null; otherwise a dish is
  * allowed when its id or its category is listed, a combo when its id is. A null list then counts as
@@ -85,6 +91,9 @@ export interface MenuItemRow {
   available_channels: string[] | null;
   out_of_stock: boolean | null;
   sold_out_until: string | null;
+  min_qty: number;
+  lead_hours: number;
+  menu_categories: { menu_scope: string } | null;
 }
 
 /** A combo_sets row as index.ts reads it. */
@@ -167,6 +176,18 @@ function dishUnavailable(it: MenuItemRow | undefined, branchId: string, channel:
 }
 
 /**
+ * Whether a round can carry this dish at all. Its order goes out at the cutoff as a diner's, where
+ * place-order holds each person's line to the dish and one refusal fails the whole round. So a dish
+ * with a minimum is never offered, one with a lead time only when the food is due at least that long
+ * after the cutoff, and a Catering-only one never. The storefront's group menu hides the same dishes
+ * (apps/web/src/lib/group-api.ts roundMenu).
+ */
+export function fitsRound(it: Pick<MenuItemRow, 'min_qty' | 'lead_hours' | 'menu_categories'>, r: RoundTimes): boolean {
+  if (it.menu_categories?.menu_scope === 'catering' || it.min_qty > 1) return false;
+  return Date.parse(r.service_at) - Date.parse(r.cutoff_at) >= it.lead_hours * 3_600_000;
+}
+
+/**
  * Validates and prices one person's lines with order-pricing.ts (picksOf, checkSelection,
  * priceSelection, unitPrice4, lineTotal): the same unit, the same free option units and the same
  * cent as place-order. First refusal wins, in line order. Prices are list prices: place-order
@@ -176,7 +197,7 @@ export function priceGroupLines(
   lines: GroupLineIn[],
   menu: MenuLookup,
   channel: 'pickup' | 'delivery',
-  limits: RoundLimits,
+  round: RoundLimits & RoundTimes,
   now: Date,
 ): { ok: true; lines: PricedGroupLine[]; total: number } | { ok: false; refusal: GroupLineRefusal } {
   const shape = checkGroupLines(lines);
@@ -189,7 +210,7 @@ export function priceGroupLines(
       if (!c || c.branch_id !== menu.branchId || !c.is_active || c.archived_at) {
         return { ok: false, refusal: { error: 'item_unavailable', item_id: line.combo_id } };
       }
-      if (!allowedOnRound({ combo_id: c.id }, limits)) {
+      if (!allowedOnRound({ combo_id: c.id }, round)) {
         return { ok: false, refusal: { error: 'not_on_group_menu', item_id: c.id } };
       }
       const unit = unitPrice4(Number(c.total_price));
@@ -209,7 +230,7 @@ export function priceGroupLines(
     const id = line.menu_item_id!;
     const it = menu.items.get(id);
     if (dishUnavailable(it, menu.branchId, channel, now)) return { ok: false, refusal: { error: 'item_unavailable', item_id: id } };
-    if (!allowedOnRound({ menu_item_id: id, category_id: it!.category_id }, limits)) {
+    if (!allowedOnRound({ menu_item_id: id, category_id: it!.category_id }, round) || !fitsRound(it!, round)) {
       return { ok: false, refusal: { error: 'not_on_group_menu', item_id: id } };
     }
     const picks = picksOf({ modifier_selections: line.modifier_selections ?? [] }) as ReadonlyMap<string, number>;

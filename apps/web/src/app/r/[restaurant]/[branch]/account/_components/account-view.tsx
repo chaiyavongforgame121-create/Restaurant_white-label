@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Award, Check, ChevronRight, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
+  Award, CalendarDays, Check, ChevronRight, ConciergeBell, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
   ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -37,6 +37,8 @@ export function AccountView({
   branchId,
   savedCards = false,
   groupOrders = false,
+  catering = false,
+  mealPlans = false,
 }: {
   base: string;
   brandName: string;
@@ -46,6 +48,9 @@ export function AccountView({
   savedCards?: boolean;
   /** status.features.group_ordering, passed the same way; a missing prop hides the row. */
   groupOrders?: boolean;
+  /** status.features.catering and .meal_plans, the same way. */
+  catering?: boolean;
+  mealPlans?: boolean;
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -240,6 +245,8 @@ export function AccountView({
         <Row icon={Receipt} label={t('sections.orderHistory')} href={`${base}/orders`} />
         <Row icon={Heart} label={tf('account.row')} meta={tf('account.meta')} href={`${base}/account/favorites`} />
         {groupOrders && <Row icon={Users} label={tg('list.title')} href={`${base}/group`} />}
+        {catering && <Row icon={ConciergeBell} label={t('rows.catering')} href={`${base}/account/catering`} />}
+        {mealPlans && <Row icon={CalendarDays} label={t('rows.mealPlans')} href={`${base}/account/meal-plans`} />}
         <Row
           icon={MapPin}
           label={t('sections.addresses')}

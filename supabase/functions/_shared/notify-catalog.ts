@@ -18,6 +18,12 @@
 import { MONEY_CATALOG, moneyLinkPath } from './notify-catalog-money.ts';
 // @ts-ignore TS5097: as above.
 import { GROUP_CATALOG, groupLinkPath } from './notify-catalog-group.ts';
+// @ts-ignore TS5097: as above.
+import { INSIGHTS_CATALOG } from './notify-catalog-insights.ts';
+// @ts-ignore TS5097: as above.
+import { CATERING_CATALOG, cateringLink } from './notify-catalog-catering.ts';
+// @ts-ignore TS5097: as above.
+import { MEAL_PLAN_CATALOG, mealPlanLink } from './notify-catalog-meal-plans.ts';
 
 export const NOTIFY_LOCALES = ['en', 'es', 'vi', 'th'] as const;
 export type NotifyLocale = (typeof NOTIFY_LOCALES)[number];
@@ -296,6 +302,21 @@ export const CATALOG: Record<string, CatalogEntry> = {
   },
   ...MONEY_CATALOG,
   ...GROUP_CATALOG,
+  ...INSIGHTS_CATALOG,
+  ...CATERING_CATALOG,
+  ...MEAL_PLAN_CATALOG,
+  // A plan cancelled before it was paid, or with no days left, gives no money back.
+  meal_plan_cancelled: {
+    ...MEAL_PLAN_CATALOG.meal_plan_cancelled,
+    variants: {
+      body_no_refund: {
+        en: '{plan_name} is cancelled.',
+        es: '{plan_name} fue cancelado.',
+        vi: '{plan_name} đã hủy.',
+        th: '{plan_name} ถูกยกเลิก',
+      },
+    },
+  },
 };
 
 export const COMMON: {
@@ -374,10 +395,12 @@ function promoTarget(value: unknown): string | null {
  */
 export function notifyLink(template: string, vars: Record<string, unknown>, branchId: string | null): NotifyLink {
   if (template.startsWith('group_order_')) return { app: 'web', path: groupLinkPath(vars) };
+  if (template.startsWith('catering_')) return cateringLink(template, vars, branchId);
+  if (template.startsWith('meal_plan_')) return mealPlanLink(template, vars, branchId);
   const money = moneyLinkPath(template, vars);
   if (money) return { app: 'web', path: money };
   if (CATALOG[template]?.audience === 'staff') {
-    const page = template === 'low_stock' ? 'inventory' : 'orders';
+    const page = template === 'low_stock' ? 'inventory' : template.startsWith('insights_') ? 'insights' : 'orders';
     return { app: 'admin', path: branchId ? `/b/${encodeURIComponent(branchId)}/${page}` : '/' };
   }
   const storefront = localPath(vars.storefront_path);
@@ -434,6 +457,9 @@ export function renderNotification(
       break;
     case 'abandoned_cart':
       if (shown(vars.subtotal)) body = variant('body_subtotal') ?? body;
+      break;
+    case 'meal_plan_cancelled':
+      if (!shown(vars.total)) body = variant('body_no_refund') ?? body;
       break;
     case 'new_message': {
       const fromDriver = vars.sender === 'driver';

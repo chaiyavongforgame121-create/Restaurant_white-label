@@ -19,7 +19,9 @@
     "errors",
     "favorites",
     "payments",
-    "group"
+    "group",
+    "catering",
+    "mealPlans"
   ],
   "admin": [
     "common",
@@ -58,7 +60,11 @@
     "marketing",
     "production",
     "menuImport",
-    "signage"
+    "signage",
+    "catering",
+    "customerMap",
+    "insights",
+    "mealPlans"
   ],
   "driver": [
     "nav",

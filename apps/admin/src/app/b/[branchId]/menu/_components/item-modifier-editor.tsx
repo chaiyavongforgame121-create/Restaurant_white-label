@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronUp, Library, Minus, Plus, Trash2, Undo2, X }
 import { getBrowserClient } from '@favornoms/database/client';
 import { Badge, Button, cn, IconButton, useConfirm } from '@favornoms/ui';
 import { menuErrorKey } from './menu-errors';
+import { OptionServesField } from './catering-item-fields';
 import {
   GroupRuleNotes,
   GroupV2Fields,
@@ -193,8 +194,13 @@ export function MoveButtons({
 // tweak is written through at once, to the dish's own groups only.
 export const ItemModifierEditor = React.forwardRef<
   ItemModifierEditorHandle,
-  { branchId: string; itemId: string | null }
->(function ItemModifierEditor({ branchId, itemId }, ref) {
+  {
+    branchId: string;
+    itemId: string | null;
+    /** The restaurant has catering: a size then says how many people it feeds. */
+    catering: boolean;
+  }
+>(function ItemModifierEditor({ branchId, itemId, catering }, ref) {
   const t = useTranslations('menu');
   const tRules = useTranslations('menuExtras.modifiers.v2');
   const isDraft = !itemId;
@@ -206,6 +212,9 @@ export const ItemModifierEditor = React.forwardRef<
   const [loaded, setLoaded] = React.useState(isDraft);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // How many people each size feeds, by option id. Kept beside the list, not in it: only a restaurant
+  // with catering reads or writes the column.
+  const [serves, setServes] = React.useState<Readonly<Record<string, number | null>>>({});
   const confirm = useConfirm();
   const tmpCounter = React.useRef(0);
   const newTmpId = () => `tmp_${tmpCounter.current++}`;
@@ -363,6 +372,70 @@ export const ItemModifierEditor = React.forwardRef<
     const writes = writesRef.current?.writes;
     return !!writes && writes.optionId(a) === writes.optionId(b);
   };
+  const sizeOptionIds = catering
+    ? groups
+        .filter((g) => g.kind === 'size')
+        .flatMap((g) => g.options.map((o) => o.id))
+        .filter((id) => !id.startsWith('tmp_'))
+        .sort()
+        .join(',')
+    : '';
+  React.useEffect(() => {
+    if (!sizeOptionIds) return;
+    let current = true;
+    void (async () => {
+      const { data, error: readError } = await getBrowserClient()
+        .from('modifier_options')
+        .select('id, serves')
+        .in('id', sizeOptionIds.split(','));
+      if (!current) return;
+      if (readError) {
+        setError((shown) => shown ?? errorTextRef.current('read size servings', readError));
+        return;
+      }
+      // What was typed here meanwhile is newer than this answer.
+      setServes((typed) => ({ ...Object.fromEntries(data.map((row) => [row.id, row.serves])), ...typed }));
+    })();
+    return () => {
+      current = false;
+    };
+  }, [sizeOptionIds]);
+
+  /** A copy's option not read yet feeds what its library option did, whose id its key still is. */
+  const servesOf = (opt: { id: string; key: string }): number | null | undefined =>
+    opt.id in serves ? serves[opt.id] : serves[opt.key];
+
+  const updateServes = async (group: MGroup, opt: { id: string; key: string }, value: number | null) => {
+    if (isDraft) {
+      // A picked library group becomes the dish's own copy, as with any other change to it.
+      showChange(group.id, (g) => g);
+      setServes((all) => ({ ...all, [opt.key]: value }));
+      return;
+    }
+    const was = servesOf(opt);
+    setServes((all) => ({ ...all, [opt.id]: value }));
+    let savedId = opt.id;
+    const result = await writeChange(group, 'update option', (to) => {
+      savedId = to.optionId(opt.id);
+      return getBrowserClient()
+        .from('modifier_options')
+        .update({ serves: value })
+        .eq('id', savedId)
+        .eq('group_id', to.groupId);
+    });
+    setServes((all) => {
+      const next = { ...all };
+      const stored = !!result && !result.error;
+      // Written on the dish's copy: the library option still feeds what it did.
+      if (!stored || savedId !== opt.id) {
+        if (was === undefined) delete next[opt.id];
+        else next[opt.id] = was;
+      }
+      if (stored) next[savedId] = value;
+      return next;
+    });
+  };
+
   const groupIdNow = (id: string) => writesRef.current?.writes.groupId(id) ?? id;
   const optionIdNow = (id: string) => writesRef.current?.writes.optionId(id) ?? id;
 
@@ -383,6 +456,8 @@ export const ItemModifierEditor = React.forwardRef<
   const persistDraft = React.useCallback(
     async (newItemId: string): Promise<{ error?: string }> => {
       const supabase = getBrowserClient();
+      // The groups draftSteps keeps, so a step's position finds the group it came from.
+      const kept = groups.filter((g) => draftSteps([g]).length > 0);
       // The groups are independent, so they are saved at once; each keeps its own order inside.
       const results = await Promise.allSettled(draftSteps(groups).map(async (step): Promise<{ error?: string; skipped?: string }> => {
         if (step.kind === 'link') {
@@ -422,6 +497,10 @@ export const ItemModifierEditor = React.forwardRef<
         const groupId = gRow.id;
         // The copy keeps its library options' rules, so the options' ids are minted here to name them.
         const ids = step.options.some((o) => o.rules.length > 0) ? step.options.map(() => crypto.randomUUID()) : null;
+        const sizes =
+          catering && step.group.kind === 'size'
+            ? kept[step.position]!.options.filter((o) => String(o.name).trim())
+            : null;
         if (step.options.length) {
           const { error: oe } = await supabase
             .from('modifier_options')
@@ -430,6 +509,7 @@ export const ItemModifierEditor = React.forwardRef<
                 ...(ids ? { id: ids[i] } : {}),
                 group_id: groupId,
                 ...o,
+                ...(sizes ? { serves: servesOf(sizes[i]!) ?? null } : {}),
               })) as never,
             );
           if (oe) return { error: errorText('save options', oe) };
@@ -462,9 +542,9 @@ export const ItemModifierEditor = React.forwardRef<
       }
       return skipped ? { error: skipped } : {};
     },
-    // ruleErrorText only wraps errorText and tRules.
+    // ruleErrorText only wraps errorText and tRules; servesOf only reads serves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groups, branchId, errorText, t],
+    [groups, branchId, catering, serves, errorText, t],
   );
 
   React.useImperativeHandle(ref, () => ({ validateDraft, persistDraft }), [validateDraft, persistDraft]);
@@ -697,6 +777,10 @@ export const ItemModifierEditor = React.forwardRef<
         } else {
           const library = groupFromRow(data as unknown as GroupRow, group.display_order, null);
           setGroups((cur) => cur.map((g) => (g.key === group.key ? { ...library, key: g.key } : g)));
+          // Dropped, so the library's own numbers are read again.
+          setServes((all) =>
+            Object.fromEntries(Object.entries(all).filter(([id]) => !group.options.some((o) => o.key === id))),
+          );
         }
         return;
       }
@@ -1176,6 +1260,8 @@ export const ItemModifierEditor = React.forwardRef<
               onRemoveGroup={() => removeGroup(group)}
               onReset={() => resetGroup(group)}
               onOptionChange={(optId, patch) => updateOption(group, optId, patch)}
+              servesOf={catering && group.kind === 'size' ? servesOf : null}
+              onServesChange={(opt, value) => void updateServes(group, opt, value)}
               onMoveOption={(optId, dir) => moveOption(group, optId, dir)}
               onToggleDefault={(optId) => toggleDefault(group, optId)}
               onRemoveOption={(optId) => removeOption(group, optId)}
@@ -1240,6 +1326,8 @@ function ModifierGroupCard({
   onRemoveGroup,
   onReset,
   onOptionChange,
+  servesOf,
+  onServesChange,
   onMoveOption,
   onToggleDefault,
   onRemoveOption,
@@ -1260,6 +1348,9 @@ function ModifierGroupCard({
   onRemoveGroup: () => void;
   onReset: () => void;
   onOptionChange: (optId: string, patch: OptionPatch) => void;
+  /** How many people a size feeds (undefined: not read yet); null hides the field. */
+  servesOf: ((opt: { id: string; key: string }) => number | null | undefined) | null;
+  onServesChange: (opt: { id: string; key: string }, serves: number | null) => void;
   onMoveOption: (optId: string, dir: -1 | 1) => void;
   onToggleDefault: (optId: string) => void;
   onRemoveOption: (optId: string) => void;
@@ -1419,6 +1510,9 @@ function ModifierGroupCard({
                     group={g}
                     onChange={(maxQuantity) => onOptionChange(opt.id, { max_quantity: maxQuantity })}
                   />
+                  {servesOf && (servesOf(opt) !== undefined || opt.id.startsWith('tmp_')) && (
+                    <OptionServesField value={servesOf(opt) ?? null} onSave={(value) => onServesChange(opt, value)} />
+                  )}
                   {ruleGroups && (
                     <OptionRulesEditor
                       option={opt}

@@ -190,6 +190,8 @@
       "expired": "Esta tarjeta de regalo ya venció."
     }
   },
+  "useMealCredit": "Usar crédito de comidas ({amount} disponible)",
+  "mealCreditChanged": "Tu crédito cambió. Revisa el total.",
   "tip": {
     "title": "Agrega propina",
     "driverAll": "El {percent}% es para tu repartidor.",

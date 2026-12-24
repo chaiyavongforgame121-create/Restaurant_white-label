@@ -15,6 +15,7 @@ import {
   submitErrorKey,
   sumMoney,
   utcToLocalInput,
+  type MenuItem,
 } from '@favornoms/shared';
 import { Badge, Button, buttonVariants, cn, copyText, DialogProvider, Segmented, Sheet, useConfirm } from '@favornoms/ui';
 import { bookedTimeLabel } from '@/lib/schedule-slots';
@@ -24,6 +25,8 @@ import {
   getRoster,
   groupErrorText,
   manageGroup,
+  reopenCutoff,
+  roundMenu,
   saveLines,
   sendNow,
   type GroupError,
@@ -119,8 +122,10 @@ function OrganizerBody({
     groupErrorText(tAll, e, { itemName, budget: group.budget_per_person, minimum: group.min_order });
   // A stored submit code is `code` or `code:<dish or combo id>` (group-orders submitRound).
   const problemText = (code: string) => {
-    const target = code.split(':')[1];
-    return t('host.problem', { reason: errText({ code: submitErrorKey(code), detail: target ? { item_id: target } : {} }) });
+    const [refused, target] = code.split(':');
+    // A dish the round can no longer carry (roundMenu): picked before its own rules or the cutoff moved.
+    const key = refused === 'below_min_qty' || refused === 'needs_lead_time' ? 'not_on_group_menu' : submitErrorKey(code);
+    return t('host.problem', { reason: errText({ code: key, detail: target ? { item_id: target } : {} }) });
   };
 
   // A read that started before the latest write (or read) answered is stale: dropped, so a toggle never flips back.
@@ -183,7 +188,14 @@ function OrganizerBody({
       setError(errText({ code: 'cutoff_past', detail: {} }));
       return;
     }
-    await act('reopen', { round_id: round.id, cutoff_at: choice.at });
+    // The saved pick that has to be ordered furthest ahead.
+    const slowest = roundLines
+      .flatMap((l) => menu.items.find((i) => i.id === l.menu_item_id) ?? [])
+      .reduce<MenuItem | null>((a, i) => ((i.leadHours ?? 0) > (a?.leadHours ?? 0) ? i : a), null);
+    const cutoff = reopenCutoff(choice.at, round.service_at, slowest?.leadHours ?? 0, new Date());
+    if ((await act('reopen', { round_id: round.id, cutoff_at: cutoff.at })) && slowest && !cutoff.fits) {
+      setError(errText({ code: 'not_on_group_menu', detail: { item_id: slowest.id } }));
+    }
   };
 
   const download = () => {
@@ -241,9 +253,11 @@ function OrganizerBody({
     const line = rosterPay({ isOrganizer: p.is_organizer, state: payStateOf(row), owedCents, foodCents: foodOf(p.id), mode: group.pay_mode });
     // Quotes while picks can change; after the order the state line says what was paid.
     const quoting = round?.status === 'open' || round?.status === 'locked';
+    // The roster does not carry the delivery fee, so the quote says it comes on top, to whoever pays it.
+    const plusDelivery = group.channel === 'delivery' && (p.is_organizer || group.host_covers_shared !== true);
     const parts = [
       line.state ? t(`pay.state.${line.state}`, { amount: formatMoney(Number(row?.amount ?? 0)) }) : null,
-      quoting && line.quote === 'owes' ? t('pay.owesAbout', { amount: formatMoney(owedCents / 100) }) : null,
+      quoting && line.quote === 'owes' ? t(plusDelivery ? 'pay.owesAboutDelivery' : 'pay.owesAbout', { amount: formatMoney(owedCents / 100) }) : null,
       quoting && line.quote === 'covered' ? t('pay.coveredBy', { name: group.organizer_name }) : null,
     ].filter(Boolean);
     return parts.length ? parts.join(' · ') : null;
@@ -671,6 +685,7 @@ function SameDish({
   const [who, setWho] = React.useState<Set<string>>(() => new Set());
   const [busy, setBusy] = React.useState(false);
   const [messages, setMessages] = React.useState<string[]>([]);
+  const offered = React.useMemo(() => roundMenu(menu, round), [menu, round]);
   const first = lines[0];
   const line = first ? saveLinesFromCart([first])[0] : undefined;
   const close = () => {
@@ -702,7 +717,7 @@ function SameDish({
     <Sheet open onClose={close} title={t('host.sameDish')} ariaLabel={t('host.sameDish')} className="max-h-[94dvh]">
       <div className="space-y-4 px-4 pb-6">
         {!line || !first ? (
-          <GroupMenuList menu={menu} limits={round} branchId={branchId} />
+          <GroupMenuList menu={offered} limits={round} branchId={branchId} />
         ) : (
           <>
             <p className="font-semibold">

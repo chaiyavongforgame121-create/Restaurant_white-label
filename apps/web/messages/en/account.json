@@ -8,6 +8,10 @@
     "loyalty": "Loyalty & rewards",
     "settings": "Settings & preferences"
   },
+  "rows": {
+    "catering": "Catering events",
+    "mealPlans": "Meal plans and credit"
+  },
   "home": {
     "welcomeBack": "Welcome back",
     "memberAt": "Member at {brandName}",

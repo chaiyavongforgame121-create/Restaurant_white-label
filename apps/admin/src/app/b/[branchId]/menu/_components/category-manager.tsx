@@ -43,6 +43,9 @@ export const CATEGORY_EMOJIS = ['🍔', '🍕', '🥗', '🍟', '🥤', '🍰', 
  */
 const ORDER_SAVE_DELAY_MS = 700;
 
+const MENU_SCOPES = ['regular', 'catering', 'both'] as const;
+type MenuScope = (typeof MENU_SCOPES)[number];
+
 interface Props {
   branchId: string;
   categories: MenuCategory[];
@@ -52,6 +55,8 @@ interface Props {
   onChanged: () => Promise<void>;
   /** Also shown on the menu page, so it is still there once this panel closes. */
   onNotice: (message: string) => void;
+  /** The restaurant has catering: a category then says which menu it shows on. */
+  catering: boolean;
 }
 
 /**
@@ -65,8 +70,13 @@ interface Props {
  * together with moving them to another category, and happy hours aimed at it keep discounting the
  * same dishes. A plain DELETE would leave those dishes with no category, off every menu.
  */
-export function CategoryManager({ branchId, categories, items, onChanged, onNotice }: Props) {
+export function CategoryManager({ branchId, categories, items, onChanged, onNotice, catering }: Props) {
   const t = useTranslations('menu');
+  const tExtras = useTranslations('menuExtras');
+  const scopeOf = (cat: MenuCategory): MenuScope => cat.menuScope ?? 'regular';
+  // Also where catering was switched off and left a category off the menu: this is the way back.
+  const showScope = catering || categories.some((c) => scopeOf(c) !== 'regular');
+  const [draftScope, setDraftScope] = React.useState<MenuScope>('regular');
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
   const [draftName, setDraftName] = React.useState('');
   const [draftEmoji, setDraftEmoji] = React.useState('');
@@ -248,6 +258,7 @@ export function CategoryManager({ branchId, categories, items, onChanged, onNoti
     setRenamingId(cat.id);
     setDraftName(cat.name);
     setDraftEmoji(cat.iconEmoji ?? '');
+    setDraftScope(scopeOf(cat));
   };
 
   const startDelete = (cat: MenuCategory) => {
@@ -277,7 +288,11 @@ export function CategoryManager({ branchId, categories, items, onChanged, onNoti
       // `.select()` so an update that row-level security quietly skipped is not reported as saved.
       const { data, error: dbErr } = await getBrowserClient()
         .from('menu_categories')
-        .update({ name, icon_emoji: draftEmoji.trim() || null })
+        .update({
+          name,
+          icon_emoji: draftEmoji.trim() || null,
+          ...(draftScope !== scopeOf(cat) ? { menu_scope: draftScope } : {}),
+        })
         .eq('id', cat.id)
         .select('id');
       if (dbErr) {
@@ -432,6 +447,7 @@ export function CategoryManager({ branchId, categories, items, onChanged, onNoti
                               <p className="text-xs text-muted-foreground">
                                 {t('categories.itemCount', { count: count.total })}
                                 {count.hidden > 0 && ` · ${t('categories.hiddenCount', { count: count.hidden })}`}
+                                {showScope && ` · ${tExtras('scope.label')}: ${tExtras(`scope.${scopeOf(cat)}`)}`}
                               </p>
                             </div>
                             <IconButton
@@ -462,6 +478,23 @@ export function CategoryManager({ branchId, categories, items, onChanged, onNoti
                                 onName={setDraftName}
                                 onSubmit={() => void saveRename(cat)}
                               />
+                              {showScope && (
+                                <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                  {tExtras('scope.label')}
+                                  <select
+                                    value={draftScope}
+                                    onChange={(e) => setDraftScope(e.target.value as MenuScope)}
+                                    disabled={busy}
+                                    className="focus-ring h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-base font-normal"
+                                  >
+                                    {MENU_SCOPES.map((scope) => (
+                                      <option key={scope} value={scope}>
+                                        {tExtras(`scope.${scope}`)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
                               <div className="flex gap-2">
                                 <Button type="button" size="sm" onClick={() => void saveRename(cat)} loading={busy}>
                                   {t('categories.save')}

@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Image from 'next/image';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, Clock, Flame, Star } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock, Flame, Star, Users } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   activeGroups,
@@ -22,6 +22,7 @@ import {
   type ModifierGroup,
   type ModifierSelections,
   type ModifierTree,
+  type SelectedModifier,
   type UiLocale,
 } from '@favornoms/shared';
 import { Badge, Button, cn, DietaryBadge, QuantityStepper, Sheet } from '@favornoms/ui';
@@ -47,6 +48,14 @@ interface Props {
    *  dish's groups from it and sends no request of its own for them. Null when that read failed:
    *  no options, as a failed read showed before, and place-order judges. */
   modifierTree: ModifierTree | null;
+  /** The catering page's use of the sheet: the dish goes to the event being planned instead of the cart, so
+   *  there is no sign-in gate, no cart limit and no "You might also like" (dishes of the regular menu). */
+  event?: {
+    max: number;
+    /** Where the quantity starts for these options, never under the dish's minimum. */
+    startQty: (item: MenuItem, chosen: SelectedModifier[]) => number;
+    onAdd: (item: MenuItem, quantity: number, notes: string, chosen: SelectedModifier[]) => void;
+  };
 }
 
 /** A group's picks (a repeated id is one more unit) among the options it still offers. */
@@ -54,12 +63,13 @@ function offeredPicks(group: ModifierGroup, selections: Record<string, string[]>
   return (selections[group.id] ?? []).filter((id) => group.options.some((o) => o.id === id));
 }
 
-export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }: Props) {
+export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree, event }: Props) {
   const t = useTranslations();
   // A value that is not a UiLocale gives English in validateSelections.
   const locale = useLocale() as UiLocale;
   const reduceMotion = useReducedMotion();
-  const [qty, setQty] = React.useState(1);
+  // Null until the diner touches the stepper: the dish's starting quantity, for the options picked so far.
+  const [qty, setQty] = React.useState<number | null>(null);
   const [notes, setNotes] = React.useState('');
   const [recommended, setRecommended] = React.useState<RecommendationRow[]>([]);
   const add = useCart((s) => s.add);
@@ -82,12 +92,13 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
   // set to "No Egg" and seven went back to the default fried egg and one, and Add then put a
   // second, different SET A line on the bill.
   const itemId = item?.id ?? null;
+  const forEvent = !!event;
   React.useEffect(() => {
     if (itemId) {
       // A recommendation tap swaps `item` while the sheet stays mounted, so a slow
       // response for the item the diner just left must not land on the new one.
       let cancelled = false;
-      setQty(1);
+      setQty(null);
       setNotes('');
       // Cleared here rather than left to the RPC: the previous item's strip must not
       // linger under the new item while its own recommendations are on the way.
@@ -95,6 +106,7 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
       // Same reason for the scroll: the sheet keeps its offset across a swap, so put the
       // new item's photo back in view instead of leaving the diner at the bottom.
       heroRef.current?.scrollIntoView({ block: 'start' });
+      if (forEvent) return undefined;
       // Co-purchase recommendations: the one request opening a dish makes (its option groups came
       // with the menu).
       void getBrowserClient()
@@ -108,7 +120,7 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
       };
     }
     return undefined;
-  }, [itemId]);
+  }, [itemId, forEvent]);
 
   const view = item ?? cached;
   const viewId = view?.id ?? null;
@@ -165,15 +177,20 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
   // place-order refuses a line above MAX_LINE_QUANTITY. The stepper stops at what still fits, so
   // the diner sees the limit here rather than an add that quietly stops at it.
   const lineKey = view ? cartLineKey({ menuItemId: view.id, modifiers: chosen, notes }) : null;
-  const inCart = useCart((s) => (lineKey ? cartQuantityOf(s.lines, lineKey) : 0));
-  const room = Math.max(0, MAX_LINE_QUANTITY - inCart);
-  const lineFull = room === 0;
+  const inCart = useCart((s) => (lineKey && !forEvent ? cartQuantityOf(s.lines, lineKey) : 0));
+  const maxQty = event?.max ?? MAX_LINE_QUANTITY;
+  const room = Math.max(0, maxQty - inCart);
+  // The dish's minimum counts a whole line, so what the cart already holds of it counts too.
+  const minQty = Math.max(1, (view?.minQty ?? 1) - inCart);
+  // Also a minimum above what one order takes: place-order would refuse any quantity.
+  const lineFull = room < minQty;
   // Brought down to what fits once the options or the note land on a fuller line. Rendered from
   // `addQty` meanwhile, so the stepper never shows a count Add would not put in.
   React.useEffect(() => {
-    if (room > 0) setQty((q) => Math.min(q, room));
+    if (room > 0) setQty((q) => (q === null ? q : Math.min(q, room)));
   }, [room]);
-  const addQty = Math.min(qty, Math.max(1, room));
+  const startQty = view && event ? event.startQty(view, chosen) : minQty;
+  const addQty = Math.min(Math.max(qty ?? startQty, minQty), Math.max(1, room));
 
   if (!view) return null;
 
@@ -213,6 +230,11 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
 
   const handleAdd = () => {
     if (validation || soldOut || lineFull) return;
+    if (event) {
+      event.onAdd(view, addQty, notes, chosen);
+      onClose();
+      return;
+    }
     const modifiers = chosen.length > 0 ? chosen : undefined;
     requireAuthThen(
       () => {
@@ -307,6 +329,21 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
             <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1">
               <Flame className="h-4 w-4" />
               {t('menu.calories', { n: view.calories })}
+            </span>
+          )}
+          {view.serves != null && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1">
+              <Users className="h-4 w-4" aria-hidden />
+              {t('menu.badge.serves', { n: view.serves })}
+            </span>
+          )}
+          {(view.minQty ?? 1) > 1 && (
+            <span className="inline-flex items-center rounded-full bg-muted px-3 py-1">{t('menu.badge.min', { n: view.minQty! })}</span>
+          )}
+          {!!view.leadHours && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1">
+              <CalendarClock className="h-4 w-4" aria-hidden />
+              {t('menu.badge.lead', { n: view.leadHours })}
             </span>
           )}
         </div>
@@ -463,6 +500,8 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
             id="item-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            // The `catering` function refuses a longer note.
+            maxLength={event ? 200 : undefined}
             placeholder={t('cart.notesPlaceholder')}
             rows={2}
             className="focus-ring w-full resize-none rounded-2xl border border-border bg-card px-4 py-3 text-base placeholder:text-muted-foreground"
@@ -477,9 +516,9 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
 
         {/* Why the stepper stops short of 99, or Add is off: this exact selection is already in
             the cart, and one order takes at most MAX_LINE_QUANTITY of it. */}
-        {inCart > 0 && addQty >= room && (
+        {(inCart > 0 || lineFull) && addQty >= room && (
           <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">
-            {t('menu.lineLimit', { inCart, max: MAX_LINE_QUANTITY })}
+            {t('menu.lineLimit', { inCart, max: maxQty })}
           </p>
         )}
 
@@ -545,7 +584,7 @@ export function MenuItemSheet({ item, onClose, items, onOpenItem, modifierTree }
           <QuantityStepper
             value={addQty}
             onChange={setQty}
-            min={1}
+            min={minQty}
             max={Math.max(1, room)}
             size="lg"
           />

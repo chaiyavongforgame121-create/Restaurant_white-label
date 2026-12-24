@@ -1,0 +1,152 @@
+{
+  "nav": {
+    "insights": "Analista IA"
+  },
+  "title": "Analista IA",
+  "subtitle": "Un informe cada lunes y el día 1: qué cambió y qué probar ahora.",
+  "locked": "El analista IA no está activado para este restaurante.",
+  "accessDenied": {
+    "title": "Los informes son para dueños y gerentes",
+    "reason": "Tu rol en {branch} no puede ver informes. Pide acceso al dueño o a un administrador si lo necesitas."
+  },
+  "empty": {
+    "title": "Todavía no hay informes",
+    "body": "El primer informe llega en unos minutos y después cada lunes a las 7 a. m."
+  },
+  "picker": "Elige un informe",
+  "period": {
+    "week": "Semana del {from} al {to}"
+  },
+  "kind": {
+    "week": "Semanal",
+    "month": "Mensual"
+  },
+  "asOf": "Cifras al {date}",
+  "status": {
+    "generating": "Escribiendo…",
+    "numbersOnly": "Solo cifras",
+    "sample": "Texto de ejemplo: IA sin conectar",
+    "failed": "No se pudo preparar este informe."
+  },
+  "reason": {
+    "thin_data": "Menos de 10 pedidos en este periodo, así que el informe solo muestra cifras.",
+    "ai": "La IA no pudo responder esta vez. Las cifras están abajo.",
+    "ai_cap": "Esta sucursal usó su cupo de IA del mes. Las cifras están abajo."
+  },
+  "vsPrev": "{change} vs. el periodo anterior",
+  "lastYear": "Mismo periodo del año pasado: {value}",
+  "minutes": "{n} min",
+  "sections": {
+    "wentWell": "Lo que fue bien",
+    "watch": "Para vigilar",
+    "results": "¿Funcionó?",
+    "actions": "Para probar ahora",
+    "numbers": "Las cifras"
+  },
+  "table": {
+    "thisPeriod": "Este periodo",
+    "previous": "Anterior",
+    "change": "Cambio",
+    "dayparts": "Ventas por hora del día",
+    "items": "Platos más vendidos",
+    "channels": "Cómo pidieron",
+    "customers": "Clientes",
+    "promos": "Promociones",
+    "delivery": "Entrega",
+    "links": "Enlaces con seguimiento",
+    "rising": "En alza",
+    "falling": "En baja"
+  },
+  "metric": {
+    "net_sales": "Ventas netas",
+    "gross_sales": "Ventas brutas",
+    "discounts": "Descuentos",
+    "refunds": "Reembolsos",
+    "orders": "Pedidos",
+    "avg_order": "Pedido promedio",
+    "cancelled": "Pedidos cancelados",
+    "cancel_rate": "Tasa de cancelación",
+    "customers": "Clientes",
+    "new_customers": "Clientes nuevos",
+    "returning_customers": "Clientes recurrentes",
+    "guest_orders": "Pedidos sin cuenta",
+    "deliveries": "Entregas",
+    "avg_delivery_min": "Del pedido a la puerta",
+    "ch_delivery": "Entrega",
+    "ch_pickup": "Para llevar",
+    "ch_dine_in": "En el local",
+    "src_online": "Pedidos en línea",
+    "src_counter": "Pedidos en caja",
+    "promo_orders": "Pedidos con promoción",
+    "promo_discount": "Descuentos de promociones",
+    "promo_sales": "Ventas con promoción",
+    "link_clicks": "Clics en enlaces",
+    "link_orders": "Pedidos desde enlaces",
+    "link_sales": "Ventas desde enlaces"
+  },
+  "daypart": {
+    "morning": "Mañana (6–11 a. m.)",
+    "lunch": "Almuerzo (11 a. m.–2 p. m.)",
+    "afternoon": "Tarde (2–5 p. m.)",
+    "dinner": "Cena (5–9 p. m.)",
+    "late": "Noche (9 p. m.–6 a. m.)"
+  },
+  "verdict": {
+    "improved": "Mejor",
+    "flat": "Más o menos igual",
+    "worse": "Peor",
+    "unknown": "Aún faltan datos"
+  },
+  "outcomeLine": "{metric}: {before} → {after}",
+  "action": {
+    "kind": {
+      "promo_percent": "Haz una promoción con descuento",
+      "free_delivery": "Ofrece entrega gratis",
+      "happy_hour": "Agrega una hora feliz en un horario flojo",
+      "tracked_link_post": "Publica en redes con un enlace con seguimiento",
+      "feature_item": "Destaca un plato",
+      "price_review": "Revisa un precio",
+      "slow_hours_review": "Revisa tus horas flojas",
+      "reengage_customers": "Recupera clientes anteriores"
+    },
+    "createDraft": "Crear borrador",
+    "noDraftRight": "Solo quien gestiona promociones puede crear borradores.",
+    "drafted": {
+      "promo": "Borrador de promoción {code} guardado, desactivado.",
+      "happyHour": "Borrador de hora feliz guardado, desactivado.",
+      "link": "Enlace con seguimiento listo para copiar."
+    },
+    "openPromos": "Abrir Promociones",
+    "openHappyHours": "Abrir Horas felices",
+    "copyLink": "Copiar enlace",
+    "copied": "Copiado",
+    "markDone": "Ya lo hice",
+    "dismiss": "No es para nosotros",
+    "undo": "Deshacer",
+    "doneOn": "Hecho el {date}. El próximo informe dirá si funcionó.",
+    "dismissed": "Oculto. No se sugerirá la próxima vez.",
+    "expired": "No se hizo"
+  },
+  "askAgain": "Volver a preguntar",
+  "askAgainLeft": "Quedan {count} este mes",
+  "askAgainWorking": "Escribiendo una nueva versión…",
+  "errors": {
+    "regenCap": "Ya usaste las 3 consultas de este mes.",
+    "busy": "Este informe ya se está escribiendo.",
+    "generic": "Algo salió mal. Inténtalo de nuevo en un minuto."
+  },
+  "notify": {
+    "label": "Envíame estos informes (app y correo)"
+  },
+  "privacy": "La IA solo ve los totales de esta sucursal. Nunca ve nombres, teléfonos, correos ni direcciones.",
+  "platform": {
+    "title": "Costo de IA por restaurante",
+    "restaurant": "Restaurante",
+    "month": "Mes",
+    "analyst": "Analista IA",
+    "menuImport": "Importación de menú con IA",
+    "calls": "{count} llamadas",
+    "total": "Total",
+    "empty": "Aún no hay uso de IA."
+  }
+}

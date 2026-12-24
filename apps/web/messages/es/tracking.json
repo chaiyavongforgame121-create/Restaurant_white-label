@@ -36,7 +36,11 @@
       "customerAsked": "Se canceló a petición tuya.",
       "noRider": "No había ningún repartidor disponible para este pedido.",
       "duplicate": "Este pedido estaba duplicado.",
-      "checkoutCardFailed": "No se cobró tu tarjeta, así que este pedido no se realizó. Volviste al pago para pagar de otra forma."
+      "checkoutCardFailed": "No se cobró tu tarjeta, así que este pedido no se realizó. Volviste al pago para pagar de otra forma.",
+      "depositUnpaid": "El pago para reservar este evento no llegó a tiempo, así que el pedido se canceló.",
+      "groupReopened": "El organizador reabrió el pedido en grupo para hacer cambios, así que este pedido se canceló.",
+      "groupPayment": "No se completaron todos los pagos de este pedido en grupo, así que se canceló.",
+      "groupCancelled": "Este pedido en grupo se canceló antes de llegar a la cocina."
     }
   },
   "driver": {

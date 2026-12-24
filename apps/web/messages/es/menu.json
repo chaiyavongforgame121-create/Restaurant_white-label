@@ -51,5 +51,14 @@
     "sugar": "Azúcar {n} g",
     "sodium": "Sodio {n} mg"
   },
-  "whatsIncluded": "Qué incluye"
+  "whatsIncluded": "Qué incluye",
+  "badge": {
+    "serves": "Para {n}",
+    "min": "Mín. {n}",
+    "lead": "Pide con {n} h de anticipación"
+  },
+  "chip": {
+    "catering": "Catering",
+    "mealPlans": "Planes"
+  }
 }

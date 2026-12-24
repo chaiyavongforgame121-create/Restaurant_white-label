@@ -171,6 +171,7 @@
     "earlyNote": "Las elecciones cierran el {date}, después de que vence la retención, así que tu parte se cobra hacia el {chargeDate}. Si dejas el grupo después, se te reembolsa.",
     "holdButton": "Retener {amount}",
     "owesAbout": "Aprox. {amount}",
+    "owesAboutDelivery": "Aprox. {amount}, más el envío",
     "coveredBy": "Lo paga {name}",
     "state": {
       "none": "Sin retención todavía",

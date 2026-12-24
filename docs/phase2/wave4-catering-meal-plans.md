@@ -954,17 +954,24 @@ tip or card fee, `min_qty` and `lead_hours` refusals (ASAP and scheduled), staff
 178`, `rateOfCents(1005, 0.10) = 101`, `rateOfCents(5, 0.30) = 2`, `rateOfCents(0, 0.0725) = 0`, and a 2,000-case loop
 against an integer-only reference (`Math.floor((2·c·ppm + 10⁶) / (2·10⁶))`).
 
-### 7.4 Money core change (one line + test; after MC is merged)
+### 7.4 Refund-due key (the money core is unchanged)
 
-`_shared/payment-policy.ts`: `refundDueIdempotencyKey(paymentId, cents, refundedCents)` →
-`favornoms-refund-due:{paymentId}:{refundedCents}:{cents}`; `payments-worker` passes the payment's refunded total
-(Σ `payment_refunds.amount` with status `succeeded`/`pending`, which it reads already for the refundable check, else one
-extra select). Why: two separate $10 skip refunds on one payment would get the same key within Stripe's 24 h idempotency
-window and the second would silently return the first refund. Test: two keys for equal amounts at different refunded
-totals differ; the same retry keeps its key (a case in MC1's `packages/shared/src/utils/payment-policy-edge.test.ts`;
-MC ships no Deno test for this file). Owner of the change: slice MP2 (§18.3), with the money spec owner's review.
-Deploy `payments-worker` with the new key only while no `payments` row has `refund_due` set (one read-only count by the
-orchestrator): a refund already sent under the old key but not yet recorded would otherwise go out twice.
+`refundDueIdempotencyKey(paymentId, cents)` stays `favornoms-refund-due:{paymentId}:{cents}`. This section used to add
+the payment's refunded total to the key; the review of MP2 rejected that. The refunded total changes as soon as a refund
+is recorded, so a run cut short between Stripe's answer and clearing `refund_due` would send the same due again under a
+new key and refund twice.
+
+What it was meant to solve (two separate $10 skip refunds on one payment within Stripe's 24 h window) the money core
+already does. `refundDue()` in `_shared/stripe-payments.ts` adds the due's own tag to the key. The tag is stored in
+`payments.gateway_metadata.refund_due_attempt` before Stripe is called and cleared in the same write as `refund_due`.
+A second equal due gets a new tag, so it is a second refund; a retry of the same due keeps its tag, so Stripe replays the
+first. While a tag is on the row, `private.meal_refund_due` (migration 2) refuses with `refund_in_progress`, so the
+amount being sent never changes.
+
+MP2 changed no key code: a comment on the function, and the case "a second equal due gets its own key, a run cut short
+keeps its key" in `packages/shared/src/utils/payment-policy-edge.test.ts`. So the key needs no `payments-worker` deploy
+and no check for a pending `refund_due`. Where §6.4, §13, §17.1 item 4 or §18 still speak of the key change, this
+section wins.
 
 ### 7.5 Stub and test mode
 
@@ -1733,7 +1740,7 @@ Path prefixes: `W/` = `apps/web/src/app/r/[restaurant]/[branch]/`, `A/` = `apps/
 | **CM1** | `supabase/migrations/20261223100000_customer_map.sql`; `supabase/tests/customer_map_dry_run.sql`; `A/customer-map/_lib/hex.ts`; `hex.test.ts` |
 | **CM2** | `A/customer-map/page.tsx`; `_components/customer-map-view.tsx`; `zone-panel.tsx`; `apps/admin/messages/*/customerMap.json`; `apps/admin/src/lib/capabilities.ts`; `F/export-csv/index.ts` |
 | **IA1** | `supabase/migrations/20261223140000_ai_analyst.sql`; `supabase/tests/ai_analyst_dry_run.sql` |
-| **IA2** | `F/insights-report/index.ts`; `report-logic.ts`; `apps/admin/src/lib/insights-report-edge.test.ts`; `F/_shared/notify-catalog-insights.ts`; `packages/shared/src/i18n/notify-catalog-insights-edge.test.ts` |
+| **IA2** | `F/insights-report/index.ts`; `report-logic.ts`; `index.test.ts`; `apps/admin/src/lib/insights-report-edge.test.ts`; `F/_shared/notify-catalog-insights.ts`; `packages/shared/src/i18n/notify-catalog-insights-edge.test.ts` |
 | **IA3** | `A/insights/page.tsx`; `_components/insights-view.tsx`; `action-card.tsx`; `_lib/insight-text.ts`; `insight-text.test.ts`; `apps/admin/src/app/platform/reports/page.tsx`; `_components/ai-costs.tsx`; `apps/admin/messages/*/insights.json` |
 | **CT1** | `supabase/migrations/20261223120000_catering.sql`; `supabase/tests/catering.sql` |
 | **CT2** (step 1, wave 4; step 2, wave 5: `bill_to` in `accept`) | `F/_shared/catering-math.ts`; `catering-math.cases.ts`; `catering-math.test.ts`; `F/catering/index.ts`; `logic.ts`; `catering.test.ts`; `F/_shared/notify-catalog-catering.ts`; `packages/shared/src/i18n/notify-catalog-catering-edge.test.ts`; `packages/shared/src/utils/catering.ts`; `catering.test.ts`; `catering-edge.test.ts` |
@@ -1803,7 +1810,7 @@ Wave 5 (GATE-5)
 | CT1 | §5 | R4-1 merged | dry run after G and MC are live; apply with the owner's go |
 | IA1 | insights §2, §3 | R4-1 merged | dry run just before its apply. Apply after MP1 is applied and `notify-worker` is redeployed with R4-2 |
 | LANE-CM a | §3.3 functions + cases | GATE-4 (LANE-GP merged) | at once (pure; nothing calls the new functions yet) |
-| IA2 | insights §4, §5 | IA1 merged (names) | merges at once; deploy `insights-report` after IA1 is applied |
+| IA2 | insights §4, §5 | IA1 merged (names) | merges at once; deploy `insights-report` (`--no-verify-jwt`) after IA1 is applied |
 | CM2 | insights §8, §10.2 | CM1 merged | after CM1 is applied; then deploy `export-csv` |
 | CT2 step 1 | §3.1, §7.1, §8 | LANE-CM a merged; CT1 merged (names) | merges at once; deploy `catering` after CT1 is applied |
 | MP2 step 1 | §3.2, §7.2, §7.4, §8 | LANE-CM a merged; MP1 names from this spec | merges at once; deploy `meal-plans` after MP1 is applied; deploy `payments-worker` while no `refund_due` row is pending (§7.4) |
@@ -1858,8 +1865,9 @@ Dry runs are one at a time, once each, and each is followed by the owner's go. E
    - `meal-plans` (`--no-verify-jwt`);
    - `payments-worker` with the key fix, after a read-only check that no `payments.refund_due` is set.
 5. Deploy place-order v12.4 (LANE-CM b).
-6. Apply `20261223140000_ai_analyst`; its tick starts. Deploy `insights-report` together with
-   `_shared/entitlements.ts`. Within 5 minutes the demo branch has its reports.
+6. Apply `20261223140000_ai_analyst`; its tick starts. Deploy `insights-report` (`--no-verify-jwt`) together with
+   `_shared/entitlements.ts`. The tick finds it through `notify_worker_url`, which live already has; no service key is
+   stored. Within 5 minutes the demo branch has its reports.
 7. Web and admin go out with the merges of CT3, CT4, IA3, MP3, MP4, RC, CK-1 and R4-3.
 8. Z4. Then the owner steps: catering §16.2 and insights §14.
 

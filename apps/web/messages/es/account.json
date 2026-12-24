@@ -8,6 +8,10 @@
     "loyalty": "Puntos y recompensas",
     "settings": "Configuración y preferencias"
   },
+  "rows": {
+    "catering": "Eventos de catering",
+    "mealPlans": "Planes y crédito"
+  },
   "home": {
     "welcomeBack": "¡Hola de nuevo!",
     "memberAt": "Miembro de {brandName}",

@@ -1,0 +1,152 @@
+{
+  "nav": {
+    "insights": "AI analyst"
+  },
+  "title": "AI analyst",
+  "subtitle": "A report every Monday and on the 1st: what changed and what to try next.",
+  "locked": "The AI analyst is not on for this restaurant.",
+  "accessDenied": {
+    "title": "Reports are for owners and managers",
+    "reason": "Your role at {branch} can't see reports. Ask the owner or an admin if you need to."
+  },
+  "empty": {
+    "title": "No report yet",
+    "body": "The first report arrives within a few minutes, then every Monday at 7 am."
+  },
+  "picker": "Choose a report",
+  "period": {
+    "week": "Week of {from} – {to}"
+  },
+  "kind": {
+    "week": "Weekly",
+    "month": "Monthly"
+  },
+  "asOf": "Numbers as of {date}",
+  "status": {
+    "generating": "Writing…",
+    "numbersOnly": "Numbers only",
+    "sample": "Sample text – AI not connected",
+    "failed": "This report could not be made."
+  },
+  "reason": {
+    "thin_data": "Fewer than 10 orders in this period, so the report shows numbers only.",
+    "ai": "The AI could not answer this time. The numbers are below.",
+    "ai_cap": "This branch used its AI allowance for the month. The numbers are below."
+  },
+  "vsPrev": "{change} vs previous",
+  "lastYear": "Same time last year: {value}",
+  "minutes": "{n} min",
+  "sections": {
+    "wentWell": "What went well",
+    "watch": "Keep an eye on",
+    "results": "Did it work?",
+    "actions": "Try next",
+    "numbers": "The numbers"
+  },
+  "table": {
+    "thisPeriod": "This period",
+    "previous": "Previous",
+    "change": "Change",
+    "dayparts": "Sales by time of day",
+    "items": "Top dishes",
+    "channels": "How customers ordered",
+    "customers": "Customers",
+    "promos": "Promotions",
+    "delivery": "Delivery",
+    "links": "Tracked links",
+    "rising": "Rising",
+    "falling": "Falling"
+  },
+  "metric": {
+    "net_sales": "Net sales",
+    "gross_sales": "Gross sales",
+    "discounts": "Discounts",
+    "refunds": "Refunds",
+    "orders": "Orders",
+    "avg_order": "Average order",
+    "cancelled": "Cancelled orders",
+    "cancel_rate": "Cancel rate",
+    "customers": "Customers",
+    "new_customers": "New customers",
+    "returning_customers": "Returning customers",
+    "guest_orders": "Orders without an account",
+    "deliveries": "Deliveries",
+    "avg_delivery_min": "Order to door",
+    "ch_delivery": "Delivery",
+    "ch_pickup": "Pickup",
+    "ch_dine_in": "Dine-in",
+    "src_online": "Ordered online",
+    "src_counter": "Ordered at the counter",
+    "promo_orders": "Orders with a promo",
+    "promo_discount": "Promo discounts",
+    "promo_sales": "Sales with a promo",
+    "link_clicks": "Link clicks",
+    "link_orders": "Orders from links",
+    "link_sales": "Sales from links"
+  },
+  "daypart": {
+    "morning": "Morning (6–11 am)",
+    "lunch": "Lunch (11 am–2 pm)",
+    "afternoon": "Afternoon (2–5 pm)",
+    "dinner": "Dinner (5–9 pm)",
+    "late": "Late (9 pm–6 am)"
+  },
+  "verdict": {
+    "improved": "Better",
+    "flat": "About the same",
+    "worse": "Worse",
+    "unknown": "Not enough data yet"
+  },
+  "outcomeLine": "{metric}: {before} → {after}",
+  "action": {
+    "kind": {
+      "promo_percent": "Run a percent-off promo",
+      "free_delivery": "Offer free delivery",
+      "happy_hour": "Add a happy hour at a slow time",
+      "tracked_link_post": "Post on social with a tracked link",
+      "feature_item": "Feature a dish",
+      "price_review": "Review a price",
+      "slow_hours_review": "Look at your slow hours",
+      "reengage_customers": "Win back past customers"
+    },
+    "createDraft": "Create a draft",
+    "noDraftRight": "Only someone who manages promos can create drafts.",
+    "drafted": {
+      "promo": "Draft promo {code} saved, switched off.",
+      "happyHour": "Draft happy hour saved, switched off.",
+      "link": "Tracked link ready to copy."
+    },
+    "openPromos": "Open Promos",
+    "openHappyHours": "Open Happy hours",
+    "copyLink": "Copy link",
+    "copied": "Copied",
+    "markDone": "I did this",
+    "dismiss": "Not for us",
+    "undo": "Undo",
+    "doneOn": "Done {date}. The next report will say if it worked.",
+    "dismissed": "Hidden. It won't be suggested next time.",
+    "expired": "Not done"
+  },
+  "askAgain": "Ask again",
+  "askAgainLeft": "{count} left this month",
+  "askAgainWorking": "Writing a new version…",
+  "errors": {
+    "regenCap": "You've used this month's 3 asks.",
+    "busy": "This report is already being written.",
+    "generic": "Something went wrong. Try again in a minute."
+  },
+  "notify": {
+    "label": "Send me these reports (app and email)"
+  },
+  "privacy": "The AI sees only this branch's totals. It never sees names, phone numbers, emails or addresses.",
+  "platform": {
+    "title": "AI cost per restaurant",
+    "restaurant": "Restaurant",
+    "month": "Month",
+    "analyst": "AI analyst",
+    "menuImport": "AI menu import",
+    "calls": "{count} calls",
+    "total": "Total",
+    "empty": "No AI use yet."
+  }
+}

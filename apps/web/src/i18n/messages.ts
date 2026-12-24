@@ -22,6 +22,8 @@ import en_errors from '../../messages/en/errors.json';
 import en_favorites from '../../messages/en/favorites.json';
 import en_payments from '../../messages/en/payments.json';
 import en_group from '../../messages/en/group.json';
+import en_catering from '../../messages/en/catering.json';
+import en_mealPlans from '../../messages/en/mealPlans.json';
 import es_nav from '../../messages/es/nav.json';
 import es_channel from '../../messages/es/channel.json';
 import es_orderType from '../../messages/es/orderType.json';
@@ -42,6 +44,8 @@ import es_errors from '../../messages/es/errors.json';
 import es_favorites from '../../messages/es/favorites.json';
 import es_payments from '../../messages/es/payments.json';
 import es_group from '../../messages/es/group.json';
+import es_catering from '../../messages/es/catering.json';
+import es_mealPlans from '../../messages/es/mealPlans.json';
 import vi_nav from '../../messages/vi/nav.json';
 import vi_channel from '../../messages/vi/channel.json';
 import vi_orderType from '../../messages/vi/orderType.json';
@@ -62,6 +66,8 @@ import vi_errors from '../../messages/vi/errors.json';
 import vi_favorites from '../../messages/vi/favorites.json';
 import vi_payments from '../../messages/vi/payments.json';
 import vi_group from '../../messages/vi/group.json';
+import vi_catering from '../../messages/vi/catering.json';
+import vi_mealPlans from '../../messages/vi/mealPlans.json';
 import th_nav from '../../messages/th/nav.json';
 import th_channel from '../../messages/th/channel.json';
 import th_orderType from '../../messages/th/orderType.json';
@@ -82,6 +88,8 @@ import th_errors from '../../messages/th/errors.json';
 import th_favorites from '../../messages/th/favorites.json';
 import th_payments from '../../messages/th/payments.json';
 import th_group from '../../messages/th/group.json';
+import th_catering from '../../messages/th/catering.json';
+import th_mealPlans from '../../messages/th/mealPlans.json';
 
 type MessageTree = { [key: string]: string | MessageTree };
 
@@ -107,6 +115,8 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     favorites: en_favorites,
     payments: en_payments,
     group: en_group,
+    catering: en_catering,
+    mealPlans: en_mealPlans,
   },
   es: {
     nav: es_nav,
@@ -129,6 +139,8 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     favorites: es_favorites,
     payments: es_payments,
     group: es_group,
+    catering: es_catering,
+    mealPlans: es_mealPlans,
   },
   vi: {
     nav: vi_nav,
@@ -151,6 +163,8 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     favorites: vi_favorites,
     payments: vi_payments,
     group: vi_group,
+    catering: vi_catering,
+    mealPlans: vi_mealPlans,
   },
   th: {
     nav: th_nav,
@@ -173,10 +187,12 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     favorites: th_favorites,
     payments: th_payments,
     group: th_group,
+    catering: th_catering,
+    mealPlans: th_mealPlans,
   },
 } as unknown as Record<UiLocale, MessageTree>;
 
-export const NAMESPACES = ["nav","channel","orderType","common","storefront","menu","cart","checkout","tracking","orders","account","loyalty","auth","table","help","landing","errors","favorites","payments","group"] as const;
+export const NAMESPACES = ["nav","channel","orderType","common","storefront","menu","cart","checkout","tracking","orders","account","loyalty","auth","table","help","landing","errors","favorites","payments","group","catering","mealPlans"] as const;
 
 /** The messages for a language, with English underneath: a key not yet translated shows English,
  *  never a raw key path. */

@@ -198,6 +198,22 @@ describe('buildFrames', () => {
     expect(buildFrames(feed, noon, true).map((f) => f.key)).toEqual(['i']);
   });
 
+  it('keeps a Catering category off the board of the whole menu, and on the board that names it', () => {
+    const board = { kind: 'menu_board', duration_seconds: 20 };
+    const feed = fullFeed({
+      slides: [{ ...board, id: 'all', content: {} }, { ...board, id: 'trays', content: { category_ids: ['c2'] } }],
+      menu: {
+        ...FULL.menu,
+        categories: [{ ...FULL.menu.categories[0], menu_scope: 'both' }, { ...FULL.menu.categories[1], menu_scope: 'catering' }],
+      },
+    });
+    const names = buildFrames(feed, noon, false).map((f) => (f.kind === 'menu_board' ? [f.key, JSON.stringify(f.page)] : []));
+    expect(names.map(([key]) => key)).toEqual(['all:0', 'trays:0']);
+    expect(names[0]![1]).toContain('Pad Thai');
+    expect(names[0]![1]).not.toContain('Tea');
+    expect(names[1]![1]).toContain('Tea');
+  });
+
   it('wraps, and starts over when the frame on screen is gone', () => {
     const frames = buildFrames(fullFeed(), noon, false);
     expect(nextFrame(frames, null)?.key).toBe('b:0');

@@ -424,6 +424,10 @@ export function captureIdempotencyKey(paymentId: string): string {
 export function cancelIdempotencyKey(paymentId: string): string {
   return `favornoms-cancel:${paymentId}`;
 }
+/**
+ * refundDue() adds the due's stored tag, so a second equal due is a second refund. Never add the refunded
+ * total: it changes once the refund is recorded, and a retry of the same due would then refund twice.
+ */
 export function refundDueIdempotencyKey(paymentId: string, cents: number): string {
   return `favornoms-refund-due:${paymentId}:${cents}`;
 }

@@ -45,6 +45,8 @@ export interface CartLine {
   name: string;
   unitPrice: number;
   quantity: number;
+  /** The dish's minimum per line (menu_items.min_qty), which place-order holds the line to. Absent = 1. */
+  minQty?: number;
   imageUrl: string | null;
   notes?: string;
   modifiers?: CartLineModifier[];
@@ -67,6 +69,8 @@ export type OrderChannel = 'delivery' | 'pickup' | 'dine_in';
 export interface CurrentPrice {
   price: number;
   available: boolean;
+  /** The dish's minimum now; absent leaves the line's as it is. */
+  minQty?: number;
 }
 
 /**
@@ -341,6 +345,11 @@ export interface CartState {
    */
   foldIdenticalLines: () => void;
   remove: (lineId: string) => void;
+  /**
+   * Never above MAX_LINE_QUANTITY, nor left under the dish's minimum: place-order refuses the whole
+   * order for either. A step down past the minimum takes the line out; a step up from under it (the
+   * minimum was raised since the add) goes to the minimum.
+   */
   setQuantity: (lineId: string, quantity: number) => void;
   clear: () => void;
   /**
@@ -354,7 +363,8 @@ export interface CartState {
    * was gone. Better to say so on the cart screen than in the confirmation.
    *
    * Keys that are absent from `current` are left exactly as they are: a failed or partial read
-   * must never empty somebody's cart. Returns what changed so the caller can say it out loud.
+   * must never empty somebody's cart. Returns what changed so the caller can say it out loud. A
+   * dish's minimum is brought up to date too, uncounted: it moves no price.
    *
    * `unavailableOptionIds` are modifier options the restaurant no longer offers here (switched
    * off, deleted, or not this branch's). Every line carrying one is removed and counted in
@@ -633,7 +643,7 @@ export function createCartStore(branchId: string, scope: string = branchId) {
                     // unit on it: today's price for the dish AND for each option. The options are
                     // the same ones (that is what the key says), but what each adds may have moved
                     // since the first add, and keeping the old delta quoted less than the charge.
-                    { ...l, quantity: l.quantity + added, unitPrice: item.price, modifiers: chosen }
+                    { ...l, quantity: l.quantity + added, minQty: item.minQty ?? l.minQty, unitPrice: item.price, modifiers: chosen }
                   : l,
               ),
             });
@@ -651,6 +661,7 @@ export function createCartStore(branchId: string, scope: string = branchId) {
                 unitPrice: item.price,
                 imageUrl: item.imageUrl,
                 quantity: added,
+                minQty: item.minQty,
                 notes: trimmed,
                 modifiers: chosen,
               },
@@ -732,17 +743,18 @@ export function createCartStore(branchId: string, scope: string = branchId) {
         // Held to MAX_LINE_QUANTITY like every add: the stepper stops there, and so does the store.
         setQuantity: (lineId, quantity) =>
           set({
-            lines:
-              quantity <= 0
-                ? get().lines.filter((l) => l.id !== lineId)
-                : get().lines.map((l) =>
-                    l.id === lineId ? { ...l, quantity: Math.min(quantity, MAX_LINE_QUANTITY) } : l,
-                  ),
+            lines: get().lines.flatMap((l) => {
+              if (l.id !== lineId) return [l];
+              const min = l.minQty ?? 1;
+              if (quantity <= 0 || (quantity < min && quantity < l.quantity)) return [];
+              return [{ ...l, quantity: Math.min(Math.max(quantity, min), MAX_LINE_QUANTITY) }];
+            }),
           }),
         clear: () => set({ lines: [], notes: '' }),
         reprice: (current, unavailableOptionIds, optionPrices, optionsOffDish, lineOptions) => {
           let changed = 0;
           let removed = 0;
+          let minMoved = false;
           const lines = get().lines.flatMap((l) => {
             // Options this line's dish no longer shows. A combo line sends place-order no options.
             const offDish = l.comboId ? undefined : optionsOffDish?.get(l.menuItemId);
@@ -786,9 +798,13 @@ export function createCartStore(branchId: string, scope: string = branchId) {
               if (moved) next = { ...next, modifiers };
             }
             if (next !== l) changed += 1;
+            if (now?.minQty !== undefined && now.minQty !== (l.minQty ?? 1)) {
+              minMoved = true;
+              next = { ...next, minQty: now.minQty };
+            }
             return [next];
           });
-          if (changed > 0 || removed > 0) set({ lines });
+          if (changed > 0 || removed > 0 || minMoved) set({ lines });
           return { changed, removed };
         },
         // Exactly what place-order charges: each line rounded to the cent once (the unit never

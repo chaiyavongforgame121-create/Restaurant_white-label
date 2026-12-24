@@ -5,7 +5,15 @@ import { useLocale, useTranslations } from 'next-intl';
 import { budgetState, cartLinesFromGroupLines, entryLabel, formatMoney, sumMoney } from '@favornoms/shared';
 import { Button, cn, QuantityStepper, Sheet } from '@favornoms/ui';
 import { bookedTimeLabel } from '@/lib/schedule-slots';
-import { groupErrorText, type GroupError, type GroupLine, type GroupMenu, type SaveLine } from '@/lib/group-api';
+import {
+  groupErrorText,
+  roundMenu,
+  type GroupError,
+  type GroupLine,
+  type GroupMenu,
+  type RoundTimes,
+  type SaveLine,
+} from '@/lib/group-api';
 import { CartProvider, cartLineTotal, useCart, useCartHydrated, useCartStoreApi } from '@/store/cart';
 import { GroupMenuList, type RoundLimits } from '../../../_components/group-menu';
 import { followsSaved, picksKey, saveLinesFromCart } from './group-lines';
@@ -15,7 +23,7 @@ export interface GroupPickerProps {
   /** The picker's own cart (`group:<share>:<round>`, or `group:<groupId>:<participantId>` for the Organizer). */
   scope: string;
   menu: GroupMenu;
-  limits: RoundLimits;
+  limits: RoundLimits & RoundTimes;
   /** This person's saved lines in this round: they seed an empty cart. */
   savedLines: GroupLine[];
   budgetPerPerson: number | string | null;
@@ -59,6 +67,8 @@ function PickerBody({ branchId, menu, limits, savedLines, budgetPerPerson, timez
 
   const spent = sumMoney(lines.map(cartLineTotal));
   const count = lines.reduce((n, l) => n + l.quantity, 0);
+  // The panel keeps the whole menu: it names a dish of an older pick that the round no longer offers.
+  const offered = React.useMemo(() => roundMenu(menu, limits), [menu, limits]);
   const panel = (
     <PicksPanel
       menu={menu}
@@ -74,7 +84,7 @@ function PickerBody({ branchId, menu, limits, savedLines, budgetPerPerson, timez
   return (
     <div>
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:gap-6">
-        <GroupMenuList menu={menu} limits={limits} branchId={branchId} />
+        <GroupMenuList menu={offered} limits={limits} branchId={branchId} />
         <aside className="hidden md:block">
           <div className="sticky top-4 space-y-4">
             <div className="rounded-2xl border border-border bg-card p-4">{panel}</div>

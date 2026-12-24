@@ -1290,6 +1290,189 @@ export type Database = {
           },
         ]
       }
+      catering_quote_versions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          event: Json | null
+          id: string
+          lines: NonNullable<Json>
+          message: string | null
+          quote_id: string
+          sent_at: string | null
+          totals: NonNullable<Json>
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          event?: Json | null
+          id?: string
+          lines: NonNullable<Json>
+          message?: string | null
+          quote_id: string
+          sent_at?: string | null
+          totals: NonNullable<Json>
+          version: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          event?: Json | null
+          id?: string
+          lines?: NonNullable<Json>
+          message?: string | null
+          quote_id?: string
+          sent_at?: string | null
+          totals?: NonNullable<Json>
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catering_quote_versions_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "catering_quotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      catering_quotes: {
+        Row: {
+          accepted_version: number | null
+          branch_id: string
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          channel: string
+          created_at: string
+          current_version: number | null
+          customer_id: string | null
+          customer_notes: string | null
+          dropoff_lat: number | null
+          dropoff_lng: number | null
+          equipment: NonNullable<Json>
+          event_address: Json | null
+          event_at: string
+          event_name: string
+          expires_at: string | null
+          guests: number
+          id: string
+          onsite_contact_name: string | null
+          onsite_contact_phone: string | null
+          order_id: string | null
+          ready_at: string
+          refund_suggestion: Json | null
+          reminder_sent_at: string | null
+          requester_user_id: string | null
+          saved_address_id: string | null
+          staff_copy: boolean
+          staff_notes: string | null
+          status: string
+          tip_amount: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_version?: number | null
+          branch_id: string
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          channel: string
+          created_at?: string
+          current_version?: number | null
+          customer_id?: string | null
+          customer_notes?: string | null
+          dropoff_lat?: number | null
+          dropoff_lng?: number | null
+          equipment?: NonNullable<Json>
+          event_address?: Json | null
+          event_at: string
+          event_name: string
+          expires_at?: string | null
+          guests: number
+          id?: string
+          onsite_contact_name?: string | null
+          onsite_contact_phone?: string | null
+          order_id?: string | null
+          ready_at: string
+          refund_suggestion?: Json | null
+          reminder_sent_at?: string | null
+          requester_user_id?: string | null
+          saved_address_id?: string | null
+          staff_copy?: boolean
+          staff_notes?: string | null
+          status?: string
+          tip_amount?: number
+          updated_at?: string
+        }
+        Update: {
+          accepted_version?: number | null
+          branch_id?: string
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          channel?: string
+          created_at?: string
+          current_version?: number | null
+          customer_id?: string | null
+          customer_notes?: string | null
+          dropoff_lat?: number | null
+          dropoff_lng?: number | null
+          equipment?: NonNullable<Json>
+          event_address?: Json | null
+          event_at?: string
+          event_name?: string
+          expires_at?: string | null
+          guests?: number
+          id?: string
+          onsite_contact_name?: string | null
+          onsite_contact_phone?: string | null
+          order_id?: string | null
+          ready_at?: string
+          refund_suggestion?: Json | null
+          reminder_sent_at?: string | null
+          requester_user_id?: string | null
+          saved_address_id?: string | null
+          staff_copy?: boolean
+          staff_notes?: string | null
+          status?: string
+          tip_amount?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catering_quotes_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catering_quotes_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catering_quotes_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catering_quotes_saved_address_id_fkey"
+            columns: ["saved_address_id"]
+            isOneToOne: false
+            referencedRelation: "customer_addresses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       combo_items: {
         Row: {
           combo_id: string
@@ -3028,6 +3211,223 @@ export type Database = {
           },
         ]
       }
+      insight_actions: {
+        Row: {
+          baseline: number | null
+          branch_id: string
+          created_at: string
+          done_at: string | null
+          done_by: string | null
+          draft_ref: Json | null
+          id: string
+          kind: string
+          metric: string
+          outcome: Json | null
+          params: NonNullable<Json>
+          position: number
+          report_id: string
+          status: string
+          text: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          baseline?: number | null
+          branch_id: string
+          created_at?: string
+          done_at?: string | null
+          done_by?: string | null
+          draft_ref?: Json | null
+          id?: string
+          kind: string
+          metric: string
+          outcome?: Json | null
+          params?: NonNullable<Json>
+          position: number
+          report_id: string
+          status?: string
+          text?: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          baseline?: number | null
+          branch_id?: string
+          created_at?: string
+          done_at?: string | null
+          done_by?: string | null
+          draft_ref?: Json | null
+          id?: string
+          kind?: string
+          metric?: string
+          outcome?: Json | null
+          params?: NonNullable<Json>
+          position?: number
+          report_id?: string
+          status?: string
+          text?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insight_actions_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "insight_actions_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "insight_reports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      insight_mutes: {
+        Row: {
+          created_at: string
+          restaurant_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          restaurant_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          restaurant_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insight_mutes_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      insight_reports: {
+        Row: {
+          ai: Json | null
+          ai_mode: string | null
+          attempts: number
+          branch_id: string
+          cost_usd: number | null
+          created_at: string
+          id: string
+          last_error: string | null
+          metrics: Json | null
+          model: string | null
+          numbers_reason: string | null
+          outcomes: NonNullable<Json>
+          period_end: string
+          period_kind: string
+          period_start: string
+          regen_count: number
+          regenerating: boolean
+          sent_at: string | null
+          status: string
+          tokens_in: number | null
+          tokens_out: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ai?: Json | null
+          ai_mode?: string | null
+          attempts?: number
+          branch_id: string
+          cost_usd?: number | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          metrics?: Json | null
+          model?: string | null
+          numbers_reason?: string | null
+          outcomes?: NonNullable<Json>
+          period_end: string
+          period_kind: string
+          period_start: string
+          regen_count?: number
+          regenerating?: boolean
+          sent_at?: string | null
+          status?: string
+          tokens_in?: number | null
+          tokens_out?: number | null
+          updated_at?: string
+        }
+        Update: {
+          ai?: Json | null
+          ai_mode?: string | null
+          attempts?: number
+          branch_id?: string
+          cost_usd?: number | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          metrics?: Json | null
+          model?: string | null
+          numbers_reason?: string | null
+          outcomes?: NonNullable<Json>
+          period_end?: string
+          period_kind?: string
+          period_start?: string
+          regen_count?: number
+          regenerating?: boolean
+          sent_at?: string | null
+          status?: string
+          tokens_in?: number | null
+          tokens_out?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insight_reports_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      insight_usage: {
+        Row: {
+          ai_calls: number
+          branch_id: string
+          cost_usd: number
+          month: string
+          regens: number
+        }
+        ComputedFields: never
+        Insert: {
+          ai_calls?: number
+          branch_id: string
+          cost_usd?: number
+          month: string
+          regens?: number
+        }
+        Update: {
+          ai_calls?: number
+          branch_id?: string
+          cost_usd?: number
+          month?: string
+          regens?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insight_usage_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       integrations: {
         Row: {
           branch_id: string
@@ -3509,6 +3909,450 @@ export type Database = {
           },
         ]
       }
+      meal_credit_ledger: {
+        Row: {
+          amount: number
+          branch_id: string
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          day_id: string | null
+          expires_at: string | null
+          id: string
+          kind: string
+          lot_id: string | null
+          note: string | null
+          order_id: string | null
+          payment_id: string | null
+          subscription_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          branch_id: string
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          day_id?: string | null
+          expires_at?: string | null
+          id?: string
+          kind: string
+          lot_id?: string | null
+          note?: string | null
+          order_id?: string | null
+          payment_id?: string | null
+          subscription_id?: string | null
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          day_id?: string | null
+          expires_at?: string | null
+          id?: string
+          kind?: string
+          lot_id?: string | null
+          note?: string | null
+          order_id?: string | null
+          payment_id?: string | null
+          subscription_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_credit_ledger_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_day_id_fkey"
+            columns: ["day_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_days"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_lot_id_fkey"
+            columns: ["lot_id"]
+            isOneToOne: false
+            referencedRelation: "meal_credit_ledger"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_credit_ledger_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meal_plan_days: {
+        Row: {
+          branch_id: string
+          changed_at: string | null
+          created_at: string
+          deadline_at: string
+          error: string | null
+          food_amount: number
+          id: string
+          items: NonNullable<Json>
+          member_id: string
+          order_id: string | null
+          payment_id: string | null
+          service_at: string
+          service_date: string
+          status: string
+          subscription_id: string
+          tax_amount: number
+          term_no: number
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          changed_at?: string | null
+          created_at?: string
+          deadline_at: string
+          error?: string | null
+          food_amount: number
+          id?: string
+          items: NonNullable<Json>
+          member_id: string
+          order_id?: string | null
+          payment_id?: string | null
+          service_at: string
+          service_date: string
+          status?: string
+          subscription_id: string
+          tax_amount: number
+          term_no: number
+        }
+        Update: {
+          branch_id?: string
+          changed_at?: string | null
+          created_at?: string
+          deadline_at?: string
+          error?: string | null
+          food_amount?: number
+          id?: string
+          items?: NonNullable<Json>
+          member_id?: string
+          order_id?: string | null
+          payment_id?: string | null
+          service_at?: string
+          service_date?: string
+          status?: string
+          subscription_id?: string
+          tax_amount?: number
+          term_no?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plan_days_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_days_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_days_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_days_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_days_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meal_plan_members: {
+        Row: {
+          id: string
+          name: string
+          note: string | null
+          position: number
+          subscription_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          name: string
+          note?: string | null
+          position: number
+          subscription_id: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          note?: string | null
+          position?: number
+          subscription_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plan_members_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meal_plan_subscriptions: {
+        Row: {
+          auto_renew: boolean
+          auto_renew_consent_at: string | null
+          auto_renew_consent_version: string | null
+          branch_id: string
+          cancelled_at: string | null
+          created_at: string
+          customer_id: string
+          delivery_address: Json | null
+          delivery_fee_per_day: number
+          dropoff_lat: number | null
+          dropoff_lng: number | null
+          id: string
+          next_term_start: string | null
+          paused_at: string | null
+          plan_id: string
+          plan_snapshot: NonNullable<Json>
+          renewal_reminded_at: string | null
+          status: string
+          term_amounts: NonNullable<Json>
+          term_end: string | null
+          term_no: number
+          term_start: string | null
+          updated_at: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          auto_renew?: boolean
+          auto_renew_consent_at?: string | null
+          auto_renew_consent_version?: string | null
+          branch_id: string
+          cancelled_at?: string | null
+          created_at?: string
+          customer_id: string
+          delivery_address?: Json | null
+          delivery_fee_per_day?: number
+          dropoff_lat?: number | null
+          dropoff_lng?: number | null
+          id?: string
+          next_term_start?: string | null
+          paused_at?: string | null
+          plan_id: string
+          plan_snapshot: NonNullable<Json>
+          renewal_reminded_at?: string | null
+          status?: string
+          term_amounts: NonNullable<Json>
+          term_end?: string | null
+          term_no?: number
+          term_start?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          auto_renew?: boolean
+          auto_renew_consent_at?: string | null
+          auto_renew_consent_version?: string | null
+          branch_id?: string
+          cancelled_at?: string | null
+          created_at?: string
+          customer_id?: string
+          delivery_address?: Json | null
+          delivery_fee_per_day?: number
+          dropoff_lat?: number | null
+          dropoff_lng?: number | null
+          id?: string
+          next_term_start?: string | null
+          paused_at?: string | null
+          plan_id?: string
+          plan_snapshot?: NonNullable<Json>
+          renewal_reminded_at?: string | null
+          status?: string
+          term_amounts?: NonNullable<Json>
+          term_end?: string | null
+          term_no?: number
+          term_start?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plan_subscriptions_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_subscriptions_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_plan_subscriptions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meal_plans: {
+        Row: {
+          allow_card_refund: boolean
+          allowed_item_ids: string[]
+          auto_renew_allowed: boolean
+          bonus_days: number | null
+          branch_id: string
+          channel: string | null
+          created_at: string
+          days_per_cycle: number | null
+          deadline_hours: number
+          deadline_mode: string
+          deadline_time: string
+          default_menu: NonNullable<Json>
+          delivery_fee_mode: string
+          description: string | null
+          description_translations: NonNullable<Json>
+          id: string
+          image_url: string | null
+          is_active: boolean
+          kind: string
+          max_members: number
+          meal_price: number | null
+          name: string
+          name_translations: NonNullable<Json>
+          pack_credit: number | null
+          pack_price: number | null
+          picks_per_meal: number
+          service_time: string | null
+          term_cycles: number
+          updated_at: string
+          weekdays: number[] | null
+        }
+        ComputedFields: never
+        Insert: {
+          allow_card_refund?: boolean
+          allowed_item_ids?: string[]
+          auto_renew_allowed?: boolean
+          bonus_days?: number | null
+          branch_id: string
+          channel?: string | null
+          created_at?: string
+          days_per_cycle?: number | null
+          deadline_hours?: number
+          deadline_mode?: string
+          deadline_time?: string
+          default_menu?: NonNullable<Json>
+          delivery_fee_mode?: string
+          description?: string | null
+          description_translations?: NonNullable<Json>
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          kind: string
+          max_members?: number
+          meal_price?: number | null
+          name: string
+          name_translations?: NonNullable<Json>
+          pack_credit?: number | null
+          pack_price?: number | null
+          picks_per_meal?: number
+          service_time?: string | null
+          term_cycles?: number
+          updated_at?: string
+          weekdays?: number[] | null
+        }
+        Update: {
+          allow_card_refund?: boolean
+          allowed_item_ids?: string[]
+          auto_renew_allowed?: boolean
+          bonus_days?: number | null
+          branch_id?: string
+          channel?: string | null
+          created_at?: string
+          days_per_cycle?: number | null
+          deadline_hours?: number
+          deadline_mode?: string
+          deadline_time?: string
+          default_menu?: NonNullable<Json>
+          delivery_fee_mode?: string
+          description?: string | null
+          description_translations?: NonNullable<Json>
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          kind?: string
+          max_members?: number
+          meal_price?: number | null
+          name?: string
+          name_translations?: NonNullable<Json>
+          pack_credit?: number | null
+          pack_price?: number | null
+          picks_per_meal?: number
+          service_time?: string | null
+          term_cycles?: number
+          updated_at?: string
+          weekdays?: number[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_plans_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       menu_categories: {
         Row: {
           available_hours: Json | null
@@ -3520,6 +4364,7 @@ export type Database = {
           id: string
           import_job_id: string | null
           is_active: boolean
+          menu_scope: string
           name: string
           name_translations: NonNullable<Json>
           updated_at: string
@@ -3535,6 +4380,7 @@ export type Database = {
           id?: string
           import_job_id?: string | null
           is_active?: boolean
+          menu_scope?: string
           name: string
           name_translations?: NonNullable<Json>
           updated_at?: string
@@ -3549,6 +4395,7 @@ export type Database = {
           id?: string
           import_job_id?: string | null
           is_active?: boolean
+          menu_scope?: string
           name?: string
           name_translations?: NonNullable<Json>
           updated_at?: string
@@ -3734,7 +4581,9 @@ export type Database = {
           is_new: boolean
           is_recommended: boolean
           layout_config: Json | null
+          lead_hours: number
           low_stock_threshold: number
+          min_qty: number
           name: string
           name_translations: NonNullable<Json>
           out_of_stock: boolean
@@ -3744,6 +4593,8 @@ export type Database = {
           rating: number | null
           requires_age_verification: boolean
           review_count: number
+          sell_unit: string
+          serves: number | null
           serving_size: string | null
           slug: string | null
           sodium_mg: number | null
@@ -3778,7 +4629,9 @@ export type Database = {
           is_new?: boolean
           is_recommended?: boolean
           layout_config?: Json | null
+          lead_hours?: number
           low_stock_threshold?: number
+          min_qty?: number
           name: string
           name_translations?: NonNullable<Json>
           out_of_stock?: never
@@ -3788,6 +4641,8 @@ export type Database = {
           rating?: number | null
           requires_age_verification?: boolean
           review_count?: number
+          sell_unit?: string
+          serves?: number | null
           serving_size?: string | null
           slug?: string | null
           sodium_mg?: number | null
@@ -3821,7 +4676,9 @@ export type Database = {
           is_new?: boolean
           is_recommended?: boolean
           layout_config?: Json | null
+          lead_hours?: number
           low_stock_threshold?: number
+          min_qty?: number
           name?: string
           name_translations?: NonNullable<Json>
           out_of_stock?: never
@@ -3831,6 +4688,8 @@ export type Database = {
           rating?: number | null
           requires_age_verification?: boolean
           review_count?: number
+          sell_unit?: string
+          serves?: number | null
           serving_size?: string | null
           slug?: string | null
           sodium_mg?: number | null
@@ -4021,6 +4880,7 @@ export type Database = {
           name: string
           name_translations: NonNullable<Json>
           price_delta: number
+          serves: number | null
         }
         ComputedFields: never
         Insert: {
@@ -4034,6 +4894,7 @@ export type Database = {
           name: string
           name_translations?: NonNullable<Json>
           price_delta?: number
+          serves?: number | null
         }
         Update: {
           created_at?: string
@@ -4046,6 +4907,7 @@ export type Database = {
           name?: string
           name_translations?: NonNullable<Json>
           price_delta?: number
+          serves?: number | null
         }
         Relationships: [
           {
@@ -4122,6 +4984,7 @@ export type Database = {
           created_at: string
           group_participant_id: string | null
           id: string
+          is_custom: boolean
           item_image_url: string | null
           item_name: string
           item_position: number | null
@@ -4146,6 +5009,7 @@ export type Database = {
           created_at?: string
           group_participant_id?: string | null
           id?: string
+          is_custom?: boolean
           item_image_url?: string | null
           item_name: string
           item_position?: number | null
@@ -4169,6 +5033,7 @@ export type Database = {
           created_at?: string
           group_participant_id?: string | null
           id?: string
+          is_custom?: boolean
           item_image_url?: string | null
           item_name?: string
           item_position?: number | null
@@ -4367,6 +5232,7 @@ export type Database = {
           id: string
           kitchen_notes: string | null
           marketing_link_id: string | null
+          meal_credit_amount: number
           order_number: string
           payment_plan: string | null
           prep_minutes: number | null
@@ -4374,6 +5240,7 @@ export type Database = {
           promo_discount: number
           schedule_window_minutes: number | null
           scheduled_for: string | null
+          service_charge: number
           service_fee: number
           session_id: string | null
           session_seq: number | null
@@ -4410,6 +5277,7 @@ export type Database = {
           id?: string
           kitchen_notes?: string | null
           marketing_link_id?: string | null
+          meal_credit_amount?: number
           order_number: string
           payment_plan?: string | null
           prep_minutes?: number | null
@@ -4417,6 +5285,7 @@ export type Database = {
           promo_discount?: number
           schedule_window_minutes?: number | null
           scheduled_for?: string | null
+          service_charge?: number
           service_fee?: number
           session_id?: string | null
           session_seq?: number | null
@@ -4452,6 +5321,7 @@ export type Database = {
           id?: string
           kitchen_notes?: string | null
           marketing_link_id?: string | null
+          meal_credit_amount?: number
           order_number?: string
           payment_plan?: string | null
           prep_minutes?: number | null
@@ -4459,6 +5329,7 @@ export type Database = {
           promo_discount?: number
           schedule_window_minutes?: number | null
           scheduled_for?: string | null
+          service_charge?: number
           service_fee?: number
           session_id?: string | null
           session_seq?: number | null
@@ -6841,6 +7712,15 @@ export type Database = {
         }
         Returns: Json
       }
+      adjust_meal_credit: {
+        Args: {
+          p_amount: number
+          p_customer_id: string
+          p_expires_at?: string
+          p_note: string
+        }
+        Returns: undefined
+      }
       admin_edit_order_notes: {
         Args: { p_notes: string; p_order_id: string }
         Returns: {
@@ -6865,6 +7745,7 @@ export type Database = {
           id: string
           kitchen_notes: string | null
           marketing_link_id: string | null
+          meal_credit_amount: number
           order_number: string
           payment_plan: string | null
           prep_minutes: number | null
@@ -6872,6 +7753,7 @@ export type Database = {
           promo_discount: number
           schedule_window_minutes: number | null
           scheduled_for: string | null
+          service_charge: number
           service_fee: number
           session_id: string | null
           session_seq: number | null
@@ -7018,11 +7900,55 @@ export type Database = {
         Returns: Json
       }
       can_read_thread: { Args: { p_assignment_id: string }; Returns: boolean }
+      cancel_catering_quote: {
+        Args: { p_quote_id: string; p_reason: string }
+        Returns: Json
+      }
+      cancel_my_catering_quote: {
+        Args: { p_quote_id: string; p_reason: string }
+        Returns: Json
+      }
       cancel_order: {
         Args: { p_order_id: string; p_reason?: string }
         Returns: Json
       }
       cancel_staff_invite: { Args: { p_staff_id: string }; Returns: Json }
+      cancel_unpaid_group_round: {
+        Args: { p_round_id: string }
+        Returns: string
+      }
+      catering_accept: {
+        Args: {
+          p_head: Json
+          p_installments: Json
+          p_lines: Json
+          p_quote_id: string
+          p_schedule: Json
+          p_tip: number
+          p_user: string
+        }
+        Returns: Json
+      }
+      catering_accept_context: {
+        Args: { p_quote_id: string; p_version: number }
+        Returns: Json
+      }
+      catering_create_request: {
+        Args: {
+          p_branch_id: string
+          p_event: Json
+          p_instant: boolean
+          p_lines: Json
+          p_totals: Json
+          p_user: string
+        }
+        Returns: Json
+      }
+      catering_pay_context: { Args: { p_quote_id: string }; Returns: Json }
+      catering_refund_done: { Args: { p_quote_id: string }; Returns: undefined }
+      catering_request_context: { Args: { p_branch_id: string }; Returns: Json }
+      catering_setup: { Args: { p_branch_id: string }; Returns: Json }
+      catering_staff_context: { Args: { p_quote_id: string }; Returns: Json }
       check_gift_card: {
         Args: { p_branch_id?: string; p_code: string }
         Returns: Json
@@ -7116,6 +8042,10 @@ export type Database = {
         Args: { p_approve: boolean; p_note?: string; p_payment_id: string }
         Returns: undefined
       }
+      decline_catering_quote: {
+        Args: { p_quote_id: string }
+        Returns: undefined
+      }
       delete_kitchen_station: {
         Args: { p_clear?: boolean; p_move_to?: string; p_station_id: string }
         Returns: number
@@ -7149,6 +8079,7 @@ export type Database = {
         Args: { p_branch_id: string; p_radius_km?: number }
         Returns: Json
       }
+      draft_insight_action: { Args: { p_action_id: string }; Returns: Json }
       driver_1099_summary: {
         Args: { p_driver_id: string; p_year: number }
         Returns: Json
@@ -7184,6 +8115,10 @@ export type Database = {
       driver_set_branch_online: {
         Args: { p_branch_id: string; p_online: boolean }
         Returns: Json
+      }
+      duplicate_catering_quote: {
+        Args: { p_event_at: string; p_quote_id: string }
+        Returns: string
       }
       duplicate_menu_category: {
         Args: { p_category_id: string }
@@ -7278,8 +8213,44 @@ export type Database = {
         Args: { p_branch_id: string; p_from: string; p_to: string }
         Returns: Json
       }
+      get_catering_board: {
+        Args: {
+          p_branch_id: string
+          p_from: string
+          p_status?: string
+          p_to: string
+        }
+        Returns: Json
+      }
+      get_catering_quote: { Args: { p_quote_id: string }; Returns: Json }
       get_cohort_retention: {
         Args: { p_branch_id: string; p_weeks?: number }
+        Returns: Json
+      }
+      get_customer_map: {
+        Args: {
+          p_branch_id: string
+          p_from: string
+          p_min_orders?: number
+          p_min_spend?: number
+          p_segment?: string
+          p_to: string
+        }
+        Returns: Json
+      }
+      get_customer_zone: {
+        Args: {
+          p_branch_id: string
+          p_export?: boolean
+          p_from: string
+          p_min_orders: number
+          p_min_spend: number
+          p_segment: string
+          p_to: string
+          p_zip?: string
+          p_zone_q?: number
+          p_zone_r?: number
+        }
         Returns: Json
       }
       get_delivery_driver_contact: {
@@ -7339,6 +8310,28 @@ export type Database = {
           tier: string
         }[]
       }
+      get_meal_plan_days: {
+        Args: { p_branch_id: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      get_meal_plan_payments: {
+        Args: { p_customer_id?: string; p_subscription_id: string }
+        Returns: Json
+      }
+      get_meal_subscribers: {
+        Args: {
+          p_branch_id: string
+          p_limit?: number
+          p_offset?: number
+          p_search: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      get_my_catering_quote: {
+        Args: { p_quote_id: string; p_version?: number }
+        Returns: Json
+      }
       get_my_driver_stats: { Args: { p_days?: number }; Returns: Json }
       get_my_favorites: {
         Args: { p_branch_id: string }
@@ -7349,6 +8342,10 @@ export type Database = {
         }[]
       }
       get_my_group_orders: { Args: { p_branch_id: string }; Returns: Json }
+      get_my_meal_subscription: {
+        Args: { p_subscription_id: string }
+        Returns: Json
+      }
       get_my_menu_shortcuts: {
         Args: {
           p_branch_id: string
@@ -7419,6 +8416,16 @@ export type Database = {
       }
       increment_driver_reject_streak: {
         Args: { p_driver_id: string }
+        Returns: undefined
+      }
+      insights_ask_again: { Args: { p_report_id: string }; Returns: Json }
+      insights_claim: { Args: { p_limit?: number }; Returns: Json }
+      insights_complete: {
+        Args: { p_report_id: string; p_result: Json }
+        Returns: Json
+      }
+      installment_mark_sent: {
+        Args: { p_installment_id: string }
         Returns: undefined
       }
       invite_lookup_auth_user: {
@@ -7572,6 +8579,8 @@ export type Database = {
           value: number
         }[]
       }
+      list_meal_plans_admin: { Args: { p_branch_id: string }; Returns: Json }
+      list_my_catering_quotes: { Args: { p_branch_id: string }; Returns: Json }
       list_my_loyalty_transactions: {
         Args: { p_branch_id: string; p_limit?: number }
         Returns: {
@@ -7594,6 +8603,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      list_my_meal_subscriptions: {
+        Args: { p_branch_id: string }
+        Returns: Json
       }
       list_restaurant_subscriptions: {
         Args: Record<PropertyKey, never>
@@ -7636,12 +8649,85 @@ export type Database = {
         Args: { p_assignment_id: string }
         Returns: undefined
       }
+      meal_credit_available_for: {
+        Args: { p_customer_id: string }
+        Returns: number
+      }
+      meal_credit_liability: {
+        Args: { p_as_of?: string; p_branch_id: string }
+        Returns: Json
+      }
+      meal_day_move: {
+        Args: { p_date: string; p_day_id: string }
+        Returns: undefined
+      }
+      meal_day_pick: {
+        Args: { p_day_id: string; p_items: string[] }
+        Returns: undefined
+      }
+      meal_day_skip: {
+        Args: { p_day_id: string; p_mode: string }
+        Returns: Json
+      }
+      meal_plan_auto_renew: {
+        Args: {
+          p_consent_version: string
+          p_on: boolean
+          p_subscription_id: string
+        }
+        Returns: undefined
+      }
+      meal_plan_buy_context: {
+        Args: { p_address_id: string; p_plan_id: string }
+        Returns: Json
+      }
+      meal_plan_cancel: {
+        Args: { p_mode: string; p_subscription_id: string }
+        Returns: Json
+      }
+      meal_plan_create_subscription: {
+        Args: {
+          p_address: Json
+          p_auto_renew: boolean
+          p_consent: string
+          p_customer: string
+          p_delivery_fee: number
+          p_installments: Json
+          p_members: Json
+          p_plan_id: string
+          p_schedule: Json
+          p_term: Json
+          p_user: string
+        }
+        Returns: Json
+      }
+      meal_plan_pause: { Args: { p_subscription_id: string }; Returns: number }
+      meal_plan_pay_context: {
+        Args: { p_subscription_id: string }
+        Returns: Json
+      }
+      meal_plan_renew: {
+        Args: {
+          p_installments: Json
+          p_schedule: Json
+          p_subscription_id: string
+          p_user: string
+        }
+        Returns: Json
+      }
+      meal_plan_resume: { Args: { p_subscription_id: string }; Returns: number }
+      meal_plans_setup: { Args: { p_branch_id: string }; Returns: Json }
       menu_import_claim_unit: {
         Args: { p_idx: number; p_job_id: string }
         Returns: Json
       }
       menu_import_usage: { Args: { p_branch_id: string }; Returns: Json }
       my_capabilities: { Args: { p_branch_id: string }; Returns: string[] }
+      my_meal_credit: { Args: { p_branch_id: string }; Returns: Json }
+      my_meal_credit_available: {
+        Args: { p_branch_id: string }
+        Returns: number
+      }
       my_open_shift: { Args: { p_branch_id: string }; Returns: Json }
       my_pending_staff_invite: {
         Args: Record<PropertyKey, never>
@@ -7700,6 +8786,7 @@ export type Database = {
         Args: { p_link?: Json; p_order_id: string; p_plan: Json }
         Returns: Json
       }
+      platform_ai_costs: { Args: { p_months?: number }; Returns: Json }
       platform_billing_events: {
         Args: { p_limit?: number; p_restaurant_id?: string }
         Returns: Json[]
@@ -7841,6 +8928,10 @@ export type Database = {
         Returns: string
       }
       record_counter_transfer: { Args: { p_order_id: string }; Returns: string }
+      record_installment_payment: {
+        Args: { p_installment_id: string; p_method: string }
+        Returns: string
+      }
       record_link_click: {
         Args: {
           p_code: string
@@ -7854,6 +8945,10 @@ export type Database = {
         Args: { p_code: string; p_max_amount: number; p_order_id: string }
         Returns: number
       }
+      redeem_meal_credit: {
+        Args: { p_amount: number; p_customer_id: string; p_order_id: string }
+        Returns: undefined
+      }
       redeem_promo_for_order: {
         Args: {
           p_amount_off?: number
@@ -7862,6 +8957,10 @@ export type Database = {
           p_promo_id: string
         }
         Returns: number
+      }
+      refund_meal_credit: {
+        Args: { p_amount: number; p_customer_id: string; p_payment_id: string }
+        Returns: undefined
       }
       refund_order: {
         Args: { p_amount: number; p_order_id: string; p_reason?: string }
@@ -7999,6 +9098,17 @@ export type Database = {
         }[]
       }
       rotate_table_qr_token: { Args: { p_table_id: string }; Returns: string }
+      save_catering_draft: {
+        Args: {
+          p_lines: Json
+          p_message: string
+          p_patch: Json
+          p_quote_id: string
+          p_staff_user: string
+          p_totals: Json
+        }
+        Returns: number
+      }
       save_combo: {
         Args: {
           p_branch_id: string
@@ -8022,6 +9132,11 @@ export type Database = {
         }
         Returns: Json
       }
+      save_meal_plan: {
+        Args: { p_branch_id: string; p_plan: Json }
+        Returns: string
+      }
+      send_catering_quote: { Args: { p_quote_id: string }; Returns: Json }
       set_branch_delivery: {
         Args: { p_branch_id: string; p_enabled: boolean }
         Returns: boolean
@@ -8055,6 +9170,10 @@ export type Database = {
         Args: { p_branch_id: string; p_windows: Json }
         Returns: undefined
       }
+      set_catering_quote_notes: {
+        Args: { p_equipment: Json; p_quote_id: string; p_staff_notes: string }
+        Returns: undefined
+      }
       set_combo_archived: {
         Args: { p_archived: boolean; p_combo_id: string }
         Returns: undefined
@@ -8077,6 +9196,10 @@ export type Database = {
         Returns: undefined
       }
       set_driver_payout_qr: { Args: { p_path: string }; Returns: string }
+      set_insight_action_status: {
+        Args: { p_action_id: string; p_status: string }
+        Returns: Json
+      }
       set_item_86: {
         Args: { p_menu_item_id: string; p_sold_out: boolean; p_until?: string }
         Returns: Json
@@ -8094,6 +9217,10 @@ export type Database = {
           p_silver: number
         }
         Returns: Json
+      }
+      set_meal_plan_active: {
+        Args: { p_active: boolean; p_plan_id: string }
+        Returns: undefined
       }
       set_menu_item_category: {
         Args: {
@@ -8183,6 +9310,14 @@ export type Database = {
       }
       staff_dispatch_delivery: {
         Args: { p_delivery_id: string; p_restart?: boolean }
+        Returns: Json
+      }
+      staff_meal_day_action: {
+        Args: { p_action: string; p_args?: Json; p_day_id: string }
+        Returns: Json
+      }
+      staff_meal_subscription_action: {
+        Args: { p_action: string; p_args?: Json; p_subscription_id: string }
         Returns: Json
       }
       stamp_batch_offer: {

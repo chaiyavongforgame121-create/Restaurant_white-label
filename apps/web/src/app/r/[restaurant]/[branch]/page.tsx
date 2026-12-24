@@ -2,7 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import { getServerClient } from '@favornoms/database/server';
 import { resolveScheduleDelivery } from '@/lib/schedule-delivery';
 import { listBranchModifierTree, listCategories, listMenuItems } from '@favornoms/database/queries';
-import { sortItemsInMenuOrder } from '@favornoms/shared';
+import { menuForScope, sortItemsInMenuOrder } from '@favornoms/shared';
 import { resolveStorefrontStatus, resolveStorefrontVersion, resolveTenant, storefrontNames } from '@/lib/tenant';
 import type { ComboRow } from './_components/combo-sheet';
 import { MenuView } from './_components/menu-view';
@@ -55,8 +55,8 @@ export default async function MenuPage({ params, searchParams }: Props) {
   ) => Promise<{ data: unknown }>;
 
   const [
-    categories,
-    unsortedItems,
+    allCategories,
+    allItems,
     reviewsCheck,
     combosCheck,
     effectivePriceCheck,
@@ -95,6 +95,8 @@ export default async function MenuPage({ params, searchParams }: Props) {
       return null;
     }),
   ]);
+  // Catering-only categories and their dishes are the catering page's.
+  const { categories, items: unsortedItems } = menuForScope(allCategories, allItems, 'regular');
   // In the admin's order: category by category, then dish by dish. display_order is a position
   // inside a category, so listing by it alone interleaved every category's first dishes.
   const items = sortItemsInMenuOrder(unsortedItems, categories);
@@ -249,6 +251,8 @@ export default async function MenuPage({ params, searchParams }: Props) {
         modifierTree={modifierTree}
         // The group order button (preview feature, off but at the demo store), from the status read above.
         groupOrdering={status.features?.group_ordering === true}
+        catering={status.features?.catering === true}
+        mealPlans={status.features?.meal_plans === true}
       />
     </>
   );

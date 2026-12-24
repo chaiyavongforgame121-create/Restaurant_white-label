@@ -5,6 +5,68 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v12.4 — catering minimums and lead times on every diner order; meal credit at checkout
+//   v12.4 (2026-12-xx): requests A6 (catering) and A8 (meal plans) of
+//        docs/PHASE-2-ANALYSIS-2026-12-16.md, the owner's Q11 and Q15 ★ of
+//        docs/PHASE-2-DECISIONS-2026-12-16.md. Spec: docs/phase2/wave4-catering-meal-plans.md
+//        section 7.3 (the lane's slot LANE-CM: part a the pure functions, part b this file). SQL
+//        half: 20261223120000_catering (menu_items.min_qty and lead_hours,
+//        orders.meal_credit_amount) and 20261223130000_meal_plans (meal_credit_ledger,
+//        meal_credit_available_for, redeem_meal_credit, the credit's return when an order is
+//        cancelled).
+//        - Minimum and lead time: every dish line of a diner's order, after equal lines are folded,
+//          runs cateringLineRefusal() (../_shared/order-pricing.ts). The first refusal answers, before
+//          anything is written:
+//            409 { error: 'below_min_qty', item_id, min_qty }       the line is under the dish's minimum
+//            409 { error: 'needs_lead_time', item_id, lead_hours }  wanted sooner than the dish's lead
+//                                                   time (an ASAP order is wanted now)
+//          The minimum is each line's, as the item sheet's stepper counts it: two lines of one dish
+//          with other options or notes do not add up. A group round is a diner's order: each
+//          person's line is held to it at the cutoff. Counter and POS sales are exempt. A combo is
+//          its own product: it is not held to its dishes' minimums or lead times.
+//          A group round's lead time is judged from the round's cutoff_at, not from the moment it is sent.
+//        - A diner's dish line in a Catering-only category is refused
+//            400 { error: 'item_inactive', item_id, reason: 'catering_only' }; staff are exempt.
+//        - Meal credit: new optional field use_meal_credit; only `true` counts. Credit pays the food
+//          left after the gift card, the tax and the delivery, never the tip or the card fee
+//          (mealCreditOf, orderTotalOf's mealCredit). It is a signed-in diner's own, at a branch with
+//          the meal_plans key and meal_plans_enabled on, not at the till and not on a table's bill.
+//          One read, meal_credit_available_for, prices the total; the order row gets
+//          meal_credit_amount; after reserve_order_credits, redeem_meal_credit takes it under a lock
+//          on the customer. New answers:
+//            409 { error: 'meal_credit_changed', hint: 'stale_client_refresh_required' } no credit this
+//                                                   order can use (none left, the feature off, a
+//                                                   table, the till), or another checkout spent it in
+//                                                   between; the order is undone as for the gift card
+//            500 { error: 'meal_credit_lookup_failed', detail } the read failed
+//            500 { error: 'credit_reservation_failed', detail } redeem_meal_credit failed otherwise;
+//                                                   the order is undone (its ledger row, if one was
+//                                                   written, goes with it: on delete cascade)
+//            400 { error: 'group_field_refused', field: 'use_meal_credit' } a group order: no credits
+//          New optional field meal_credit_shown (dollars, read with use_meal_credit): the credit the
+//          checkout's total showed. Never more is taken, and with less left the order is refused 409
+//          meal_credit_changed. Malformed: 400 invalid_meal_credit_shown. Refused on a group order.
+//          The spec leaves open what a flag that cannot be honoured does. It is refused, never
+//          ignored: the checkout showed a lower total, so placing the order would overcharge.
+//          A total of 0 writes no payments row and waits for nothing, as with a gift card.
+//        - The three paths that undo an order (credits refused, meal credit refused, lines not
+//          written) share undoOrder(); what each calls, and in what order, is v12.3's.
+//        - v11, v12.0, v12.1, v12.2 and v12.3 payloads carry no use_meal_credit, and every dish is
+//          min_qty 1, lead_hours 0 until a merchant sets them, so they price, hold and store as
+//          before. meal_credit_amount is written only above 0. Pinned by ./index.test.ts (the whole
+//          handler on a fake Supabase, a body of each version); when it was written, 6000 generated
+//          bodies, failures included, made the same requests and answers on v12.3 and v12.4, the
+//          two added columns of the dish read aside.
+//        - ALSO UPDATE private.insert_order_from_lines (20261223120000_catering), the second writer
+//          of order rows (accepted catering quotes, meal-plan days), whenever this insert gains a
+//          column or a side table. It already writes meal_credit_amount and service_charge.
+//        - DEPLOY ORDER: 20261223120000_catering and 20261223130000_meal_plans applied FIRST (the dish
+//          read names min_qty and lead_hours: without them every order fails with
+//          item_lookup_failed), then this function, then the checkout's credit switch (CK-1).
+//          Management API / MCP deploy passes v12.3's files, no new one: index.ts, card.ts,
+//          kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts, order-timing.ts,
+//          ../_shared/entitlements.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts.
+//          verify_jwt stays off.
 // place-order v12.3 — group split payments: a card group's order is paid by its people's card holds
 //   v12.3 (2026-12-xx): the money area A2 of docs/PHASE-2-ANALYSIS-2026-12-16.md (per-person split
 //        to the cent) and the owner's Q7/Q8 ★ก of docs/PHASE-2-DECISIONS-2026-12-16.md (card holds

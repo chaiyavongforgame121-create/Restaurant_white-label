@@ -113,7 +113,7 @@ export function OrdersList({ orders, base, branchId }: Props) {
       // longer exists (or is 86'd) gets dropped and reported, never silently.
       const [itemsRes, combosRes, tree] = await Promise.all([
         menuIds.length
-          ? supabase.from('menu_items').select('id, branch_id, category_id, name, price, image_url, is_active').in('id', menuIds).eq('branch_id', branchId)
+          ? supabase.from('menu_items').select('id, branch_id, category_id, name, price, image_url, is_active, menu_categories(menu_scope)').in('id', menuIds).eq('branch_id', branchId)
           : Promise.resolve({ data: [] as never[], error: null }),
         comboIds.length
           ? supabase.from('combo_sets').select('id, branch_id, name, image_url, total_price, is_active, combo_items(quantity, menu_items(name))').in('id', comboIds).eq('branch_id', branchId)

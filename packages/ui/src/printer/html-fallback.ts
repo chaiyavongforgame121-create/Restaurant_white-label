@@ -71,9 +71,11 @@ export function receiptHtml(input: ReceiptInput): string {
   parts.push(row('Subtotal', money(input.subtotal)));
   if (input.deliveryFee) parts.push(row('Delivery', money(input.deliveryFee)));
   if (input.serviceFee) parts.push(row('Service', money(input.serviceFee)));
+  if (input.serviceCharge) parts.push(row('Service charge (not a tip)', money(input.serviceCharge)));
   if (input.discount) parts.push(row('Discount', `-${money(input.discount)}`));
   if (input.taxAmount) parts.push(row('Sales tax', money(input.taxAmount)));
   if (input.tipAmount) parts.push(row('Tip', money(input.tipAmount)));
+  if (input.mealCredit) parts.push(row('Meal credit', `-${money(input.mealCredit)}`));
   parts.push(row('TOTAL', money(input.total), 'total'));
   parts.push(row('Paid via', receiptPaymentLabel(input.paymentMethod)));
   if (input.cashTendered !== undefined) {

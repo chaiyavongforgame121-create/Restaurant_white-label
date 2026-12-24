@@ -10,6 +10,7 @@ import { hasFeature, type WeekdayWindow } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { deliveryOffReason } from '@/lib/delivery-gate-model';
 import { PageAccessDenied } from '@/components/page-access-denied';
+import { noWayToPay } from '../catering/_components/quote-model';
 import { BranchSettings } from './_components/branch-settings';
 import { ClosuresManager } from './_components/closures-manager';
 import { HoursEditor } from './_components/hours-editor';
@@ -72,6 +73,7 @@ export default async function BranchPage({ params }: Props) {
     paymentAccount,
     restaurantPaymentAccounts,
     openingHoursRows,
+    cateringSetup,
   ] = await Promise.all([
     supabase.from('restaurants').select('name, storefront').eq('id', branch.restaurant_id).maybeSingle(),
     // The "Delivery at this branch" switch. A failed read is null, not a guess: the card then
@@ -97,6 +99,8 @@ export default async function BranchPage({ params }: Props) {
       .from('branch_hours')
       .select('day_of_week, opens_at, closes_at')
       .eq('branch_id', branchId),
+    // Whether event deposits can be charged; only {enabled: false} while catering is off at this branch.
+    hasFeature(entitlements, 'catering') ? supabase.rpc('catering_setup', { p_branch_id: branchId }) : null,
   ]);
   // Null, not empty, when the read fails: no rows means "always open", and the card would treat
   // that as fact.
@@ -119,6 +123,7 @@ export default async function BranchPage({ params }: Props) {
     entitlements.entitled,
     deliverySwitch,
   );
+  const eventCards = cateringSetup?.data as { enabled?: boolean; card_ready?: boolean } | null | undefined;
   return (
     <BranchSettings
       branch={branch as never}
@@ -149,6 +154,9 @@ export default async function BranchPage({ params }: Props) {
       openingHours={openingHours}
       canUseCard={hasFeature(entitlements, 'card_payment')}
       groupOrdering={hasFeature(entitlements, 'group_ordering')}
+      catering={hasFeature(entitlements, 'catering')}
+      cateringUnpayable={eventCards?.enabled === true && noWayToPay(branch.settings, eventCards.card_ready === true)}
+      mealPlans={hasFeature(entitlements, 'meal_plans')}
       // Always true past the gate above; kept as a prop so the cards still lock themselves if this
       // page is ever opened wider again.
       canEditSettings={can('branch.settings')}

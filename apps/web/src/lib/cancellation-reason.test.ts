@@ -18,6 +18,18 @@ describe('cancellationReasonKey', () => {
     expect(cancellationReasonKey('  rejected   BY kitchen ')).toBe('kitchenRejected');
   });
 
+  it('never shows a diner the code a cancelled catering event leaves on its order', () => {
+    expect(cancellationReasonKey('catering_customer')).toBe('customerAsked');
+    expect(cancellationReasonKey('catering_restaurant')).toBe('restaurantCancelled');
+    expect(cancellationReasonKey('catering_system')).toBe('depositUnpaid');
+  });
+
+  it('never shows a diner the code a cancelled group round leaves on its order', () => {
+    expect(cancellationReasonKey('group_reopened')).toBe('groupReopened');
+    expect(cancellationReasonKey('group_payment')).toBe('groupPayment');
+    for (const why of ['organizer', 'expired', 'empty']) expect(cancellationReasonKey(`group_${why}`)).toBe('groupCancelled');
+  });
+
   it('leaves whatever a person typed exactly as they typed it', () => {
     expect(cancellationReasonKey('Out of salmon tonight, sorry!')).toBeNull();
     expect(cancellationReasonKey('Rejected by kitchen: no gas')).toBeNull();
@@ -41,12 +53,27 @@ describe('cancellationReasonKey', () => {
     duplicate: ['apps/admin/src/app/b/[branchId]/deliveries/_components/live-ops-view.tsx'],
   };
 
+  /** Codes a migration puts together: the file, and how it spells them there. */
+  const GROUP = 'supabase/migrations/20261219100000_group_orders_core.sql';
+  const CODES: Record<string, [file: string, written: string]> = {
+    catering_customer: ['supabase/migrations/20261223120000_catering.sql', "'catering_' || p_by"],
+    catering_restaurant: ['supabase/migrations/20261223120000_catering.sql', "'catering_' || p_by"],
+    catering_system: ['supabase/migrations/20261223120000_catering.sql', "'catering_' || p_by"],
+    group_reopened: [GROUP, "'group_reopened'"],
+    group_payment: ['supabase/migrations/20261222110000_group_pay_fixes.sql', "'group_payment'"],
+    group_organizer: [GROUP, "cancel_group_round(v_id, 'organizer')"],
+    group_expired: [GROUP, "cancel_group_round(v_row.id, 'expired')"],
+    group_empty: [GROUP, "cancel_group_round(v_r.id, 'empty')"],
+  };
+
   it.each(KNOWN_CANCELLATION_REASONS.map((r) => [r.key, r.stored] as const))(
     '%s is still written word for word by its writer',
     (key, stored) => {
-      const files = WRITERS[key];
+      const code = CODES[stored];
+      const files = code ? [code[0]] : WRITERS[key];
+      const written = code ? code[1] : `'${stored}'`;
       expect(files, `no writer listed for ${key}`).toBeDefined();
-      expect(files!.some((f) => read(f).includes(`'${stored}'`)), `${stored} in ${files!.join(', ')}`).toBe(true);
+      expect(files!.some((f) => read(f).includes(written)), `${stored} in ${files!.join(', ')}`).toBe(true);
     },
   );
 
@@ -75,7 +102,7 @@ describe('the closed-order copy', () => {
       const value = json.closed.reasons[key];
       expect(typeof value === 'string' && value.trim().length > 0, `${locale} closed.reasons.${key}`).toBe(true);
     }
-    expect(Object.keys(json.closed.reasons).sort()).toEqual(KNOWN_CANCELLATION_REASONS.map((r) => r.key).sort());
+    expect(Object.keys(json.closed.reasons).sort()).toEqual([...new Set(KNOWN_CANCELLATION_REASONS.map((r) => r.key))].sort());
     const prompt = json.actions.cancelPromptCard;
     expect(typeof prompt === 'string' && prompt.trim().length > 0, `${locale} actions.cancelPromptCard`).toBe(true);
   });

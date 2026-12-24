@@ -2,16 +2,28 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v12.3 — group split payments (docs/phase2/wave2-money-core.md section 19.4). Internal
+// Current: v12.4 — catering minimums and lead times on every diner order, and meal credit at checkout
+// (docs/phase2/wave4-catering-meal-plans.md section 7.3). A diner's dish line under its dish's min_qty
+// or inside its lead_hours is refused 409 (below_min_qty, needs_lead_time), and one whose category is
+// Catering-only 400 item_inactive (reason catering_only); staff are exempt. A group round's lead time
+// counts from its cutoff, as group-orders offered the dish. `use_meal_credit: true` pays the food, tax
+// and delivery left after the gift card with the diner's meal credit, never the tip or the card fee
+// (orders.meal_credit_amount, redeem_meal_credit); `meal_credit_shown` is the credit the checkout
+// showed: never more is taken, and with less left (or none) the order is refused 409
+// meal_credit_changed. Older payloads carry neither field, every dish starts at min_qty 1 and
+// lead_hours 0 and every category at 'regular', so they price, hold and store as before. DEPLOY:
+// after 20261223120000_catering and 20261223130000_meal_plans (the dish read names the new columns,
+// so without the first every order fails); the Management API / MCP file list is v12.3's: index.ts,
+// card.ts, kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts, order-timing.ts,
+// ../_shared/entitlements.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts.
+// v12.3 — group split payments (docs/phase2/wave2-money-core.md section 19.4). Internal
 // group mode may send payment_plan 'split' with payment_method 'card' and group_tip_percent (0-30):
 // the tip is the sum of each person's tip on their own food (groupTipCents), no card payments row
 // is written (the people's card holds pay it; group-orders settles them after the 201), the order
 // waits as payment_plan 'split', and the 201 adds group_food_cents and money in integer cents.
 // Anything else asking for it is refused 400 bad_request. v11, v12.0, v12.1 and v12.2 payloads
 // carry neither field and take the old path (splitPlanOf, SPLIT_PLAN_CASES). DEPLOY: after
-// 20261222100000_group_payments; the Management API / MCP file list adds ../_shared/money-split.ts:
-// index.ts, card.ts, kitchen-lead.ts, asap-delivery.ts, item-options.ts, closed-refusal.ts,
-// order-timing.ts, ../_shared/entitlements.ts, ../_shared/order-pricing.ts, ../_shared/money-split.ts.
+// 20261222100000_group_payments; the file list gains ../_shared/money-split.ts.
 // v12.2 — internal group mode (docs/phase2/wave2-group-ordering.md section 7.4). The
 // group-orders function sends a locked group round as ONE order, signed with the service-role key:
 // the round's Organizer is the diner (acting_user_id, no Auth call), the time is the round's, each
@@ -123,6 +135,7 @@ import { bookingWindowsApply, timingRefusal } from './order-timing.ts';
 import {
   attributedLinkId,
   cardServiceFeeOf,
+  cateringLineRefusal,
   checkSelection,
   consolidateLines,
   coreGroupsOf,
@@ -132,6 +145,7 @@ import {
   isUuid,
   lineTotal,
   type MarketingClick,
+  mealCreditOf,
   orderMoneyCents,
   type OrderComboLine,
   type OrderItemLine,
@@ -177,6 +191,10 @@ interface PlaceOrderRequest {
   source?: 'web' | 'counter' | 'pos';
   scheduled_for?: string;
   gift_card_code?: string;
+  /** Pay with the diner's meal credit, after the gift card (v12.4). Only `true` counts. */
+  use_meal_credit?: boolean;
+  /** The meal credit the checkout's total showed, in dollars (v12.4). Read only with use_meal_credit. */
+  meal_credit_shown?: number;
   /** Staff only: a percentage 0..100 taken off the food before tax and the card service fee. */
   discount_percent?: number;
   /** Staff only: an E.164 number the customer gave, matched against THIS branch's customers. */
@@ -203,6 +221,8 @@ const GROUP_REFUSED_FIELDS = [
   'reward_id',
   'promo_code',
   'gift_card_code',
+  'use_meal_credit',
+  'meal_credit_shown',
   'discount_percent',
   'table_id',
   'table_number',
@@ -390,6 +410,12 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  // The credit the diner was shown (v12.4): a number of dollars, or absent from an older checkout.
+  const creditShown = payload.meal_credit_shown ?? null;
+  if (creditShown !== null && (typeof creditShown !== 'number' || !Number.isFinite(creditShown) || creditShown < 0)) {
+    return json(400, { error: 'invalid_meal_credit_shown' });
+  }
+
   // The till's discount, as a percentage of the food. Its shape is checked here; whether the caller
   // may give one at all is decided once we know who they are.
   let discountPercent = 0;
@@ -447,13 +473,14 @@ Deno.serve(async (req: Request) => {
   // Internal group mode (v12.2): the round must be this branch's, its Organizer's and locked, and
   // its service time is the order's, whatever the body says. Read before the open check, which
   // judges that time. Only one order per round lives (orders_group_round_live_uniq, at the insert).
+  let roundCutoffMs = Infinity;
   if (internal) {
     const { data: round, error: roundErr } = await admin.from('group_order_rounds')
-      .select('id, group_order_id, status, service_at, group_orders!inner(branch_id, organizer_user_id)')
+      .select('id, group_order_id, status, service_at, cutoff_at, group_orders!inner(branch_id, organizer_user_id)')
       .eq('id', payload.group_round_id)
       .maybeSingle();
     if (roundErr) return json(500, { error: 'group_round_lookup_failed', detail: roundErr.message });
-    const r = round as { group_order_id: string; status: string; service_at: string; group_orders: { branch_id: string; organizer_user_id: string } | Array<{ branch_id: string; organizer_user_id: string }> } | null;
+    const r = round as { group_order_id: string; status: string; service_at: string; cutoff_at: string; group_orders: { branch_id: string; organizer_user_id: string } | Array<{ branch_id: string; organizer_user_id: string }> } | null;
     const group = Array.isArray(r?.group_orders) ? r.group_orders[0] : r?.group_orders;
     if (
       !r || r.status !== 'locked' || r.group_order_id !== payload.group_order_id ||
@@ -462,6 +489,7 @@ Deno.serve(async (req: Request) => {
       return json(409, { error: 'group_round_not_locked' });
     }
     scheduledFor = new Date(r.service_at).toISOString();
+    roundCutoffMs = Date.parse(r.cutoff_at);
   }
 
   // The tracked-link click (v12.1), started now and awaited just before the insert, so it runs
@@ -830,7 +858,7 @@ Deno.serve(async (req: Request) => {
   const noRows = Promise.resolve({ data: [], error: null });
   const [itemsRead, groupsRead, optionsRead] = await Promise.all([
     menuItemIds.length > 0
-      ? admin.from('menu_items').select('id, branch_id, name, price, image_url, is_active, stock_quantity, track_stock, sold_out_until, station').in('id', menuItemIds)
+      ? admin.from('menu_items').select('id, branch_id, name, price, image_url, is_active, stock_quantity, track_stock, sold_out_until, station, min_qty, lead_hours, menu_categories(menu_scope)').in('id', menuItemIds)
       : noRows,
     dishLineItemIds.length > 0
       ? admin.from('menu_item_modifiers')
@@ -891,6 +919,10 @@ Deno.serve(async (req: Request) => {
     const it = itemMap.get(line.menu_item_id);
     if (!it || it.branch_id !== payload.branch_id) return json(400, { error: 'item_not_in_branch', item_id: line.menu_item_id });
     if (!it.is_active) return json(400, { error: 'item_inactive', item_id: line.menu_item_id });
+    // v12.4: a Catering-only category sells through a catering request, never a diner's cart. Staff may.
+    if (!staffPlaced && it.menu_categories?.menu_scope === 'catering') {
+      return json(400, { error: 'item_inactive', item_id: line.menu_item_id, reason: 'catering_only' });
+    }
     // A manual 86 has to be refused here, not just hidden on the menu. Staff mark an item
     // sold out mid-service, and any diner whose menu was already loaded (or cached by the
     // service worker) still holds a page that offers it.
@@ -959,6 +991,19 @@ Deno.serve(async (req: Request) => {
     const refusal = checkSelection(groupsByDish.get(line.menu_item_id) ?? [], picks);
     if (refusal) {
       return json(400, { error: 'modifier_selection_invalid', item_id: line.menu_item_id, ...refusal, hint: 'modifier_inactive' });
+    }
+  }
+
+  // v12.4: a diner's line meets its dish's minimum quantity and lead time (an ASAP order is wanted
+  // now). A combo is sold as its own product, so its dishes' minimums and lead times are not asked.
+  if (!staffPlaced) {
+    const serviceAtMs = scheduledFor ? Date.parse(scheduledFor) : null;
+    // A round is sent a little after its cutoff: judged by the clock, a dish offered with exactly its
+    // lead time would fail the whole round.
+    const now = Math.min(Date.now(), roundCutoffMs);
+    for (const line of payload.items) {
+      const refusal = cateringLineRefusal({ item_id: line.menu_item_id, quantity: line.quantity }, itemMap.get(line.menu_item_id)!, serviceAtMs, now);
+      if (refusal) return json(409, refusal);
     }
   }
 
@@ -1424,7 +1469,25 @@ Deno.serve(async (req: Request) => {
     if (giftCardCredit > 0) giftCardCode = code;
   }
 
-  const total = orderTotalOf({ taxableBase, deliveryFee, serviceFee, tip: tipAmount, tax: taxAmount, giftCardCredit });
+  // Meal credit (v12.4): a signed-in diner's own, at a branch selling meal plans, never at the till or
+  // on a table's bill. The checkout asks for it only while it shows some, so none to use is refused
+  // like the gift card above: placing the order at full price would be a silent overcharge, and so
+  // would less than it showed. Checked now to price the total, taken for real once the order exists.
+  let mealCredit = 0;
+  if (payload.use_meal_credit === true) {
+    const usable = !staffPlaced && !sessionId && customerId != null &&
+      edgeHasFeature(ent, 'meal_plans') && edgeBranchSwitchOn(branch.settings, 'meal_plans');
+    const { data: available, error: mErr } = usable
+      ? await admin.rpc('meal_credit_available_for', { p_customer_id: customerId })
+      : { data: 0, error: null };
+    if (mErr) return json(500, { error: 'meal_credit_lookup_failed', detail: mErr.message });
+    if (!(Number(available) > 0) || (creditShown !== null && r2(Number(available)) < r2(creditShown))) {
+      return json(409, { error: 'meal_credit_changed', hint: STALE_CREDIT_HINT });
+    }
+    mealCredit = mealCreditOf(Math.min(Number(available), creditShown ?? Infinity), taxableBase, giftCardCredit, taxAmount, deliveryFee);
+  }
+
+  const total = orderTotalOf({ taxableBase, deliveryFee, serviceFee, tip: tipAmount, tax: taxAmount, giftCardCredit, mealCredit });
 
   // A storefront card order under Stripe's 50-cent minimum could never be charged: refused here,
   // before anything is taken, so the diner picks another method instead of meeting a payment form
@@ -1480,6 +1543,7 @@ Deno.serve(async (req: Request) => {
     ...(prepMinutes != null ? { prep_minutes: prepMinutes } : {}),
     // And the plan (v12.3): order_payment_outstanding then counts the people's holds against the total.
     ...(split ? { payment_plan: 'split' } : {}),
+    ...(mealCredit > 0 ? { meal_credit_amount: mealCredit } : {}),
     scheduled_for: scheduledFor,
     held,
     // Set here as well as by the payments trigger. The order row is inserted BEFORE the
@@ -1541,6 +1605,16 @@ Deno.serve(async (req: Request) => {
   // cap, and a gift card that failed to redeem left the credit on the order anyway.
   // The customer is the order's own (the insert's triggers have the last word on it).
   const reserveCredits = pointsSpent > 0 || promoId != null || giftCardCode != null;
+  // An order that cannot be finished is deleted, giving back first what reserve_order_credits took.
+  // Its meal credit needs no call: the ledger's redeem row goes with the order (on delete cascade).
+  const undoOrder = async (release: boolean) => {
+    if (release) {
+      const { error: relErr } = await admin.rpc('release_order_credits', { p_order_id: order.id, p_promo_id: promoId });
+      if (relErr) console.error('release_order_credits_failed', { order_id: order.id, detail: relErr.message });
+    }
+    const { error: delErr } = await admin.from('orders').delete().eq('id', order.id);
+    if (delErr) console.error('order_delete_failed', { order_id: order.id, detail: delErr.message });
+  };
   if (reserveCredits) {
     const { error: rErr } = await admin.rpc('reserve_order_credits', {
       p_order_id: order.id,
@@ -1559,17 +1633,23 @@ Deno.serve(async (req: Request) => {
       // (a timeout, a dropped connection) may have committed after all: give back whatever the
       // reservation left behind before the order goes. release_order_credits works only from the
       // redemption and ledger rows the order has, so it is harmless when nothing was reserved.
-      if (!refusal) {
-        const { error: relErr } = await admin.rpc('release_order_credits', { p_order_id: order.id, p_promo_id: promoId });
-        if (relErr) console.error('release_order_credits_failed', { order_id: order.id, detail: relErr.message });
-      }
-      const { error: delErr } = await admin.from('orders').delete().eq('id', order.id);
-      if (delErr) console.error('order_delete_failed', { order_id: order.id, detail: delErr.message });
+      await undoOrder(!refusal);
       if (refusal) {
         const [code, status] = refusal;
         const promo = code.startsWith('promo') || code === 'per_customer_limit_reached';
         return json(status, { error: code, ...(promo ? { promo: true } : {}), ...(wantsRefreshHint(code) ? { hint: STALE_CREDIT_HINT } : {}) });
       }
+      return json(500, { error: 'credit_reservation_failed', detail });
+    }
+  }
+  // The meal credit, taken under a lock on the customer (v12.4): of two checkouts spending the same
+  // credit the second is refused.
+  if (mealCredit > 0) {
+    const { error: mcErr } = await admin.rpc('redeem_meal_credit', { p_order_id: order.id, p_customer_id: order.customer_id, p_amount: mealCredit });
+    if (mcErr) {
+      await undoOrder(reserveCredits);
+      const detail = mcErr.message ?? '';
+      if (detail.includes('meal_credit_changed')) return json(409, { error: 'meal_credit_changed', hint: STALE_CREDIT_HINT });
       return json(500, { error: 'credit_reservation_failed', detail });
     }
   }
@@ -1618,13 +1698,7 @@ Deno.serve(async (req: Request) => {
   ];
   const { error: oiErr } = await admin.from('order_items').insert(orderItems);
   if (oiErr) {
-    // Give back what reserve_order_credits took before the order goes: it never reached the kitchen.
-    if (reserveCredits) {
-      const { error: relErr } = await admin.rpc('release_order_credits', { p_order_id: order.id, p_promo_id: promoId });
-      if (relErr) console.error('release_order_credits_failed', { order_id: order.id, detail: relErr.message });
-    }
-    const { error: delErr } = await admin.from('orders').delete().eq('id', order.id);
-    if (delErr) console.error('order_delete_failed', { order_id: order.id, detail: delErr.message });
+    await undoOrder(reserveCredits);
     return json(500, { error: 'order_items_insert_failed', detail: oiErr.message });
   }
 
@@ -1660,8 +1734,8 @@ Deno.serve(async (req: Request) => {
   // A storefront card order is paid against this row and nothing else; without it the order would
   // sit "awaiting payment" with nothing the diner could pay. Call it off rather than strand it,
   // the way every other path cancels (the 30-minute expiry included): a status update, after
-  // which the orders cancel triggers put back the stock its lines took and the points, promo and
-  // gift card it reserved, and orders_status_history_trigger records the step.
+  // which the orders cancel triggers put back the stock its lines took and the points, promo, gift
+  // card and meal credit it reserved, and orders_status_history_trigger records the step.
   if (webCard && total > 0 && !split && (payErr || !payment)) {
     console.error('card_payment_insert_failed', { order_id: order.id, detail: payErr?.message ?? null });
     const { error: cancelErr } = await admin.from('orders').update({

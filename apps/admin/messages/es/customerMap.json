@@ -1,0 +1,68 @@
+{
+  "nav": {
+    "customerMap": "Mapa de clientes"
+  },
+  "title": "Mapa de clientes",
+  "subtitle": "De dónde piden tus clientes. Las zonas con menos de 3 clientes se ocultan.",
+  "locked": "El mapa de clientes no está activado para este restaurante.",
+  "accessDenied": {
+    "title": "El mapa de clientes es para dueños y gerentes",
+    "reason": "Tu rol en {branch} no puede ver el mapa de clientes. Pide acceso al dueño o a un administrador si lo necesitas."
+  },
+  "filters": {
+    "period": "Periodo",
+    "days": "Últimos {count} días",
+    "minOrders": "Pedidos",
+    "ordersAtLeast": "{count}+ pedidos",
+    "minSpend": "Gasto",
+    "anySpend": "Cualquier monto",
+    "spendAtLeast": "{amount}+",
+    "segment": "Clientes",
+    "all": "Todos",
+    "new": "Nuevos",
+    "returning": "Recurrentes"
+  },
+  "totals": {
+    "customers": "{count, plural, one {# cliente} other {# clientes}}",
+    "noLocation": "{count} sin dirección (para llevar o en el local)",
+    "hidden": "{count} en zonas con menos de 3 clientes",
+    "far": "{count} lejos (a más de {distance})"
+  },
+  "legend": {
+    "title": "Clientes por zona",
+    "store": "Tu local",
+    "radius": "Zona de entrega ({distance})"
+  },
+  "zones": {
+    "title": "Zonas con más clientes",
+    "name": "Zona {n}",
+    "row": "{count} clientes · {orders} pedidos · {spend}",
+    "empty": "Ninguna zona tiene 3 o más clientes con estos filtros."
+  },
+  "zips": {
+    "title": "Códigos postales principales",
+    "name": "CP {zip}"
+  },
+  "panel": {
+    "titleZone": "Clientes en {name}",
+    "row": "{orders, plural, one {# pedido} other {# pedidos}} · {spend} · último {date}",
+    "unnamed": "Cliente sin nombre",
+    "new": "Nuevo",
+    "consent": "Acepta marketing",
+    "open": "Abrir ficha del cliente",
+    "more": "Se muestran los primeros {count}.",
+    "logged": "Abrir esta lista queda registrado en el registro de actividad.",
+    "tooFew": "Esta zona tiene menos de 3 clientes."
+  },
+  "export": {
+    "button": "Exportar (aceptaron marketing)",
+    "note": "Solo se exportan clientes que aceptaron marketing, y cada exportación queda registrada.",
+    "none": "Nadie en esta zona aceptó marketing."
+  },
+  "noLocation": "Configura la ubicación de la sucursal en Ajustes de la sucursal para ver el mapa.",
+  "noMap": "El mapa no puede cargar aquí. Las listas de abajo siguen funcionando.",
+  "mapLabel": "Mapa de zonas de clientes",
+  "errors": {
+    "generic": "Algo salió mal. Inténtalo de nuevo en un minuto."
+  }
+}

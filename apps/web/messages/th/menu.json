@@ -51,5 +51,14 @@
     "sugar": "น้ำตาล {n} ก.",
     "sodium": "โซเดียม {n} มก."
   },
-  "whatsIncluded": "ในชุดมี"
+  "whatsIncluded": "ในชุดมี",
+  "badge": {
+    "serves": "สำหรับ {n} คน",
+    "min": "ขั้นต่ำ {n}",
+    "lead": "สั่งล่วงหน้า {n} ชม."
+  },
+  "chip": {
+    "catering": "จัดเลี้ยง",
+    "mealPlans": "แพ็กเกจอาหาร"
+  }
 }

@@ -8,6 +8,10 @@
     "loyalty": "Điểm tích lũy và phần thưởng",
     "settings": "Cài đặt và tùy chọn"
   },
+  "rows": {
+    "catering": "Sự kiện đặt tiệc",
+    "mealPlans": "Gói bữa ăn và tín dụng"
+  },
   "home": {
     "welcomeBack": "Chào mừng bạn trở lại",
     "memberAt": "Thành viên {brandName}",

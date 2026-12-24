@@ -36,7 +36,11 @@
       "customerAsked": "Cancelled at your request.",
       "noRider": "No delivery rider was available for this order.",
       "duplicate": "This order was a duplicate of another one.",
-      "checkoutCardFailed": "Your card was not charged, so this order was not placed. You went back to the checkout to pay another way."
+      "checkoutCardFailed": "Your card was not charged, so this order was not placed. You went back to the checkout to pay another way.",
+      "depositUnpaid": "The payment to book this event didn’t arrive in time, so the order was cancelled.",
+      "groupReopened": "The organizer reopened the group order for changes, so this order was cancelled.",
+      "groupPayment": "The payments for this group order didn’t all go through, so it was cancelled.",
+      "groupCancelled": "This group order was cancelled before it went to the kitchen."
     }
   },
   "driver": {

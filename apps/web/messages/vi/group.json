@@ -171,6 +171,7 @@
     "earlyNote": "Hạn chọn món là {date}, sau khi khoản tạm giữ hết hạn, nên phần của bạn sẽ bị trừ vào khoảng {chargeDate}. Nếu bạn rời nhóm sau đó, tiền sẽ được hoàn lại.",
     "holdButton": "Tạm giữ {amount}",
     "owesAbout": "Khoảng {amount}",
+    "owesAboutDelivery": "Khoảng {amount}, cộng thêm phí giao hàng",
     "coveredBy": "{name} trả",
     "state": {
       "none": "Chưa tạm giữ thẻ",

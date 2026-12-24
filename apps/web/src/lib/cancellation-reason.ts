@@ -21,7 +21,11 @@ export type CancellationReasonKey =
   | 'kitchenCannotMake'
   | 'customerAsked'
   | 'noRider'
-  | 'duplicate';
+  | 'duplicate'
+  | 'depositUnpaid'
+  | 'groupReopened'
+  | 'groupPayment'
+  | 'groupCancelled';
 
 /** The stored English sentence, as its writer spells it, and what the diner is told instead. */
 export const KNOWN_CANCELLATION_REASONS: ReadonlyArray<{ stored: string; key: CancellationReasonKey }> = [
@@ -46,6 +50,18 @@ export const KNOWN_CANCELLATION_REASONS: ReadonlyArray<{ stored: string; key: Ca
   { stored: 'Customer asked to cancel', key: 'customerAsked' },
   { stored: 'No rider available', key: 'noRider' },
   { stored: 'Duplicate order', key: 'duplicate' },
+  // A catering event's order: private.cancel_catering writes 'catering_' and who cancelled
+  // (20261223120000_catering.sql). 'system' is its hourly job, for a first payment that never came.
+  { stored: 'catering_customer', key: 'customerAsked' },
+  { stored: 'catering_restaurant', key: 'restaurantCancelled' },
+  { stored: 'catering_system', key: 'depositUnpaid' },
+  // A group order's round: private.cancel_group_round writes 'group_' and why (20261219100000_group_orders_core.sql,
+  // 20261222110000_group_pay_fixes.sql). It never cancels one the kitchen has.
+  { stored: 'group_reopened', key: 'groupReopened' },
+  { stored: 'group_payment', key: 'groupPayment' },
+  { stored: 'group_organizer', key: 'groupCancelled' },
+  { stored: 'group_expired', key: 'groupCancelled' },
+  { stored: 'group_empty', key: 'groupCancelled' },
 ];
 
 const normalize = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();

@@ -171,6 +171,7 @@
     "earlyNote": "Picks close on {date}, after a card hold runs out, so your share is charged around {chargeDate}. If you leave the group after that, it is refunded.",
     "holdButton": "Hold {amount}",
     "owesAbout": "About {amount}",
+    "owesAboutDelivery": "About {amount}, plus delivery",
     "coveredBy": "Covered by {name}",
     "state": {
       "none": "No card hold yet",

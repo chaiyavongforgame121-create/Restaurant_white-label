@@ -57,8 +57,8 @@ export function OrderReceiptButton({
           .from('orders')
           .select(
             `order_number, status, channel, created_at,
-             subtotal, delivery_fee, service_fee, tax_amount, tip_amount,
-             discount_amount, total, customer_name, customer_phone, delivery_address,
+             subtotal, delivery_fee, service_fee, service_charge, tax_amount, tip_amount,
+             discount_amount, meal_credit_amount, total, customer_name, customer_phone, delivery_address,
              order_items(id, item_name, quantity, unit_price, subtotal, modifier_total, notes, modifiers,
                category_position, item_position, created_at),
              payments(method, status),
@@ -95,16 +95,16 @@ export function OrderReceiptButton({
       // payments_staff_read wants payments.view, and PostgREST answers an embed the reader
       // may not see with [] rather than an error — so a kitchen account gets a receipt with
       // no payment line instead of a broken sheet.
-      const payments = (data.payments ?? []) as Array<{ method: string; status: string }>;
+      const payments = data.payments ?? [];
       const settled = payments.find((p) => p.status === 'completed') ?? payments[0];
       setPaymentMethod(settled?.method ?? null);
 
       // tax_invoices is readable only through a staff_members row, so the restaurant's
       // owner sees [] here. The pill falls back to the order number rather than blanking.
-      const invoices = (data.tax_invoices ?? []) as Array<{ invoice_number: string }>;
+      const invoices = data.tax_invoices ?? [];
       setReceiptNumber(invoices[invoices.length - 1]?.invoice_number ?? null);
       // Menu order, category by category, on screen and on the paper printed from it.
-      const read = data as unknown as ReceiptOrder;
+      const read = data as ReceiptOrder;
       setOrder({ ...read, order_items: sortOrderLines(read.order_items ?? []) });
     })();
     return () => {
@@ -307,6 +307,9 @@ function ReceiptCard({
         {n(order.service_fee) > 0 && (
           <Row label={t('receipt.serviceFee')} value={money(n(order.service_fee))} />
         )}
+        {n(order.service_charge ?? 0) > 0 && (
+          <Row label={t('receipt.serviceCharge')} value={money(n(order.service_charge ?? 0))} />
+        )}
         {n(order.discount_amount) > 0 && (
           <Row label={t('receipt.discount')} value={`-${money(n(order.discount_amount))}`} />
         )}
@@ -314,6 +317,9 @@ function ReceiptCard({
           <Row label={t('receipt.salesTax')} value={money(n(order.tax_amount))} />
         )}
         {n(order.tip_amount) > 0 && <Row label={t('receipt.tip')} value={money(n(order.tip_amount))} />}
+        {n(order.meal_credit_amount ?? 0) > 0 && (
+          <Row label={t('receipt.mealCredit')} value={`-${money(n(order.meal_credit_amount ?? 0))}`} />
+        )}
         <div className="my-1 h-px bg-border" />
         <Row label={t('receipt.total', { currency })} value={money(n(order.total))} emphasize />
         {paymentMethod && (
@@ -346,7 +352,7 @@ const fmtRefundDate = (iso: string, intlLocale: string) =>
 
 function Row({ label, value, emphasize }: { label: string; value: string; emphasize?: boolean }) {
   return (
-    <div className={`flex items-center justify-between ${emphasize ? 'text-base font-bold' : ''}`}>
+    <div className={`flex items-center justify-between gap-3 ${emphasize ? 'text-base font-bold' : ''}`}>
       <dt className={emphasize ? '' : 'text-muted-foreground'}>{label}</dt>
       <dd className={`font-display tabular-nums ${emphasize ? 'text-xl text-primary' : ''}`}>
         {value}

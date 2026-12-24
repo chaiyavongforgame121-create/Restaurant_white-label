@@ -986,3 +986,110 @@ export const GROUP_FOOD_CASES: ReadonlyArray<{
     tipCents: 4,
   },
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Meal credit and catering rules (place-order v12.4). The web copies of rateOfCents and
+// mealCreditOf (packages/shared/src/utils/catering.ts and meal-plan.ts) run the same rows.
+
+export const RATE_OF_CENTS_CASES: ReadonlyArray<readonly [cents: number, rate: number, expect: number]> = [
+  [2000, 0.08875, 178],
+  // Half cents a float product loses, so a copy without the 6-decimal step fails here.
+  [200, 0.0725, 15], // 14.5: r2(2 x 0.0725) gives 0.14, and 200 x 0.0725 is 14.499999999999998
+  [5800, 0.0725, 421], // 420.5: 5800 x 0.0725 is 420.49999999999994
+  [2300, 0.055, 127], // 126.5: r2(23 x 0.055) gives 1.26
+  [1005, 0.10, 101],
+  [5, 0.30, 2],
+  [0, 0.0725, 0],
+  [1000, 0.0725, 73],
+  [250, 0.07, 18],
+  [1500, 2.9 / 100, 44], // a percent setting divided by 100: 0.028999999999999998
+  [50, 2.9 / 100, 1],
+  [1234, 1, 1234],
+  [1234, 0, 0],
+];
+
+/** Credit on an order and the total left for card or cash. Amounts in dollars, as place-order holds them. */
+export const MEAL_CREDIT_CASES: ReadonlyArray<{
+  name: string;
+  input: {
+    available: number;
+    taxableBase: number;
+    giftCardCredit: number;
+    tax: number;
+    deliveryFee: number;
+    serviceFee: number;
+    tip: number;
+  };
+  expect: { mealCredit: number; total: number };
+}> = [
+  {
+    name: 'less credit than the bill: all of it is used',
+    input: { available: 10, taxableBase: 24, giftCardCredit: 0, tax: 1.74, deliveryFee: 3.99, serviceFee: 0.72, tip: 4 },
+    expect: { mealCredit: 10, total: 24.45 },
+  },
+  {
+    name: 'capped by the food, tax and delivery: the tip and the card fee stay to pay',
+    input: { available: 100, taxableBase: 24, giftCardCredit: 0, tax: 1.74, deliveryFee: 3.99, serviceFee: 0.72, tip: 4 },
+    expect: { mealCredit: 29.73, total: 4.72 },
+  },
+  {
+    name: 'the gift card goes first, credit covers the rest of the food and the tax',
+    input: { available: 100, taxableBase: 24, giftCardCredit: 5, tax: 1.74, deliveryFee: 0, serviceFee: 0.72, tip: 0 },
+    expect: { mealCredit: 20.74, total: 0.72 },
+  },
+  {
+    name: 'a gift card that covers the food leaves the tax and delivery to the credit',
+    input: { available: 50, taxableBase: 12.4, giftCardCredit: 12.4, tax: 1.24, deliveryFee: 3.99, serviceFee: 0.31, tip: 2 },
+    expect: { mealCredit: 5.23, total: 2.31 },
+  },
+  {
+    name: 'credit for exactly the whole bill: nothing left to pay',
+    input: { available: 19.38, taxableBase: 15.5, giftCardCredit: 0, tax: 1.38, deliveryFee: 2.5, serviceFee: 0, tip: 0 },
+    expect: { mealCredit: 19.38, total: 0 },
+  },
+  {
+    name: 'one cent short',
+    input: { available: 19.37, taxableBase: 15.5, giftCardCredit: 0, tax: 1.38, deliveryFee: 2.5, serviceFee: 0, tip: 0 },
+    expect: { mealCredit: 19.37, total: 0.01 },
+  },
+  {
+    name: 'no credit: the total as before',
+    input: { available: 0, taxableBase: 15.5, giftCardCredit: 0, tax: 1.38, deliveryFee: 2.5, serviceFee: 0, tip: 0 },
+    expect: { mealCredit: 0, total: 19.38 },
+  },
+  {
+    name: 'food discounted to nothing: credit pays the delivery, not the tip',
+    input: { available: 5, taxableBase: 0, giftCardCredit: 0, tax: 0, deliveryFee: 3.99, serviceFee: 0, tip: 2 },
+    expect: { mealCredit: 3.99, total: 2 },
+  },
+  {
+    name: '0.10 + 0.20 is 0.30',
+    input: { available: 1, taxableBase: 0.1, giftCardCredit: 0, tax: 0, deliveryFee: 0.2, serviceFee: 0, tip: 0 },
+    expect: { mealCredit: 0.3, total: 0 },
+  },
+];
+
+const HOUR = 3_600_000;
+const NOW = Date.UTC(2026, 11, 28, 18, 0, 0);
+
+export const CATERING_LINE_CASES: ReadonlyArray<{
+  name: string;
+  quantity: number;
+  item: { min_qty?: number | null; lead_hours?: number | null };
+  /** null: an ASAP order. */
+  serviceAtMs: number | null;
+  nowMs: number;
+  /** The refusal without its item_id. */
+  expect: { error: 'below_min_qty'; min_qty: number } | { error: 'needs_lead_time'; lead_hours: number } | null;
+}> = [
+  { name: 'an ordinary dish (the defaults), ASAP', quantity: 1, item: { min_qty: 1, lead_hours: 0 }, serviceAtMs: null, nowMs: NOW, expect: null },
+  { name: 'a dish read without the columns', quantity: 1, item: {}, serviceAtMs: null, nowMs: NOW, expect: null },
+  { name: 'both columns null', quantity: 1, item: { min_qty: null, lead_hours: null }, serviceAtMs: null, nowMs: NOW, expect: null },
+  { name: 'one under the minimum', quantity: 9, item: { min_qty: 10, lead_hours: 0 }, serviceAtMs: null, nowMs: NOW, expect: { error: 'below_min_qty', min_qty: 10 } },
+  { name: 'exactly the minimum', quantity: 10, item: { min_qty: 10, lead_hours: 0 }, serviceAtMs: null, nowMs: NOW, expect: null },
+  { name: 'ASAP with a lead time', quantity: 1, item: { min_qty: 1, lead_hours: 24 }, serviceAtMs: null, nowMs: NOW, expect: { error: 'needs_lead_time', lead_hours: 24 } },
+  { name: 'scheduled inside the lead time by a second', quantity: 1, item: { min_qty: 1, lead_hours: 24 }, serviceAtMs: NOW + 24 * HOUR - 1000, nowMs: NOW, expect: { error: 'needs_lead_time', lead_hours: 24 } },
+  { name: 'scheduled exactly the lead time ahead', quantity: 1, item: { min_qty: 1, lead_hours: 24 }, serviceAtMs: NOW + 24 * HOUR, nowMs: NOW, expect: null },
+  { name: 'both broken: the minimum is told first', quantity: 2, item: { min_qty: 10, lead_hours: 48 }, serviceAtMs: NOW + HOUR, nowMs: NOW, expect: { error: 'below_min_qty', min_qty: 10 } },
+  { name: 'no lead time: any scheduled time is fine', quantity: 1, item: { min_qty: 1, lead_hours: 0 }, serviceAtMs: NOW - HOUR, nowMs: NOW, expect: null },
+];

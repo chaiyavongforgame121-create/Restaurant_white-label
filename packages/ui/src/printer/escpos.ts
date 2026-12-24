@@ -259,6 +259,8 @@ export interface ReceiptInput {
   subtotal: number;
   deliveryFee?: number;
   serviceFee?: number;
+  /** Catering's service charge, on its own line and worded as not a tip. */
+  serviceCharge?: number;
   /** Money off the food line, printed as a negative. */
   discount?: number;
   /** Sales tax. A US receipt is expected to itemise it, and a TOTAL that sits above the
@@ -266,6 +268,8 @@ export interface ReceiptInput {
    *  reconcile. Zero and undefined both omit the row. */
   taxAmount?: number;
   tipAmount?: number;
+  /** Meal credit spent on the order, already off `total`; printed as a negative. */
+  mealCredit?: number;
   total: number;
   paymentMethod: string;
   cashTendered?: number;
@@ -337,9 +341,11 @@ export function buildReceipt(input: ReceiptInput): Uint8Array {
   b.row('Subtotal', fmtCurrency(input.subtotal, currency));
   if (input.deliveryFee) b.row('Delivery', fmtCurrency(input.deliveryFee, currency));
   if (input.serviceFee) b.row('Service', fmtCurrency(input.serviceFee, currency));
+  if (input.serviceCharge) b.row('Service charge (not a tip)', fmtCurrency(input.serviceCharge, currency));
   if (input.discount) b.row('Discount', `-${fmtCurrency(input.discount, currency)}`);
   if (input.taxAmount) b.row('Sales tax', fmtCurrency(input.taxAmount, currency));
   if (input.tipAmount) b.row('Tip', fmtCurrency(input.tipAmount, currency));
+  if (input.mealCredit) b.row('Meal credit', `-${fmtCurrency(input.mealCredit, currency)}`);
   // 'wide' doubles each character, so the row is padded to half the paper or it wraps.
   b.bold(true).size('wide').row('TOTAL', fmtCurrency(input.total, currency), 21).size('normal').bold(false);
   b.row('Paid via', receiptPaymentLabel(input.paymentMethod));

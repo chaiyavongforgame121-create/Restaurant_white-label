@@ -54,6 +54,8 @@ export interface FeedCategory {
   id: string;
   name: string;
   name_translations: unknown;
+  /** 'catering' plays only on a board that names the category; missing in a feed saved before 2026-12-25. */
+  menu_scope?: string | null;
 }
 
 export interface FeedItem {
@@ -145,7 +147,7 @@ function parseCategory(v: unknown): FeedCategory | null {
   if (!isObj(v)) return null;
   const id = str(v.id);
   const name = str(v.name);
-  return id && name !== null ? { id, name, name_translations: v.name_translations } : null;
+  return id && name !== null ? { id, name, name_translations: v.name_translations, menu_scope: str(v.menu_scope) } : null;
 }
 
 function parseItem(v: unknown): FeedItem | null {
@@ -333,7 +335,7 @@ export function buildFrames(feed: OnFeed, now: number, offline: boolean): Frame[
       const ids = Array.isArray(c.category_ids) ? c.category_ids.filter((x) => typeof x === 'string') : [];
       const all = feed.menu?.categories ?? [];
       // A deleted category's id matches nothing, so a board of only deleted ones has no pages.
-      const categories = ids.length ? all.filter((cat) => ids.includes(cat.id)) : all;
+      const categories = all.filter((cat) => (ids.length ? ids.includes(cat.id) : cat.menu_scope !== 'catering'));
       const pages = boardPages(categories, feed.menu?.items ?? [], boardOptions(c, feed.screen.orientation));
       pages.forEach((page, i) => frames.push({ key: `${slide.id}:${i}`, kind: 'menu_board', slide, page, durationMs }));
     } else if (slide.kind === 'youtube') {

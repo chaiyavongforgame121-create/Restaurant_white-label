@@ -1,0 +1,68 @@
+{
+  "nav": {
+    "customerMap": "Customer map"
+  },
+  "title": "Customer map",
+  "subtitle": "Where your customers order from. Areas with fewer than 3 customers are hidden.",
+  "locked": "The customer map is not on for this restaurant.",
+  "accessDenied": {
+    "title": "The customer map is for owners and managers",
+    "reason": "Your role at {branch} can't see the customer map. Ask the owner or an admin if you need to."
+  },
+  "filters": {
+    "period": "Period",
+    "days": "Last {count} days",
+    "minOrders": "Orders",
+    "ordersAtLeast": "{count}+ orders",
+    "minSpend": "Spent",
+    "anySpend": "Any amount",
+    "spendAtLeast": "{amount}+",
+    "segment": "Customers",
+    "all": "All",
+    "new": "New",
+    "returning": "Returning"
+  },
+  "totals": {
+    "customers": "{count, plural, one {# customer} other {# customers}}",
+    "noLocation": "{count} with no address (pickup or dine-in)",
+    "hidden": "{count} in areas with fewer than 3 customers",
+    "far": "{count} far away (over {distance})"
+  },
+  "legend": {
+    "title": "Customers per area",
+    "store": "Your store",
+    "radius": "Delivery area ({distance})"
+  },
+  "zones": {
+    "title": "Busiest areas",
+    "name": "Area {n}",
+    "row": "{count} customers · {orders} orders · {spend}",
+    "empty": "No area has 3 or more customers for these filters."
+  },
+  "zips": {
+    "title": "Top ZIP codes",
+    "name": "ZIP {zip}"
+  },
+  "panel": {
+    "titleZone": "Customers in {name}",
+    "row": "{orders, plural, one {# order} other {# orders}} · {spend} · last {date}",
+    "unnamed": "Customer without a name",
+    "new": "New",
+    "consent": "Agreed to marketing",
+    "open": "Open customer card",
+    "more": "Showing the first {count}.",
+    "logged": "Opening this list is recorded in the activity log.",
+    "tooFew": "This area has fewer than 3 customers."
+  },
+  "export": {
+    "button": "Export (agreed to marketing)",
+    "note": "Only customers who agreed to marketing are exported, and each export is recorded.",
+    "none": "No one in this area agreed to marketing."
+  },
+  "noLocation": "Set the branch location in Branch settings to see the map.",
+  "noMap": "The map can't load here. The lists below still work.",
+  "mapLabel": "Map of customer areas",
+  "errors": {
+    "generic": "Something went wrong. Try again in a minute."
+  }
+}

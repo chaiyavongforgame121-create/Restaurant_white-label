@@ -11,6 +11,7 @@ import {
 } from '@favornoms/shared';
 import { Badge, Card } from '@favornoms/ui';
 import { PlatformAccessDenied, PlatformNav } from '../_components/platform-nav';
+import { AiCosts } from './_components/ai-costs';
 
 // Plan codes with a name in platform.plans.*.
 const PLAN_LABELS = new Set(['base', 'trial', 'none']);
@@ -277,6 +278,8 @@ export default async function PlatformReportsPage() {
           </table>
         </div>
       </Card>
+
+      <AiCosts />
     </div>
   );
 }

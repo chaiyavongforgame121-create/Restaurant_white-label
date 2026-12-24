@@ -1,0 +1,152 @@
+{
+  "nav": {
+    "insights": "Trợ lý phân tích AI"
+  },
+  "title": "Trợ lý phân tích AI",
+  "subtitle": "Báo cáo mỗi thứ Hai và ngày 1: điều gì đã thay đổi và nên thử gì tiếp.",
+  "locked": "Trợ lý phân tích AI chưa được bật cho nhà hàng này.",
+  "accessDenied": {
+    "title": "Báo cáo dành cho chủ và quản lý",
+    "reason": "Vai trò của bạn tại {branch} không xem được báo cáo. Hãy hỏi chủ hoặc quản trị viên nếu cần."
+  },
+  "empty": {
+    "title": "Chưa có báo cáo",
+    "body": "Báo cáo đầu tiên sẽ có sau vài phút, sau đó vào 7 giờ sáng mỗi thứ Hai."
+  },
+  "picker": "Chọn báo cáo",
+  "period": {
+    "week": "Tuần {from} – {to}"
+  },
+  "kind": {
+    "week": "Hằng tuần",
+    "month": "Hằng tháng"
+  },
+  "asOf": "Số liệu tính đến {date}",
+  "status": {
+    "generating": "Đang viết…",
+    "numbersOnly": "Chỉ có số liệu",
+    "sample": "Văn bản mẫu – chưa kết nối AI",
+    "failed": "Không tạo được báo cáo này."
+  },
+  "reason": {
+    "thin_data": "Kỳ này có dưới 10 đơn nên báo cáo chỉ có số liệu.",
+    "ai": "Lần này AI không trả lời được. Số liệu ở bên dưới.",
+    "ai_cap": "Chi nhánh đã dùng hết lượt AI của tháng. Số liệu ở bên dưới."
+  },
+  "vsPrev": "{change} so với kỳ trước",
+  "lastYear": "Cùng kỳ năm ngoái: {value}",
+  "minutes": "{n} phút",
+  "sections": {
+    "wentWell": "Điều làm tốt",
+    "watch": "Cần để ý",
+    "results": "Có hiệu quả không?",
+    "actions": "Nên thử tiếp",
+    "numbers": "Số liệu"
+  },
+  "table": {
+    "thisPeriod": "Kỳ này",
+    "previous": "Kỳ trước",
+    "change": "Thay đổi",
+    "dayparts": "Doanh thu theo khung giờ",
+    "items": "Món bán chạy",
+    "channels": "Cách khách đặt",
+    "customers": "Khách hàng",
+    "promos": "Khuyến mãi",
+    "delivery": "Giao hàng",
+    "links": "Liên kết theo dõi",
+    "rising": "Đang tăng",
+    "falling": "Đang giảm"
+  },
+  "metric": {
+    "net_sales": "Doanh thu thuần",
+    "gross_sales": "Doanh thu gộp",
+    "discounts": "Giảm giá",
+    "refunds": "Hoàn tiền",
+    "orders": "Đơn hàng",
+    "avg_order": "Giá trị đơn trung bình",
+    "cancelled": "Đơn bị hủy",
+    "cancel_rate": "Tỷ lệ hủy",
+    "customers": "Khách hàng",
+    "new_customers": "Khách mới",
+    "returning_customers": "Khách quay lại",
+    "guest_orders": "Đơn không có tài khoản",
+    "deliveries": "Lượt giao",
+    "avg_delivery_min": "Từ lúc đặt đến khi giao",
+    "ch_delivery": "Giao hàng",
+    "ch_pickup": "Tự đến lấy",
+    "ch_dine_in": "Ăn tại chỗ",
+    "src_online": "Đặt online",
+    "src_counter": "Đặt tại quầy",
+    "promo_orders": "Đơn dùng khuyến mãi",
+    "promo_discount": "Giảm giá khuyến mãi",
+    "promo_sales": "Doanh thu có khuyến mãi",
+    "link_clicks": "Lượt nhấp liên kết",
+    "link_orders": "Đơn từ liên kết",
+    "link_sales": "Doanh thu từ liên kết"
+  },
+  "daypart": {
+    "morning": "Sáng (6–11 giờ)",
+    "lunch": "Trưa (11–14 giờ)",
+    "afternoon": "Chiều (14–17 giờ)",
+    "dinner": "Tối (17–21 giờ)",
+    "late": "Khuya (21–6 giờ)"
+  },
+  "verdict": {
+    "improved": "Tốt hơn",
+    "flat": "Gần như không đổi",
+    "worse": "Kém hơn",
+    "unknown": "Chưa đủ dữ liệu"
+  },
+  "outcomeLine": "{metric}: {before} → {after}",
+  "action": {
+    "kind": {
+      "promo_percent": "Chạy khuyến mãi giảm theo phần trăm",
+      "free_delivery": "Miễn phí giao hàng",
+      "happy_hour": "Thêm giờ vàng vào khung giờ vắng",
+      "tracked_link_post": "Đăng mạng xã hội kèm liên kết theo dõi",
+      "feature_item": "Làm nổi bật một món",
+      "price_review": "Xem lại giá",
+      "slow_hours_review": "Xem lại giờ vắng khách",
+      "reengage_customers": "Mời khách cũ quay lại"
+    },
+    "createDraft": "Tạo bản nháp",
+    "noDraftRight": "Chỉ người quản lý khuyến mãi mới tạo được bản nháp.",
+    "drafted": {
+      "promo": "Đã lưu bản nháp khuyến mãi {code}, đang tắt.",
+      "happyHour": "Đã lưu bản nháp giờ vàng, đang tắt.",
+      "link": "Liên kết theo dõi đã sẵn sàng để sao chép."
+    },
+    "openPromos": "Mở Khuyến mãi",
+    "openHappyHours": "Mở Giờ vàng",
+    "copyLink": "Sao chép liên kết",
+    "copied": "Đã sao chép",
+    "markDone": "Tôi đã làm",
+    "dismiss": "Không phù hợp",
+    "undo": "Hoàn tác",
+    "doneOn": "Đã làm ngày {date}. Báo cáo sau sẽ cho biết có hiệu quả không.",
+    "dismissed": "Đã ẩn. Lần sau sẽ không gợi ý việc này.",
+    "expired": "Chưa làm"
+  },
+  "askAgain": "Hỏi lại",
+  "askAgainLeft": "Còn {count} lần trong tháng",
+  "askAgainWorking": "Đang viết bản mới…",
+  "errors": {
+    "regenCap": "Bạn đã dùng hết 3 lượt hỏi của tháng này.",
+    "busy": "Báo cáo này đang được viết.",
+    "generic": "Đã xảy ra lỗi. Hãy thử lại sau một phút."
+  },
+  "notify": {
+    "label": "Gửi cho tôi các báo cáo này (ứng dụng và email)"
+  },
+  "privacy": "AI chỉ thấy số tổng của chi nhánh này, không bao giờ thấy tên, số điện thoại, email hay địa chỉ.",
+  "platform": {
+    "title": "Chi phí AI theo nhà hàng",
+    "restaurant": "Nhà hàng",
+    "month": "Tháng",
+    "analyst": "Trợ lý phân tích AI",
+    "menuImport": "Nhập thực đơn bằng AI",
+    "calls": "{count} lượt gọi",
+    "total": "Tổng",
+    "empty": "Chưa có lượt dùng AI."
+  }
+}

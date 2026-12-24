@@ -557,6 +557,64 @@ describe('keys and tokens', () => {
     expect(refundDueIdempotencyKey('p1', 240)).toBe('favornoms-refund-due:p1:240');
     expect(customerIdempotencyKey('u1', 'acct_1')).toBe('favornoms-cus:u1:acct_1');
   });
+
+  // Two $10 meal skips on one term payment (wave 4 §7.4), through the worker's own step.
+  it('refundDue: a second equal due gets its own key, a run cut short keeps its key', async () => {
+    // A variable path: tsc must not follow it into the function's jsr: import.
+    const path: string = '../../../../supabase/functions/_shared/stripe-payments';
+    const { newBudget, refundDue } = await import(/* @vite-ignore */ path);
+    const row: Record<string, unknown> = {
+      id: '00000000-0000-4000-8000-000000000001',
+      branch_id: '00000000-0000-4000-8000-000000000002',
+      gateway_charge_id: 'pi_3Meal',
+      gateway_metadata: { stripe_account: 'acct_1Meal' },
+      refund_due: 10,
+    };
+    // Every filter matches the one row; update() writes it.
+    const table = () => {
+      let patch: object | null = null;
+      let one = false;
+      const query: unknown = new Proxy({}, {
+        get: (_, method) => (arg: unknown) => {
+          if (method === 'update') patch = arg as object;
+          if (method === 'maybeSingle') one = true;
+          if (method !== 'then') return query;
+          if (patch) Object.assign(row, patch);
+          const data = structuredClone(row);
+          return (arg as (r: unknown) => void)({ data: one ? data : [data], error: null });
+        },
+      });
+      return query;
+    };
+    const keys: string[] = [];
+    let recorded = true;
+    const deps = {
+      admin: { from: table, rpc: async () => (recorded ? { data: { ok: true }, error: null } : { data: null, error: { message: 'timeout' } }) },
+      secretKey: 'sk_test_x',
+      call: async (_key: string, _method: string, _path: string, o: { idempotencyKey: string }) => {
+        keys.push(o.idempotencyKey);
+        return { ok: true, status: 200, data: { id: 're_1' } };
+      },
+      nowMs: () => 0,
+      mode: 'stub',
+    };
+    const run = () => refundDue(deps, newBudget(0));
+
+    await run();
+    expect(row.refund_due).toBeNull();
+    row.refund_due = 10;
+    recorded = false; // Stripe refunded, the run died before the due was cleared
+    await run();
+    expect(row.refund_due).toBe(10);
+    recorded = true;
+    await run();
+    expect(row.refund_due).toBeNull();
+
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+    // The import is transformed inside the test: over the default 5 s on a busy machine.
+  }, 30_000);
   it('isPayLinkToken: 43 base64url characters only', () => {
     const ok = 'Abc_-0123456789abcdefghijklmnopqrstuvwxyzAB';
     expect(ok).toHaveLength(43);

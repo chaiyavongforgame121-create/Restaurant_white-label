@@ -7,7 +7,7 @@ type Cart = typeof CartModule;
 const B1 = 'branch-1';
 const B2 = 'branch-2';
 
-const item = (branchId: string, id = 'item-1', price = 75) =>
+const item = (branchId: string, id = 'item-1', price = 75, minQty?: number) =>
   ({
     id,
     branchId,
@@ -24,6 +24,7 @@ const item = (branchId: string, id = 'item-1', price = 75) =>
     prepTimeMinutes: 0,
     calories: 0,
     isActive: true,
+    minQty,
   }) as never;
 
 const combo = (branchId: string, comboId = 'combo-1') => ({
@@ -130,6 +131,42 @@ describe('cart store (one branch)', () => {
     expect(store.getState().lines[0]?.quantity).toBe(99);
     store.getState().setQuantity(lineId, 0);
     expect(store.getState().lines).toHaveLength(0);
+  });
+
+  it('setQuantity never leaves a line under its dish minimum, nor above 99', () => {
+    const s = cart.getCartStore(B1).getState();
+    const lines = () => cart.getCartStore(B1).getState().lines;
+    s.add(item(B1, 'item-1', 75, 5), 6);
+    const id = lines()[0]!.id;
+    s.setQuantity(id, 5);
+    expect(lines()[0]?.quantity).toBe(5);
+    s.setQuantity(id, 120);
+    expect(lines()[0]?.quantity).toBe(99);
+    s.setQuantity(id, 5);
+    s.setQuantity(id, 4);
+    expect(lines()).toEqual([]);
+  });
+
+  it('a step up on a line under a raised minimum goes to the minimum, a step down takes it out', () => {
+    const store = cart.getCartStore(B1);
+    const s = store.getState();
+    s.add(item(B1), 2);
+    const id = store.getState().lines[0]!.id;
+    // The minimum moves no price, so the cart says nothing about it.
+    expect(s.reprice(new Map([['item-1', { price: 75, available: true, minQty: 5 }]]))).toEqual({ changed: 0, removed: 0 });
+    expect(store.getState().lines[0]).toMatchObject({ quantity: 2, minQty: 5 });
+    s.setQuantity(id, 3);
+    expect(store.getState().lines[0]?.quantity).toBe(5);
+    store.setState({ lines: [{ ...store.getState().lines[0]!, quantity: 2 }] });
+    s.setQuantity(id, 1);
+    expect(store.getState().lines).toEqual([]);
+  });
+
+  it('an add that does not know the minimum (Order again) leaves the line its own', () => {
+    const store = cart.getCartStore(B1);
+    store.getState().add(item(B1, 'item-1', 75, 5), 5);
+    store.getState().add(item(B1), 1);
+    expect(store.getState().lines).toMatchObject([{ quantity: 6, minQty: 5 }]);
   });
 
   it('remove drops the line', () => {

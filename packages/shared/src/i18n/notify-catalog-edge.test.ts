@@ -156,14 +156,17 @@ describe('notify catalog', () => {
 });
 
 describe('notifyLink', () => {
-  it('staff templates open the branch in admin (inventory for low stock)', () => {
+  it('staff templates open the branch in admin, on the page of their area', () => {
     expect(STAFF).toEqual(
       expect.arrayContaining(['delivery_failed_at_door', 'delivery_returned', 'dispatch_failed', 'low_stock', 'order_released']),
     );
+    const PAGES: Array<[RegExp, string]> = [
+      [/^low_stock$/, 'inventory'], [/^insights_/, 'insights'], [/^catering_/, 'catering'], [/^meal_plan_/, 'meal-plans'],
+    ];
     for (const template of STAFF) {
       const link = notifyLink(template, { order_path: '/r/x/orders/1' }, BRANCH);
       expect(link.app).toBe('admin');
-      expect(link.path).toBe(`/b/${BRANCH}/${template === 'low_stock' ? 'inventory' : 'orders'}`);
+      expect(link.path.split('?')[0], template).toBe(`/b/${BRANCH}/${PAGES.find(([re]) => re.test(template))?.[1] ?? 'orders'}`);
       expect(notifyLink(template, {}, null)).toEqual({ app: 'admin', path: '/' });
     }
   });
@@ -235,6 +238,35 @@ describe('notifyLink', () => {
     }
     // A wave 3 group template not in CATALOG yet still opens the group, never '/'.
     expect(notifyLink('group_order_hold_renew', { storefront_path: '/r/g', group_rel: share }, null).path).toBe(`/r/g${share}`);
+  });
+
+  it('wave 4: insights, catering and meal plan messages render and open their own page', () => {
+    const id = '3f0e8a52-7d1c-4a8e-9a8f-0b1c2d3e4f50';
+    const vars = { storefront_path: '/r/g', quote_id: id, subscription_id: id, branch_name: 'X', plan_name: 'Lunch 5' };
+    expect(renderNotification('insights_weekly_ready', { branch_name: 'X' }, 'th', 'b1')).toMatchObject({
+      title: 'รายงานประจำสัปดาห์พร้อมแล้ว',
+      link: { app: 'admin', path: '/b/b1/insights' },
+    });
+    expect(renderNotification('catering_confirmed', vars, 'es', BRANCH)).toMatchObject({
+      title: 'Tu evento está reservado',
+      cta: 'Abrir',
+      link: { app: 'web', path: `/r/g/catering/${id}` },
+    });
+    expect(notifyLink('catering_request_received', vars, BRANCH)).toEqual({ app: 'admin', path: `/b/${BRANCH}/catering/${id}` });
+    expect(renderNotification('meal_plan_paused', vars, 'vi', BRANCH)).toMatchObject({
+      body: 'Lunch 5 đang tạm dừng. Tiếp tục khi bạn sẵn sàng.',
+      link: { app: 'web', path: `/r/g/account/meal-plans/${id}` },
+    });
+    expect(notifyLink('meal_plan_order_failed', vars, BRANCH)).toEqual({ app: 'admin', path: `/b/${BRANCH}/meal-plans?tab=days` });
+  });
+
+  it('a meal plan cancelled with no money back does not speak of a refund', () => {
+    const body = (vars: Record<string, unknown>, locale: 'en' | 'th') =>
+      renderNotification('meal_plan_cancelled', { plan_name: 'Lunch 5', ...vars }, locale).body;
+    expect(body({ total: '$20.00', refund_kind: 'credit' }, 'en')).toBe('Lunch 5 is cancelled. Remaining days: $20.00 back as credit.');
+    // The worker drops a total that is not above 0.
+    expect(body({ total: undefined, refund_kind: 'credit' }, 'en')).toBe('Lunch 5 is cancelled.');
+    expect(body({}, 'th')).toBe('Lunch 5 ถูกยกเลิก');
   });
 
   it('every path is local (starts with "/") outside a promo https link', () => {

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import { hasFeature } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { PageAccessDenied } from '@/components/page-access-denied';
 import { ModifiersManager } from './_components/modifiers-manager';
@@ -16,8 +17,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ModifiersPage({ params }: Props) {
   const { branchId } = await params;
   // The same gate as the menu itself: option groups are menu editing.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/menu/modifiers`);
+  const { supabase, branch, can, subscription } = await getBranchAccess(branchId, `/b/${branchId}/menu/modifiers`);
   if (!can('menu.manage')) return <PageAccessDenied area="menu" branchName={branch.name} />;
+  const catering = hasFeature(subscription.entitlements, 'catering');
   const [{ data: groups }, { data: menuItems }] = await Promise.all([
     supabase
       .from('modifier_groups')
@@ -25,6 +27,7 @@ export default async function ModifiersPage({ params }: Props) {
         `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
          kind, free_quantity,
          modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+           ${catering ? 'serves,' : ''}
            modifier_option_rules(id, target_group_id, effect, min_select, max_select))`,
       )
       .eq('branch_id', branchId)
@@ -46,6 +49,7 @@ export default async function ModifiersPage({ params }: Props) {
       branchId={branchId}
       initialGroups={(groups ?? []) as never[]}
       menuItems={(menuItems ?? []) as never[]}
+      catering={catering}
     />
   );
 }

@@ -27,9 +27,13 @@ export default async function CheckoutPage({ params }: Props) {
   // opening hours, or pickup's own hours while "Set pickup hours" is on), though a pickup booked for
   // later may still be taken (scheduleDelivery.canSchedulePickup). An ASAP delivery keeps delivery's
   // own hours (scheduleDelivery.deliveryOpenNow). Either may lie outside opening hours.
-  const [{ data: taxRow }, scheduleDelivery] = await Promise.all([
+  const [{ data: taxRow }, scheduleDelivery, { data: mealCredit }] = await Promise.all([
     supabase.from('branches').select('sales_tax_rate').eq('id', tenant.branch.id).maybeSingle(),
     resolveScheduleDelivery(supabase, tenant.branch.id, status),
+    // Asked only where meal plans are on, so every other branch makes the requests it always did.
+    status.features?.meal_plans === true
+      ? supabase.rpc('my_meal_credit_available', { p_branch_id: tenant.branch.id })
+      : { data: null },
   ]);
   const base = storefrontBase(tenant);
   const geo = tenant.branch.geoLocation;
@@ -115,6 +119,8 @@ export default async function CheckoutPage({ params }: Props) {
         schedulePolicy={scheduleDelivery.policy ?? null}
         // The tenant reads missing coordinates as 0,0; that is "unknown" here, not the Gulf of Guinea.
         branchGeo={geo.lat || geo.lng ? { lat: Number(geo.lat), lng: Number(geo.lng) } : null}
+        // A failed read is 0: no switch, and the order is placed without credit.
+        mealCreditAvailable={Number(mealCredit ?? 0)}
       />
     </>
   );

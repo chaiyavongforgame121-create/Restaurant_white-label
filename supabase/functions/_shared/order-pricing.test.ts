@@ -9,12 +9,15 @@
 // group person into the key. The v12.3 split tests price a group order as index.ts does and split it
 // with ./money-split.ts (group-orders' settlement): the shares must add up to the order to the cent.
 import {
+  CATERING_LINE_CASES,
   CONSOLIDATION_CASES,
   GROUP_CONSOLIDATION_CASES,
   GROUP_FOOD_CASES,
   LINE_TOTAL_CASES,
+  MEAL_CREDIT_CASES,
   ORDER_PRICING_CASES,
   PICKS_OF_CASES,
+  RATE_OF_CENTS_CASES,
   SPLIT_PLAN_CASES,
   SUM_MONEY_CASES,
   TOTALS_CASES,
@@ -23,6 +26,7 @@ import {
 import {
   activeGroups,
   cardServiceFeeOf,
+  cateringLineRefusal,
   checkSelection,
   consolidateLines,
   type CoreGroup,
@@ -32,6 +36,7 @@ import {
   giftCardCreditOf,
   lineKey,
   lineTotal,
+  mealCreditOf,
   orderMoneyCents,
   type OrderItemLine,
   orderTotalOf,
@@ -39,6 +44,7 @@ import {
   picksOf,
   priceSelection,
   r2,
+  rateOfCents,
   roundHalfUp,
   selectionDelta,
   splitPlanOf,
@@ -717,3 +723,56 @@ Deno.test('v12.3 split: 3000 generated group orders split to their total and tip
     eq(total(owed.map((o) => o.cents)), answer.money.total_cents, `${what} owed`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// v12.4: meal credit and catering rules.
+
+for (const [cents, rate, expected] of RATE_OF_CENTS_CASES) {
+  Deno.test(`rateOfCents(${cents}, ${rate}) = ${expected}`, () => eq(rateOfCents(cents, rate), expected));
+}
+
+Deno.test('rateOfCents: 2000 generated amounts match an integer-only reference, half cents included', () => {
+  const rand = rng(20261225);
+  let halves = 0;
+  for (let i = 0; i < 2000; i++) {
+    const c = Math.floor(rand() * 1_000_000);
+    // Every other rate is a multiple of 0.5%, where half cents are common.
+    const ppm = i % 2 === 0 ? Math.floor(rand() * 300_001) : 5000 * Math.floor(rand() * 61);
+    const n = BigInt(c) * BigInt(ppm);
+    if (n % 1_000_000n === 500_000n) halves += 1;
+    eq(rateOfCents(c, ppm / 1e6), Number((2n * n + 1_000_000n) / 2_000_000n), `#${i} ${c} x ${ppm} ppm`);
+  }
+  if (halves < 10) throw new Error(`only ${halves} half cents generated`);
+});
+
+for (const c of MEAL_CREDIT_CASES) {
+  Deno.test(`meal credit: ${c.name}`, () => {
+    const { available, taxableBase, giftCardCredit, tax, deliveryFee, serviceFee, tip } = c.input;
+    const mealCredit = mealCreditOf(available, taxableBase, giftCardCredit, tax, deliveryFee);
+    const orderTotal = orderTotalOf({ taxableBase, deliveryFee, serviceFee, tip, tax, giftCardCredit, mealCredit });
+    same({ mealCredit, total: orderTotal }, c.expect);
+  });
+}
+
+Deno.test('meal credit: 5000 generated orders, credit + total is the bill to the cent and tip and fee are never covered', () => {
+  const rand = rng(1225);
+  const upTo = (dollars: number) => Math.floor(rand() * dollars * 100);
+  for (let i = 0; i < 5000; i++) {
+    const [base, tax, delivery, fee, tip] = [upTo(300), upTo(30), upTo(12), upTo(9), upTo(15)] as const;
+    const gift = rand() < 0.6 ? 0 : Math.min(upTo(200), base);
+    const available = upTo(400);
+    const credit = Math.min(available, base - gift + tax + delivery);
+    const mealCredit = mealCreditOf(available / 100, base / 100, gift / 100, tax / 100, delivery / 100);
+    eq(mealCredit, credit / 100, `credit #${i}`);
+    const order = { taxableBase: base / 100, deliveryFee: delivery / 100, serviceFee: fee / 100, tip: tip / 100, tax: tax / 100, giftCardCredit: gift / 100 };
+    eq(orderTotalOf({ ...order, mealCredit }), (base + delivery + fee + tip + tax - gift - credit) / 100, `total #${i}`);
+    eq(orderTotalOf({ ...order, mealCredit: 0 }), orderTotalOf(order), `no credit #${i}`);
+  }
+});
+
+for (const c of CATERING_LINE_CASES) {
+  Deno.test(`cateringLineRefusal: ${c.name}`, () => {
+    const got = cateringLineRefusal({ item_id: 'd1', quantity: c.quantity }, c.item, c.serviceAtMs, c.nowMs);
+    same(got, c.expect && { ...c.expect, item_id: 'd1' });
+  });
+}

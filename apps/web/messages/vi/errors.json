@@ -50,6 +50,8 @@
     "signInToOrder": "Vui lòng đăng nhập để đặt hàng.",
     "emptyOrder": "Giỏ hàng đang trống. Hãy thêm món trước khi đặt hàng.",
     "quantityTooHigh": "Một món trong giỏ vượt quá giới hạn 99 phần mỗi đơn. Hãy giảm số lượng rồi thử lại.",
+    "belowMinQty": "Một món trong giỏ chưa đủ số lượng tối thiểu. Hãy tăng số lượng rồi thử lại.",
+    "needsLeadTime": "Một món trong giỏ cần đặt trước lâu hơn. Hãy chọn giờ muộn hơn rồi thử lại.",
     "phoneRequired": "Vui lòng thêm số điện thoại để nhà hàng có thể liên hệ với bạn.",
     "addressRequired": "Vui lòng thêm địa chỉ giao hàng.",
     "cardNotConfigured": "Nhà hàng này hiện chưa thể nhận thanh toán thẻ trực tuyến. Vui lòng chọn cách thanh toán khác.",

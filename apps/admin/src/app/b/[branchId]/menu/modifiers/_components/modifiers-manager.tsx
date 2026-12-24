@@ -22,6 +22,7 @@ import {
   type OptionRuleRow,
   type RuleGroup,
 } from '../../_components/modifier-v2-fields';
+import { OptionServesField } from '../../_components/catering-item-fields';
 import { groupUsage, linkChanges, namePreview, stillLinkable, type GroupLink } from './modifier-usage';
 
 interface Option {
@@ -34,6 +35,8 @@ interface Option {
   /** Breaks position ties the way the storefront does. */
   created_at?: string | null;
   max_quantity?: number;
+  /** People one size feeds. Read only with catering on. */
+  serves?: number | null;
   modifier_option_rules?: OptionRuleRow[];
 }
 
@@ -62,6 +65,8 @@ interface Props {
   branchId: string;
   initialGroups: Group[];
   menuItems: MenuItem[];
+  /** The restaurant has catering: a size then says how many people it feeds. */
+  catering: boolean;
 }
 
 type DbErrorKey =
@@ -102,7 +107,7 @@ function asDbError(err: unknown): { code?: string; message?: string } {
   return err && typeof err === 'object' ? (err as { code?: string; message?: string }) : { message: String(err) };
 }
 
-export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) {
+export function ModifiersManager({ branchId, initialGroups, menuItems, catering }: Props) {
   const t = useTranslations('menuExtras');
   const router = useRouter();
   const confirm = useConfirm();
@@ -139,6 +144,7 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
           `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
            kind, free_quantity,
            modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+             ${catering ? 'serves,' : ''}
              modifier_option_rules(id, target_group_id, effect, min_select, max_select))`,
         )
         .eq('branch_id', branchId)
@@ -595,6 +601,12 @@ export function ModifiersManager({ branchId, initialGroups, menuItems }: Props) 
                                     group={g}
                                     onChange={(maxQuantity) => updateOption(opt.id, { max_quantity: maxQuantity })}
                                   />
+                                  {g.kind === 'size' && opt.serves !== undefined && (
+                                    <OptionServesField
+                                      value={opt.serves}
+                                      onSave={(serves) => void updateOption(opt.id, { serves })}
+                                    />
+                                  )}
                                   <OptionRulesEditor
                                     option={{ rules: opt.modifier_option_rules }}
                                     groupId={g.id}

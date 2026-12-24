@@ -163,12 +163,18 @@ export function CartView({ branchId, storefrontVersion }: Props) {
                               up to the Subtotal below to the cent. */}
                           {formatCurrency(cartLineTotal(line))}
                         </span>
-                        <QuantityStepper
-                          value={line.quantity}
-                          onChange={(q) => setQuantity(line.id, q)}
-                          min={0}
-                          size="sm"
-                        />
+                        <div className="flex items-center gap-2">
+                          {/* Says why the line goes when it is stepped below this. */}
+                          {(line.minQty ?? 1) > 1 && (
+                            <span className="text-xs text-muted-foreground">{t('menu.badge.min', { n: line.minQty! })}</span>
+                          )}
+                          <QuantityStepper
+                            value={line.quantity}
+                            onChange={(q) => setQuantity(line.id, q)}
+                            min={0}
+                            size="sm"
+                          />
+                        </div>
                       </div>
                       <input
                         type="text"

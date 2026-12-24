@@ -40,6 +40,10 @@ export type Capability =
   | 'promos.manage'
   | 'promos.apply'
   | 'customers.view'
+  /** The customer map: counts per area, and the people of an area of 3 or more. */
+  | 'customers.map'
+  /** Export an area's customers who agreed to marketing (owner and admin only). */
+  | 'customers.export'
   | 'loyalty.manage'
   | 'payments.view'
   | 'payments.decide'

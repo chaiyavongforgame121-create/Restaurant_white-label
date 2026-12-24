@@ -1,3 +1,4 @@
+import { hasFeature } from '@favornoms/shared';
 import { listCategories, listKitchenStations, listMenuItems } from '@favornoms/database/queries';
 import { getBranchAccess } from '@/lib/capabilities';
 import { PageAccessDenied } from '@/components/page-access-denied';
@@ -12,7 +13,7 @@ export default async function MenuPage({ params }: Props) {
   const { branchId } = await params;
   // Only the sidebar used to gate the menu editor; a cashier holds backoffice.access now and
   // would have opened it by URL, with every save refused by RLS.
-  const { supabase, branch, can } = await getBranchAccess(branchId, `/b/${branchId}/menu`);
+  const { supabase, branch, can, subscription } = await getBranchAccess(branchId, `/b/${branchId}/menu`);
   if (!can('menu.manage')) return <PageAccessDenied area="menu" branchName={branch.name} />;
   // listMenuItems reduces track_stock/stock_quantity to a single `outOfStock` boolean,
   // which is all the storefront needs but leaves the merchant grid unable to say what
@@ -58,6 +59,7 @@ export default async function MenuPage({ params }: Props) {
       timezone={detail.data?.timezone ?? 'America/New_York'}
       currency={typeof settings.currency === 'string' && settings.currency ? settings.currency : 'USD'}
       favoriteCounts={favoriteCounts}
+      catering={hasFeature(subscription.entitlements, 'catering')}
     />
   );
 }

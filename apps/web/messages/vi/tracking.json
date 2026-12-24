@@ -36,7 +36,11 @@
       "customerAsked": "Đã hủy theo yêu cầu của bạn.",
       "noRider": "Không có tài xế nào sẵn sàng giao đơn này.",
       "duplicate": "Đơn này bị trùng với một đơn khác.",
-      "checkoutCardFailed": "Thẻ của bạn chưa bị trừ tiền nên đơn hàng này chưa được đặt. Bạn đã quay lại trang thanh toán để trả bằng cách khác."
+      "checkoutCardFailed": "Thẻ của bạn chưa bị trừ tiền nên đơn hàng này chưa được đặt. Bạn đã quay lại trang thanh toán để trả bằng cách khác.",
+      "depositUnpaid": "Khoản thanh toán để giữ chỗ cho sự kiện này không đến kịp nên đơn hàng đã bị hủy.",
+      "groupReopened": "Người tổ chức đã mở lại đơn nhóm để thay đổi nên đơn này đã bị hủy.",
+      "groupPayment": "Không phải khoản thanh toán nào của đơn nhóm này cũng thành công nên đơn đã bị hủy.",
+      "groupCancelled": "Đơn nhóm này đã bị hủy trước khi chuyển đến bếp."
     }
   },
   "driver": {

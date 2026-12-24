@@ -83,6 +83,8 @@ import {
   type RenderedNotification,
 } from '../_shared/notify-catalog.ts';
 import { groupTimeVars } from '../_shared/notify-catalog-group.ts';
+import { eventTimeVars } from '../_shared/notify-catalog-catering.ts';
+import { mealPlanVars } from '../_shared/notify-catalog-meal-plans.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -519,6 +521,10 @@ async function dispatch(
     Object.assign(row.variables, groupTimeVars(row.variables, locale));
     if (row.recipient_type !== 'customer') delete row.variables.host_rel;
   }
+  if (/^(catering_|meal_plan_)/.test(row.template)) {
+    // The event and charge times and the refund word, in this reader's language.
+    Object.assign(row.variables, eventTimeVars(row.variables, locale), mealPlanVars(row.variables, locale));
+  }
   if (!Object.hasOwn(CATALOG, row.template) && !warnedTemplates.has(row.template)) {
     warnedTemplates.add(row.template);
     console.warn('notify-worker: no catalog entry, sending English fallback', row.template);
@@ -876,7 +882,8 @@ async function sendPush(
     row.recipient_type === 'customer' && typeof row.variables.storefront_icon === 'string'
       ? row.variables.storefront_icon
       : null;
-  const orderId = typeof row.variables.order_id === 'string' ? row.variables.order_id : null;
+  const { order_id, quote_id, subscription_id } = row.variables;
+  const subjectId = [order_id, quote_id, subscription_id].find((v) => typeof v === 'string');
 
   const payload = JSON.stringify({
     // template (+ delivery_id, batch_id, expires_at on an offer): lets the rider app's service
@@ -898,12 +905,13 @@ async function sendPush(
     // The same was true of orders: "Delivered" for an order from one branch silently replaced
     // "Delivered" for an order from another. Order notifications now collapse per ORDER — a
     // repeat about the same order still replaces its predecessor, and each status of one order
-    // already has a tag of its own because the template differs.
+    // already has a tag of its own because the template differs. Catering messages collapse per
+    // quote and meal plan messages per subscription, for the same reason.
     tag:
       row.template === 'new_dispatch' && typeof row.variables.delivery_id === 'string'
         ? `new_dispatch:${row.variables.delivery_id}`
-        : orderId
-          ? `${row.template}:${orderId}`
+        : subjectId
+          ? `${row.template}:${subjectId}`
           : row.template,
   });
 

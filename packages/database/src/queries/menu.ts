@@ -4,6 +4,7 @@ import type {
   MenuCategory,
   MenuItem,
   ModifierGroup,
+  ModifierOption,
   ModifierTree,
   OptionRule,
 } from '@favornoms/shared';
@@ -13,27 +14,21 @@ import type { FavornomsClient } from '../client-type';
 export type { ModifierTree } from '@favornoms/shared';
 
 type RowCat = Database['public']['Tables']['menu_categories']['Row'];
-// shortcut: the nutrition columns (modifiers v2) are typed by hand until types.ts is regenerated (slice Z).
-type RowItem = Database['public']['Tables']['menu_items']['Row'] & {
-  serving_size?: string | null;
-  protein_g?: number | string | null;
-  carbs_g?: number | string | null;
-  fat_g?: number | string | null;
-  sodium_mg?: number | null;
-  sugar_g?: number | string | null;
-};
+type RowItem = Database['public']['Tables']['menu_items']['Row'];
 
 const ITEM_COLUMNS = `
       id, branch_id, category_id, name, name_translations,
       description, description_translations, price, image_url,
       is_recommended, is_new, dietary_tags, allergens, rating, review_count,
       prep_time_minutes, calories, serving_size, protein_g, carbs_g, fat_g, sodium_mg, sugar_g,
+      sell_unit, serves, min_qty, lead_hours,
       display_order, out_of_stock, sold_out_until`;
 
 /**
  * Fetch all active categories for a branch, ordered. Two categories saved with the same position
  * fall back to age, then id: the order bills and kitchen tickets count categories in
- * (private.order_line_menu_position), so the cart lists them the way the bill will.
+ * (private.order_line_menu_position), so the cart lists them the way the bill will. Every scope:
+ * menuForScope in @favornoms/shared picks the regular or the catering menu out of it.
  */
 export async function listCategories(
   supabase: FavornomsClient,
@@ -41,7 +36,7 @@ export async function listCategories(
 ): Promise<MenuCategory[]> {
   const { data, error } = await supabase
     .from('menu_categories')
-    .select('id, branch_id, name, name_translations, display_order, icon_emoji, is_active')
+    .select('id, branch_id, name, name_translations, display_order, icon_emoji, is_active, menu_scope')
     .eq('branch_id', branchId)
     .eq('is_active', true)
     .order('display_order', { ascending: true })
@@ -103,6 +98,7 @@ function mapCategory(row: Partial<RowCat>): MenuCategory {
     nameTranslations: (row.name_translations ?? {}) as LocalizedText,
     displayOrder: row.display_order ?? 0,
     iconEmoji: row.icon_emoji ?? undefined,
+    menuScope: (row.menu_scope ?? 'regular') as MenuCategory['menuScope'],
   };
 }
 
@@ -134,6 +130,10 @@ function mapItem(row: Partial<RowItem>): MenuItem {
     fatG: numberOrUndefined(row.fat_g),
     sodiumMg: row.sodium_mg ?? undefined,
     sugarG: numberOrUndefined(row.sugar_g),
+    sellUnit: (row.sell_unit ?? 'item') as MenuItem['sellUnit'],
+    serves: row.serves ?? undefined,
+    minQty: row.min_qty ?? 1,
+    leadHours: row.lead_hours ?? 0,
     displayOrder: row.display_order ?? 0,
     // Sold out has two halves, and reading only the stock counter meant a manual 86 -- which
     // writes sold_out_until and touches nothing else -- reached no client at all: the cashier
@@ -199,6 +199,7 @@ interface RawTreeGroup {
     display_order: number | null;
     created_at: string | null;
     max_quantity: number | null;
+    serves: number | null;
     modifier_option_rules: OptionRule[] | null;
   }> | null;
   menu_item_modifiers: Array<{ menu_item_id: string; display_order: number | null }> | null;
@@ -224,7 +225,7 @@ export async function listBranchModifierTree(
     .select(
       `id, name, min_select, max_select, is_required, selection_type, display_order, created_at,
        kind, free_quantity, source_group_id,
-       modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity,
+       modifier_options(id, name, price_delta, is_default, is_active, display_order, created_at, max_quantity, serves,
          modifier_option_rules(target_group_id, effect, min_select, max_select)),
        menu_item_modifiers(menu_item_id, display_order)`,
     )
@@ -260,6 +261,7 @@ export async function listBranchModifierTree(
           is_active: true,
           max_quantity: o.max_quantity ?? 1,
           ...(o.modifier_option_rules?.length ? { rules: o.modifier_option_rules } : {}),
+          ...(o.serves ? { serves: o.serves } : {}),
         })),
     };
     for (const l of links) (linked[l.menu_item_id] ??= []).push({ link: l.display_order ?? 0, own: g });
@@ -271,6 +273,11 @@ export async function listBranchModifierTree(
     links[itemId] = entries.sort((a, b) => a.link - b.link || compareByPosition(a.own, b.own)).map((e) => e.own.id);
   }
   return { groups, links };
+}
+
+/** How many people one of this size feeds (modifier_options.serves), as listBranchModifierTree read it; null when it does not say. */
+export function optionServes(option: ModifierOption): number | null {
+  return (option as ModifierOption & { serves?: number }).serves ?? null;
 }
 
 /** A combo as the till and the storefront both need it: the deal, and what is in it. */

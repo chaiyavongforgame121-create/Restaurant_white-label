@@ -10,6 +10,7 @@ import {
   budgetRefusal,
   type ComboRow,
   estimateOwedCents,
+  fitsRound,
   type GroupLineIn,
   groupMaxPeople,
   type GroupOrderMoney,
@@ -23,6 +24,7 @@ import {
   portionsOf,
   priceGroupLines,
   type RoundLimits,
+  type RoundTimes,
   settlementHolds,
   settlementOwed,
   type SettlementRow,
@@ -48,7 +50,9 @@ const BRANCH = '00000000-0000-4000-8000-00000000000b';
 const OTHER = '00000000-0000-4000-8000-0000000000ff';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = new Date('2026-12-20T12:00:00Z');
-const OPEN: RoundLimits = { allowed_item_ids: null, allowed_combo_ids: null, allowed_category_ids: null };
+/** Due 3 hours after the cutoff. */
+const TIMES: RoundTimes = { cutoff_at: '2026-12-21T06:00:00Z', service_at: '2026-12-21T09:00:00+00:00' };
+const OPEN: RoundLimits & RoundTimes = { allowed_item_ids: null, allowed_combo_ids: null, allowed_category_ids: null, ...TIMES };
 
 const dish = (n: number, over: Partial<MenuItemRow> = {}): MenuItemRow => ({
   id: id(n),
@@ -60,6 +64,9 @@ const dish = (n: number, over: Partial<MenuItemRow> = {}): MenuItemRow => ({
   available_channels: [],
   out_of_stock: false,
   sold_out_until: null,
+  min_qty: 1,
+  lead_hours: 0,
+  menu_categories: { menu_scope: 'regular' },
   ...over,
 });
 const combo = (n: number, over: Partial<ComboRow> = {}): ComboRow => ({
@@ -97,6 +104,26 @@ Deno.test('allowedOnRound: no limit, item id, category, combo, empty lists', () 
   const nothing = { allowed_item_ids: [], allowed_combo_ids: [], allowed_category_ids: [] };
   same([allowedOnRound(d, nothing), allowedOnRound(c, nothing)], [false, false], 'empty lists');
 });
+
+// ---------------------------------------------------------------------------------------------
+// fitsRound: what place-order would refuse at the cutoff is never offered
+
+const FITS: Array<[string, Partial<MenuItemRow>, boolean]> = [
+  ['an ordinary dish', {}, true],
+  ['no category', { menu_categories: null }, true],
+  ['in the menu and in Catering', { menu_categories: { menu_scope: 'both' } }, true],
+  ['Catering only', { menu_categories: { menu_scope: 'catering' } }, false],
+  ['a minimum of 2', { min_qty: 2 }, false],
+  ['a lead time of exactly the 3 hours', { lead_hours: 3 }, true],
+  ['a longer lead time', { lead_hours: 4 }, false],
+];
+for (const [name, over, fits] of FITS) {
+  Deno.test(`fitsRound: ${name}`, () => {
+    same(fitsRound(dish(1, over), TIMES), fits);
+    // Both save paths go through priceGroupLines.
+    same(refusal(priceGroupLines(one({ quantity: 2 }), menu([dish(1, over)]), 'pickup', OPEN, NOW)), fits ? null : { error: 'not_on_group_menu', item_id: id(1) });
+  });
+}
 
 // ---------------------------------------------------------------------------------------------
 // priceGroupLines: refusals
@@ -145,7 +172,7 @@ for (const [name, m, lines, error, extra] of REFUSALS) {
 }
 
 Deno.test('priceGroupLines: off the round menu', () => {
-  const limits = { allowed_item_ids: [], allowed_combo_ids: [id(5)], allowed_category_ids: [] };
+  const limits = { ...TIMES, allowed_item_ids: [], allowed_combo_ids: [id(5)], allowed_category_ids: [] };
   same(refusal(priceGroupLines(one({}), menu([dish(1)]), 'pickup', limits, NOW)), { error: 'not_on_group_menu', item_id: id(1) });
   same(priceGroupLines([{ combo_id: id(5), quantity: 2 }], menu([], [combo(5)]), 'pickup', limits, NOW).ok, true);
 });

@@ -247,5 +247,23 @@
       "import": "{count, plural, other {Nhập # món}}",
       "noValidRows": "Không có dòng hợp lệ để nhập."
     }
-  }
+  },
+  "scope": {
+    "label": "Hiển thị ở",
+    "regular": "Thực đơn",
+    "catering": "Đặt tiệc",
+    "both": "Cả hai"
+  },
+  "sellUnit": {
+    "label": "Bán theo",
+    "item": "Món",
+    "piece": "Cái",
+    "box": "Hộp",
+    "tray": "Khay",
+    "set": "Phần",
+    "per_person": "Mỗi người"
+  },
+  "serves": "Đủ cho (người)",
+  "minQty": "Đặt tối thiểu",
+  "leadHours": "Đặt trước (giờ)"
 }

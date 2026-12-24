@@ -28,12 +28,19 @@ describe('orderErrorKey', () => {
     [{ error: 'promo_exhausted', promo: true, hint: STALE }, 'errors.order.promoRefused'],
     [{ error: 'promo_unavailable', promo: true, hint: STALE }, 'errors.order.promoRefused'],
     [{ error: 'per_customer_limit_reached', promo: true, hint: STALE }, 'errors.order.promoRefused'],
+    [{ error: 'meal_credit_changed', hint: STALE }, 'checkout.mealCreditChanged'],
   ])('reads %j as its own sentence, not the refresh one', (body, key) => {
     expect(orderErrorKey(refusal(409, body))).toBe(key);
   });
 
   it('still reads a bare stale-client refusal as the refresh sentence', () => {
     expect(orderErrorKey(refusal(409, { error: STALE }))).toBe('errors.order.staleClientRefreshRequired');
+  });
+
+  it("reads a dish's own minimum and notice, and a Catering-only dish as unavailable", () => {
+    expect(orderErrorKey(refusal(409, { error: 'below_min_qty', item_id: 'a', min_qty: 5 }))).toBe('errors.order.belowMinQty');
+    expect(orderErrorKey(refusal(409, { error: 'needs_lead_time', item_id: 'a', lead_hours: 24 }))).toBe('errors.order.needsLeadTime');
+    expect(orderErrorKey(refusal(400, { error: 'item_inactive', item_id: 'a', reason: 'catering_only' }))).toBe('errors.order.itemUnavailable');
   });
 
   it('reads a combo refusal as unavailable even when its reason is a stock code', () => {

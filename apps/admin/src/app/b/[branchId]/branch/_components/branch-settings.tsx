@@ -20,12 +20,14 @@ import { DeliverySettingsCard } from './delivery-settings-card';
 import { DeliverySwitchCard } from './delivery-switch-card';
 import { HoursEditor } from './hours-editor';
 import { PaymentMethodsCard } from './payment-methods-card';
+import { CateringCard } from './catering-card';
 import { CardPaymentsCard, type CardPaymentsAccountRow } from './card-payments-card';
 import type { CardAccountState } from './card-payments-model';
 import { ChannelHoursCard } from './channel-hours-card';
 import { GroupOrdersCard } from './group-orders-card';
 import { DeliveryModeCard } from './delivery-mode-card';
 import { LocationCard } from './location-card';
+import { MealPlansCard } from './meal-plans-card';
 import { ScheduledOrdersCard } from './scheduled-orders-card';
 import { BrandingCard, type BrandingCardData } from './branding-card';
 import { ServiceFeeCard } from './service-fee-card';
@@ -58,6 +60,9 @@ export function BranchSettings({
   canEditSettings,
   cardPayments,
   groupOrdering,
+  catering,
+  cateringUnpayable,
+  mealPlans,
 }: {
   branch: Branch;
   restaurantStorefront: Record<string, unknown> | null;
@@ -88,6 +93,11 @@ export function BranchSettings({
   };
   /** hasFeature(entitlements, 'group_ordering'). */
   groupOrdering: boolean;
+  /** hasFeature(entitlements, 'catering') and 'meal_plans'. */
+  catering: boolean;
+  /** Catering is on, and no customer could accept a quote. */
+  cateringUnpayable: boolean;
+  mealPlans: boolean;
 }) {
   const t = useTranslations('branch');
   const rawLocale = useLocale();
@@ -406,6 +416,9 @@ export function BranchSettings({
           <ServiceFeeCard branchId={branch.id} settings={branch.settings} canUseCard={canUseCard} />
 
           <TipSettingsCard branchId={branch.id} settings={branch.settings} />
+
+          <CateringCard branchId={branch.id} settings={branch.settings} entitled={catering} unpayable={cateringUnpayable} />
+          <MealPlansCard branchId={branch.id} settings={branch.settings} entitled={mealPlans} />
 
           <StorefrontOverrideCard
             branchId={branch.id}

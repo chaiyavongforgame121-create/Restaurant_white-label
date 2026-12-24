@@ -45,9 +45,11 @@
     "subtotal": "Subtotal",
     "delivery": "Delivery",
     "serviceFee": "Service fee",
+    "serviceCharge": "Service charge (not a tip)",
     "discount": "Discount",
     "salesTax": "Sales tax",
     "tip": "Tip",
+    "mealCredit": "Meal credit",
     "total": "Total (USD)",
     "thanks": "Thank you for your order — please come back soon!"
   }

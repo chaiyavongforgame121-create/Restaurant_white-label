@@ -95,6 +95,7 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   // in the code's own box; these lines are the fallback. They must precede
   // stale_client_refresh_required: place-order puts that code in the same body as a `hint`.
   ['gift_card_changed', 'errors.order.giftCardRefused'],
+  ['meal_credit_changed', 'checkout.mealCreditChanged'],
   ['promo_exhausted', 'errors.order.promoRefused'],
   ['promo_unavailable', 'errors.order.promoRefused'],
   ['per_customer_limit_reached', 'errors.order.promoRefused'],
@@ -132,6 +133,10 @@ export const ORDER_ERRORS: Array<[string, string]> = [
   // place-order folds the same selection into one line before pricing, and holds that line to 99.
   // The cart caps every add there too, so this is reached only by a cart older than that cap.
   ['invalid_quantity', 'errors.order.quantityTooHigh'],
+  // A dish's own minimum or notice (v12.4). The submit handler names the dish and the number first;
+  // these are the fallback.
+  ['below_min_qty', 'errors.order.belowMinQty'],
+  ['needs_lead_time', 'errors.order.needsLeadTime'],
   ['customer_phone_required', 'errors.order.phoneRequired'],
   ['delivery_address_required', 'errors.order.addressRequired'],
   // Same sentence as billing_inactive: to the diner both mean "not taking orders online now".

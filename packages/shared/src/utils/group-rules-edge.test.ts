@@ -14,7 +14,8 @@ import { lineTotal } from './money';
 const BRANCH = '00000000-0000-4000-8000-00000000000b';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = new Date('2026-12-20T12:00:00Z');
-const OPEN: rules.RoundLimits = { allowed_item_ids: null, allowed_combo_ids: null, allowed_category_ids: null };
+const TIMES = { cutoff_at: '2026-12-21T06:00:00Z', service_at: '2026-12-21T09:00:00Z' };
+const OPEN: rules.RoundLimits & rules.RoundTimes = { allowed_item_ids: null, allowed_combo_ids: null, allowed_category_ids: null, ...TIMES };
 
 const dish = (over: Partial<rules.MenuItemRow> = {}): rules.MenuItemRow => ({
   id: id(1),
@@ -26,6 +27,9 @@ const dish = (over: Partial<rules.MenuItemRow> = {}): rules.MenuItemRow => ({
   available_channels: [],
   out_of_stock: false,
   sold_out_until: null,
+  min_qty: 1,
+  lead_hours: 0,
+  menu_categories: null,
   ...over,
 });
 const combo = (over: Partial<rules.ComboRow> = {}): rules.ComboRow => ({
@@ -182,7 +186,7 @@ describe('priceGroupLines refusals', () => {
   });
 
   it('off the round menu: not_on_group_menu', () => {
-    const party = { allowed_item_ids: [], allowed_combo_ids: [id(5)], allowed_category_ids: [] };
+    const party = { ...OPEN, allowed_item_ids: [], allowed_combo_ids: [id(5)], allowed_category_ids: [] };
     expect(price(one(), menu([dish()], [combo()]), 'pickup', party)).toEqual({ error: 'not_on_group_menu', item_id: id(1) });
     expect(price([{ combo_id: id(5), quantity: 1 }], menu([dish()], [combo()]), 'pickup', party)).toBeNull();
   });

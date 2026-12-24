@@ -39,6 +39,10 @@ import en_marketing from '../../messages/en/marketing.json';
 import en_production from '../../messages/en/production.json';
 import en_menuImport from '../../messages/en/menuImport.json';
 import en_signage from '../../messages/en/signage.json';
+import en_catering from '../../messages/en/catering.json';
+import en_customerMap from '../../messages/en/customerMap.json';
+import en_insights from '../../messages/en/insights.json';
+import en_mealPlans from '../../messages/en/mealPlans.json';
 import es_common from '../../messages/es/common.json';
 import es_shell from '../../messages/es/shell.json';
 import es_auth from '../../messages/es/auth.json';
@@ -76,6 +80,10 @@ import es_marketing from '../../messages/es/marketing.json';
 import es_production from '../../messages/es/production.json';
 import es_menuImport from '../../messages/es/menuImport.json';
 import es_signage from '../../messages/es/signage.json';
+import es_catering from '../../messages/es/catering.json';
+import es_customerMap from '../../messages/es/customerMap.json';
+import es_insights from '../../messages/es/insights.json';
+import es_mealPlans from '../../messages/es/mealPlans.json';
 import vi_common from '../../messages/vi/common.json';
 import vi_shell from '../../messages/vi/shell.json';
 import vi_auth from '../../messages/vi/auth.json';
@@ -113,6 +121,10 @@ import vi_marketing from '../../messages/vi/marketing.json';
 import vi_production from '../../messages/vi/production.json';
 import vi_menuImport from '../../messages/vi/menuImport.json';
 import vi_signage from '../../messages/vi/signage.json';
+import vi_catering from '../../messages/vi/catering.json';
+import vi_customerMap from '../../messages/vi/customerMap.json';
+import vi_insights from '../../messages/vi/insights.json';
+import vi_mealPlans from '../../messages/vi/mealPlans.json';
 import th_common from '../../messages/th/common.json';
 import th_shell from '../../messages/th/shell.json';
 import th_auth from '../../messages/th/auth.json';
@@ -150,6 +162,10 @@ import th_marketing from '../../messages/th/marketing.json';
 import th_production from '../../messages/th/production.json';
 import th_menuImport from '../../messages/th/menuImport.json';
 import th_signage from '../../messages/th/signage.json';
+import th_catering from '../../messages/th/catering.json';
+import th_customerMap from '../../messages/th/customerMap.json';
+import th_insights from '../../messages/th/insights.json';
+import th_mealPlans from '../../messages/th/mealPlans.json';
 
 type MessageTree = { [key: string]: string | MessageTree };
 
@@ -192,6 +208,10 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     production: en_production,
     menuImport: en_menuImport,
     signage: en_signage,
+    catering: en_catering,
+    customerMap: en_customerMap,
+    insights: en_insights,
+    mealPlans: en_mealPlans,
   },
   es: {
     common: es_common,
@@ -231,6 +251,10 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     production: es_production,
     menuImport: es_menuImport,
     signage: es_signage,
+    catering: es_catering,
+    customerMap: es_customerMap,
+    insights: es_insights,
+    mealPlans: es_mealPlans,
   },
   vi: {
     common: vi_common,
@@ -270,6 +294,10 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     production: vi_production,
     menuImport: vi_menuImport,
     signage: vi_signage,
+    catering: vi_catering,
+    customerMap: vi_customerMap,
+    insights: vi_insights,
+    mealPlans: vi_mealPlans,
   },
   th: {
     common: th_common,
@@ -309,10 +337,14 @@ const CATALOG: Record<UiLocale, MessageTree> = {
     production: th_production,
     menuImport: th_menuImport,
     signage: th_signage,
+    catering: th_catering,
+    customerMap: th_customerMap,
+    insights: th_insights,
+    mealPlans: th_mealPlans,
   },
 } as unknown as Record<UiLocale, MessageTree>;
 
-export const NAMESPACES = ["common","shell","auth","onboarding","invite","kitchen","counter","dashboard","orders","deliveries","menu","branch","settings","loyalty","reports","staff","payouts","customers","hq","platform","errors","menuExtras","inventory","branchOps","brands","qr","tables","promos","ratings","drivers","misc","platformBilling","timelog","marketing","production","menuImport","signage"] as const;
+export const NAMESPACES = ["common","shell","auth","onboarding","invite","kitchen","counter","dashboard","orders","deliveries","menu","branch","settings","loyalty","reports","staff","payouts","customers","hq","platform","errors","menuExtras","inventory","branchOps","brands","qr","tables","promos","ratings","drivers","misc","platformBilling","timelog","marketing","production","menuImport","signage","catering","customerMap","insights","mealPlans"] as const;
 
 /** The messages for a language, with English underneath: a key not yet translated shows English,
  *  never a raw key path. */

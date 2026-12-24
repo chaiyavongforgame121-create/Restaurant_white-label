@@ -125,4 +125,9 @@ describe('favoriteAction', () => {
     expect(favoriteAction({ outOfStock: false }, false)).toBe('add');
     expect(favoriteAction({}, false)).toBe('add');
   });
+
+  it('opens the sheet for a dish with a minimum: one tap would add a line place-order refuses', () => {
+    expect(favoriteAction({ minQty: 5 }, false)).toBe('sheet');
+    expect(favoriteAction({ minQty: 1 }, false)).toBe('add');
+  });
 });

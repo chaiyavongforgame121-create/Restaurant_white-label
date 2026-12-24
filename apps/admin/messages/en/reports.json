@@ -93,6 +93,7 @@
     "tax": "Tax",
     "deliveryFees": "Delivery fees",
     "serviceFees": "Service fees (card only)",
+    "serviceCharges": "Catering service charges",
     "tips": "Tips",
     "grossReceipts": "Gross receipts",
     "breakdownCaption": "Gross receipts is every dollar that changed hands, tax, fees and tips included — the figure this screen used to call “Revenue”."

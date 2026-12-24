@@ -1,7 +1,8 @@
 import { getTranslations } from 'next-intl/server';
 import { getServerClient } from '@favornoms/database/server';
-import { listBranchModifierTree, listMenuItems } from '@favornoms/database/queries';
+import { listBranchModifierTree, listCategories, listMenuItems } from '@favornoms/database/queries';
 import { storefrontBase } from '@favornoms/database/storefront-path';
+import { menuForScope } from '@favornoms/shared';
 import { applyEffectivePrices, type EffectivePriceRow } from '@/lib/effective-prices';
 import { resolveTenant, storefrontNames } from '@/lib/tenant';
 import { FavoritesView, type FavoriteEntry } from './_components/favorites-view';
@@ -38,7 +39,8 @@ export default async function FavoritesPage({ params }: Props) {
   }
 
   const t = await getTranslations();
-  const [menuItems, prices, favoriteRows, modifierTree] = await Promise.all([
+  const [categories, menuItems, prices, favoriteRows, modifierTree] = await Promise.all([
+    listCategories(supabase, branchId),
     listMenuItems(supabase, branchId),
     supabase.rpc('get_effective_prices', { p_branch_id: branchId }),
     supabase.rpc('get_my_favorites' as never, { p_branch_id: branchId } as never),
@@ -52,7 +54,8 @@ export default async function FavoritesPage({ params }: Props) {
   if (favoriteRows.error) console.error('[favorites] read failed', favoriteRows.error);
 
   const allItems = applyEffectivePrices(
-    menuItems,
+    // As on the menu: a Catering-only dish is not one place-order sells a diner.
+    menuForScope(categories, menuItems, 'regular').items,
     (prices.data ?? null) as EffectivePriceRow[] | null,
     t('storefront.happyHour.saleLabel'),
   );

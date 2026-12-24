@@ -51,5 +51,14 @@
     "sugar": "Đường {n} g",
     "sodium": "Natri {n} mg"
   },
-  "whatsIncluded": "Bao gồm"
+  "whatsIncluded": "Bao gồm",
+  "badge": {
+    "serves": "Đủ cho {n} người",
+    "min": "Tối thiểu {n}",
+    "lead": "Đặt trước {n} giờ"
+  },
+  "chip": {
+    "catering": "Đặt tiệc",
+    "mealPlans": "Gói bữa ăn"
+  }
 }

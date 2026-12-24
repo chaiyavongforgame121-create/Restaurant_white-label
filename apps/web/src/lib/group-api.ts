@@ -8,6 +8,8 @@ import { getBrowserClient } from '@favornoms/database/client';
 import { listActiveCombos, listBranchModifierTree, listCategories, listMenuItems } from '@favornoms/database/queries';
 import {
   formatMoney,
+  GROUP_CUTOFF_MARGIN_MIN,
+  menuForScope,
   sortItemsInMenuOrder,
   type GroupLineSnapshot,
   type MenuCategory,
@@ -351,4 +353,37 @@ export async function loadGroupMenu(supabase: Parameters<typeof listCategories>[
     listBranchModifierTree(supabase, branchId).catch(() => null),
   ]);
   return { categories, items: sortItemsInMenuOrder(items, categories), combos, modifierTree };
+}
+
+/** When a round's picks close and its food is due. */
+export interface RoundTimes {
+  cutoff_at: string;
+  service_at: string;
+}
+
+/**
+ * The dishes a round can carry, as group-orders' fitsRound (group-rules.ts) judges a save: no
+ * Catering-only category, no dish with a minimum, and a dish with a lead time only when the food is
+ * due at least that long after the cutoff. `times` is null while the Organizer has not set them yet.
+ */
+export function roundMenu<M extends Pick<GroupMenu, 'categories' | 'items'>>(menu: M, times: RoundTimes | null): M {
+  const roomMs = times ? Date.parse(times.service_at) - Date.parse(times.cutoff_at) : Infinity;
+  const { categories, items } = menuForScope(menu.categories, menu.items, 'regular');
+  return {
+    ...menu,
+    categories,
+    items: items.filter((i) => (i.minQty ?? 1) <= 1 && (i.leadHours ?? 0) * 3_600_000 <= roomMs),
+  };
+}
+
+/**
+ * When a reopened round closes: the branch's default, or earlier where a saved pick's lead time needs it
+ * (a round set up to close a day ahead would else reopen to an hour ahead, and that pick fail the whole
+ * round at the cutoff). `fits` is false when it is already too late for that pick: the default then.
+ */
+export function reopenCutoff(defaultAt: string, serviceAt: string, leadHours: number, now: Date): { at: string; fits: boolean } {
+  const latest = Date.parse(serviceAt) - leadHours * 3_600_000;
+  if (Date.parse(defaultAt) <= latest) return { at: defaultAt, fits: true };
+  const fits = latest >= now.getTime() + GROUP_CUTOFF_MARGIN_MIN * 60_000;
+  return { at: fits ? new Date(latest).toISOString() : defaultAt, fits };
 }
