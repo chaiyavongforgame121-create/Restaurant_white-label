@@ -8,9 +8,16 @@ const listen = (topic: string, supabase: SupabaseClient) =>
     .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {})
     .subscribe();
 
+class DeadSocket {
+  readyState = 0;
+  send() {}
+  close() {}
+}
+
 describe('newTopic', () => {
   it('lets a screen subscribe again while its last channel is still leaving', () => {
-    const supabase = createClient('http://localhost:1', 'key');
+    // Its own socket: Node 20, which CI runs, has none and the client refuses to start without one.
+    const supabase = createClient('http://localhost:1', 'key', { realtime: { transport: DeadSocket as never } });
     listen('orders', supabase);
     // What supabase-js does with a name in use: the reason for newTopic. If this stops throwing,
     // newTopic can go.
