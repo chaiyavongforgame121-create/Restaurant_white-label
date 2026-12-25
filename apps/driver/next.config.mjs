@@ -6,6 +6,8 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Set only by scripts/local-stack, whose build must not replace the normal .next.
+  distDir: process.env.LOCAL_STACK_DIST_DIR,
   transpilePackages: ['@favornoms/ui', '@favornoms/shared', '@favornoms/database', '@favornoms/maps'],
   experimental: {
     // The ui index is all `export *`: without this every 'use client' module in it rides in the

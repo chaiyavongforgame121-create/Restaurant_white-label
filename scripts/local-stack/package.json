@@ -1,0 +1,14 @@
+{
+  "name": "favornoms-local-stack",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "0.4.6",
+    "@electric-sql/pglite-postgis": "0.0.8",
+    "deno": "2.9.10",
+    "ws": "8.21.0"
+  },
+  "devDependencies": {
+    "stripe": "18.5.0"
+  }
+}

@@ -6,6 +6,8 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Set only by scripts/local-stack, whose build must not replace the normal .next.
+  distDir: process.env.LOCAL_STACK_DIST_DIR,
   // Metadata always in <head>, for every visitor (the owner's report of 2026-11-16: the tab icon
   // "sometimes shows, sometimes not"). Next 15 streams generateMetadata into <body> when it
   // resolves after the first bytes went out, which every cold or slow request does, and browsers

@@ -4,6 +4,7 @@ node_modules/
 
 # Build outputs
 .next/
+.next-local/
 out/
 dist/
 build/
@@ -49,3 +50,6 @@ _sp_skills/
 
 # Public VAPID key written by scripts/setup-vapid.cjs
 .vapid-public-key
+
+# Free local test system: database, logs, screenshots
+scripts/local-stack/.data/
