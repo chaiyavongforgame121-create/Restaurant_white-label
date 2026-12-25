@@ -3,7 +3,7 @@
 import * as React from 'react';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { getBrowserClient } from './client';
-import { authorizeRealtime } from './realtime-auth';
+import { authorizeRealtime, newTopic } from './realtime-auth';
 
 /**
  * A Supabase realtime subscription that notices when it has stopped working.
@@ -91,13 +91,6 @@ export function useRealtime({
   onChangeRef.current = onChange;
   refetchRef.current = refetch;
 
-  // Two mounts of the same component (React StrictMode does this on every dev mount) ask
-  // for the same channel name, and `removeChannel` is async: the second mount joins the
-  // topic before the first one's phx_leave has landed, and Realtime answers the duplicate
-  // join with CHANNEL_ERROR. Suffixing the topic per hook instance keeps a leaving channel
-  // and a joining one from ever colliding.
-  const instanceId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-
   // The table list is rebuilt on every render by most callers; serialising it keeps the
   // effect from resubscribing in a loop.
   const tablesKey = JSON.stringify(tables);
@@ -107,7 +100,7 @@ export function useRealtime({
 
     const spec: RealtimeTable[] = JSON.parse(tablesKey);
     const supabase = getBrowserClient();
-    const topic = `${channel}-${instanceId}`;
+    const topic = newTopic(channel);
 
     let current: RealtimeChannel | null = null;
     let retries = 0;
@@ -248,7 +241,7 @@ export function useRealtime({
       window.removeEventListener('online', wake);
       if (current) void supabase.removeChannel(current);
     };
-  }, [channel, tablesKey, enabled, instanceId, refetchOnMount]);
+  }, [channel, tablesKey, enabled, refetchOnMount]);
 
   return { healthy };
 }

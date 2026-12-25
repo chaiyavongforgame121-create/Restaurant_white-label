@@ -19,3 +19,16 @@ export async function authorizeRealtime(supabase: FavornomsClient): Promise<void
     /* joining as anon still serves public tables; callers' refetches cover the rest */
   }
 }
+
+let topics = 0;
+
+/**
+ * A topic no other subscription of this page has. `removeChannel` is async, and `supabase.channel()`
+ * hands back the channel still leaving under the same name, already subscribed: `.on()` then throws,
+ * and that screen gets no live change until a reload. A changed table list, StrictMode and a chat
+ * closed and opened again all subscribe that quickly.
+ */
+export function newTopic(name: string): string {
+  topics += 1;
+  return `${name}-${topics}`;
+}

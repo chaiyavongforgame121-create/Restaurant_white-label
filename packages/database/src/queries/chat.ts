@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { FavornomsClient } from '../client-type';
-import { authorizeRealtime } from '../realtime-auth';
+import { authorizeRealtime, newTopic } from '../realtime-auth';
 
 // Driver ↔ customer chat, scoped to one rider ASSIGNMENT — not to the delivery.
 //
@@ -255,7 +255,7 @@ export function subscribeMessages(
   void authorizeRealtime(supabase).then(() => {
     if (closed) return;
     channel = supabase
-      .channel(`delivery-chat:${assignmentId}`)
+      .channel(newTopic(`delivery-chat:${assignmentId}`))
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'delivery_messages', filter: `assignment_id=eq.${assignmentId}` },
