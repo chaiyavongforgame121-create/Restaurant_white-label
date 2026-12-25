@@ -1,3 +1,4 @@
+import { isValidTimeZone } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { RecentOrders } from './_components/recent-orders';
 
@@ -50,6 +51,7 @@ export default async function RecentOrdersPage({ params }: Props) {
       orders={sorted as never[]}
       branchName={branch.name}
       branchAddress={branch.address ?? null}
+      timeZone={isValidTimeZone(branch.timezone) ? branch.timezone : 'America/New_York'}
       currency={currency}
       canPrintReceipt={can('receipt.reprint') || can('orders.view')}
       // refund_order checks orders.refund at this branch; a cashier does not hold it, and a

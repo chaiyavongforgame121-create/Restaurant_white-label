@@ -102,10 +102,12 @@ const money = (n: number) => {
 // Pin the locale: an unpinned toLocaleDateString() renders in whatever locale the
 // *server* runs under (a Thai dev box turned "8/8/2026" into the Buddhist-calendar
 // "8/8/2569"). Pinning to the reader's interface language (Gregorian in Thai, via
-// intlLocaleFor) also keeps SSR and the client agreeing, so there's no hydration mismatch.
-const date = (v: string, locale: UiLocale) => new Date(v).toLocaleDateString(intlLocaleFor(locale));
+// intlLocaleFor) and the zone to UTC keeps SSR and the client agreeing (Vercel runs in UTC and
+// the operator's browser does not), so there's no hydration mismatch.
+const date = (v: string, locale: UiLocale) =>
+  new Date(v).toLocaleDateString(intlLocaleFor(locale), { timeZone: 'UTC' });
 
-// Same day on server and browser: Vercel runs in UTC and the operator's browser does not.
+// Same day on server and browser, as above.
 const fmtDate = (v: string | null | undefined, locale: UiLocale) =>
   v
     ? new Intl.DateTimeFormat(intlLocaleFor(locale), {

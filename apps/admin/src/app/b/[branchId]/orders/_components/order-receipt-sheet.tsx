@@ -9,6 +9,7 @@ import { Button, Card, Sheet } from '@favornoms/ui';
 import { printReceiptViaBrowser } from '@favornoms/ui/printer';
 import { lineUnitPrice, modifierLabel, parseLineModifiers } from './order-lines';
 import { useIntlLocale, useOrderLabels } from './order-labels';
+import { formatOrderTime } from './order-time';
 import {
   formatReceiptAddress,
   toReceiptInput,
@@ -21,6 +22,8 @@ interface Props {
   orderNumber: string;
   branchName: string;
   branchAddress: string | null;
+  /** The branch's: the drawer shows the order's time as the list it opens from does. */
+  timeZone: string;
   /** receipt.reprint, or the orders.view right that lets this account read the order. */
   canPrint: boolean;
   currency: string;
@@ -31,6 +34,7 @@ export function OrderReceiptButton({
   orderNumber,
   branchName,
   branchAddress,
+  timeZone,
   canPrint,
   currency,
 }: Props) {
@@ -194,6 +198,7 @@ export function OrderReceiptButton({
                 order={order}
                 branchName={branchName}
                 branchAddress={branchAddress}
+                timeZone={timeZone}
                 paymentMethod={paymentMethod}
                 receiptNumber={receiptNumber}
                 currency={currency}
@@ -211,6 +216,7 @@ function ReceiptCard({
   order,
   branchName,
   branchAddress,
+  timeZone,
   paymentMethod,
   receiptNumber,
   currency,
@@ -219,6 +225,7 @@ function ReceiptCard({
   order: ReceiptOrder;
   branchName: string;
   branchAddress: string | null;
+  timeZone: string;
   paymentMethod: string | null;
   receiptNumber: string | null;
   currency: string;
@@ -227,7 +234,7 @@ function ReceiptCard({
   const t = useTranslations('orders');
   const labels = useOrderLabels();
   const intlLocale = useIntlLocale();
-  const created = new Date(order.created_at).toLocaleString(intlLocale, {
+  const created = formatOrderTime(order.created_at, intlLocale, timeZone, {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
@@ -335,8 +342,8 @@ function ReceiptCard({
             key={i}
             label={
               r.status === 'succeeded'
-                ? t('receipt.refundedToCard', { date: fmtRefundDate(r.createdAt, intlLocale) })
-                : t('receipt.refundPendingToCard', { date: fmtRefundDate(r.createdAt, intlLocale) })
+                ? t('receipt.refundedToCard', { date: fmtRefundDate(r.createdAt, intlLocale, timeZone) })
+                : t('receipt.refundPendingToCard', { date: fmtRefundDate(r.createdAt, intlLocale, timeZone) })
             }
             value={`-${money(r.amount)}`}
           />
@@ -352,8 +359,8 @@ function ReceiptCard({
   );
 }
 
-const fmtRefundDate = (iso: string, intlLocale: string) =>
-  new Date(iso).toLocaleDateString(intlLocale, { month: 'short', day: 'numeric' });
+const fmtRefundDate = (iso: string, intlLocale: string, timeZone: string) =>
+  formatOrderTime(iso, intlLocale, timeZone, { month: 'short', day: 'numeric' });
 
 function Row({ label, value, emphasize }: { label: string; value: string; emphasize?: boolean }) {
   return (

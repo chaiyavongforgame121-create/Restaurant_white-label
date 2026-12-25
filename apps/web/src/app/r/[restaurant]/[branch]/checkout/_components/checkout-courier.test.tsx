@@ -161,7 +161,7 @@ const pickTime = (index: number) =>
 it('every other checkout asks for the branch fee once, whatever the time, and sends nothing of couriers', async () => {
   await show({ courierOnly: undefined });
   expect(text()).toContain('delivery $5.00');
-  expect(button('Cash on delivery')).toBeDefined();
+  expect(button('Cash when you get your order')).toBeDefined();
   await press(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
   await pickTime(1);
   await quoted();
@@ -185,7 +185,7 @@ describe('a courier_only branch', () => {
     expect(text()).toContain('Delivered by Uber');
     expect(text()).toContain('100% goes to your driver.');
     expect(bill()).toContain('Total$34.00');
-    expect(button('Cash on delivery')).toBeUndefined();
+    expect(button('Cash when you get your order')).toBeUndefined();
     expect(text()).toContain('Courier delivery is paid by card.');
     await order();
     expect(sent()).toMatchObject({ courier_quote_id: 'q1', courier_fee_shown: 8.4, payment_method: 'card', saved_address_id: 'home' });
@@ -234,7 +234,7 @@ describe('a courier_only branch', () => {
     expect(submit().disabled).toBe(true);
     await press(button('Pickup')!);
     expect(document.querySelector('[role="alert"]')).toBeNull();
-    await press(button('Cash on delivery')!);
+    await press(button('Cash when you get your order')!);
     expect(submit().disabled).toBe(false);
     expect(text()).not.toMatch(/courier/i);
   });
@@ -323,7 +323,7 @@ describe('a courier_only branch', () => {
     await quoted();
     expect(mocks.quoteDelivery).toHaveBeenCalledTimes(1);
     expect(bill()).toContain('Delivery fee$5.00');
-    expect(button('Cash on delivery')).toBeDefined();
+    expect(button('Cash when you get your order')).toBeDefined();
     await order();
     expect(sent()).not.toHaveProperty('courier_quote_id');
   });

@@ -195,11 +195,11 @@ describe('billed to a company', () => {
     mocks.startCardPayment.mockResolvedValue({ state: 'awaiting', stripe_account: 'acct', client_secret: 's', amount: 1060 });
     mocks.confirm.mockResolvedValue({ paymentIntent: { id: 'pi', status: 'succeeded' } });
     await show({ corporate: [{ ...acme, allowance: 15 }], ...card });
-    await press(button('Cash on delivery')!);
+    await press(button('Cash when you get your order')!);
     expect(text()).toContain('card form 2560');
     await press(billSwitch()!);
     expect(document.querySelector('dl')!.textContent).toContain('Total$25.60Company pays-$15.00You pay$10.60');
-    expect(button('Cash on delivery')!.disabled).toBe(true);
+    expect(button('Cash when you get your order')!.disabled).toBe(true);
     expect(text()).toContain('card form 1060');
     expect(text()).not.toContain('service fee applies');
     expect(submit().textContent).toContain('$10.60');

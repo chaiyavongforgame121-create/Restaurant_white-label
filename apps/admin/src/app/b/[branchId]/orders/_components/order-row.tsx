@@ -7,6 +7,7 @@ import { formatPhone, formatCurrency } from '@favornoms/shared';
 import { Badge, Card, cn } from '@favornoms/ui';
 import { OrderReceiptButton } from './order-receipt-sheet';
 import { OrderRowActions } from './order-row-actions';
+import { formatOrderTime } from './order-time';
 import type { CardPaymentSummary } from './card-refund';
 import { useIntlLocale, useOrderLabels } from './order-labels';
 import {
@@ -57,6 +58,7 @@ export interface OrderRowData {
 export interface OrderRowContext {
   branchName: string;
   branchAddress: string | null;
+  timeZone: string;
   currency: string;
   canViewReceipt: boolean;
   canPrintReceipt: boolean;
@@ -67,19 +69,19 @@ export interface OrderRowContext {
 }
 
 /** `intlLocale` is the reader's language as an Intl tag (see useIntlLocale). */
-const fmtWhen = (iso: string, intlLocale: string) =>
-  new Date(iso).toLocaleString(intlLocale, {
+const fmtWhen = (iso: string, intlLocale: string, timeZone: string) =>
+  formatOrderTime(iso, intlLocale, timeZone, {
     hour: 'numeric',
     minute: '2-digit',
     month: 'short',
     day: 'numeric',
   });
 
-const fmtDay = (iso: string, intlLocale: string) =>
-  new Date(iso).toLocaleString(intlLocale, { month: 'short', day: 'numeric' });
+const fmtDay = (iso: string, intlLocale: string, timeZone: string) =>
+  formatOrderTime(iso, intlLocale, timeZone, { month: 'short', day: 'numeric' });
 
-const fmtTime = (iso: string, intlLocale: string) =>
-  new Date(iso).toLocaleString(intlLocale, { hour: 'numeric', minute: '2-digit' });
+const fmtTime = (iso: string, intlLocale: string, timeZone: string) =>
+  formatOrderTime(iso, intlLocale, timeZone, { hour: 'numeric', minute: '2-digit' });
 
 const statusVariant = (status: string): React.ComponentProps<typeof Badge>['variant'] => {
   if (status === 'pending') return 'muted';
@@ -375,8 +377,8 @@ export function OrderTableRow({ order: o, ctx }: { order: OrderRowData; ctx: Ord
               the third-widest column in a table with no room left for its own buttons,
               and letting it wrap broke the date after the comma, which reads as two
               separate facts. */}
-          <span className="block whitespace-nowrap">{fmtDay(o.created_at, intlLocale)}</span>
-          <span className="block whitespace-nowrap">{fmtTime(o.created_at, intlLocale)}</span>
+          <span className="block whitespace-nowrap">{fmtDay(o.created_at, intlLocale, ctx.timeZone)}</span>
+          <span className="block whitespace-nowrap">{fmtTime(o.created_at, intlLocale, ctx.timeZone)}</span>
           {o.awaiting_payment && <AwaitingPill card={o.card} />}
           <CardRefundPill card={o.card} status={o.status} currency={ctx.currency} />
           {/* Without this a pre-order looks like it needs cooking now:
@@ -385,10 +387,10 @@ export function OrderTableRow({ order: o, ctx }: { order: OrderRowData; ctx: Ord
             <span className="text-foreground mt-0.5 block text-xs font-medium">
               <span className="block whitespace-nowrap">
                 {t(o.held ? 'row.scheduledOn' : 'row.dueOn', {
-                  date: fmtDay(o.scheduled_for, intlLocale),
+                  date: fmtDay(o.scheduled_for, intlLocale, ctx.timeZone),
                 })}
               </span>
-              <span className="block whitespace-nowrap">{fmtTime(o.scheduled_for, intlLocale)}</span>
+              <span className="block whitespace-nowrap">{fmtTime(o.scheduled_for, intlLocale, ctx.timeZone)}</span>
             </span>
           )}
         </td>
@@ -406,6 +408,7 @@ export function OrderTableRow({ order: o, ctx }: { order: OrderRowData; ctx: Ord
                 orderNumber={o.order_number}
                 branchName={ctx.branchName}
                 branchAddress={ctx.branchAddress}
+                timeZone={ctx.timeZone}
                 canPrint={ctx.canPrintReceipt}
                 currency={ctx.currency}
               />
@@ -453,7 +456,7 @@ export function OrderMobileCard({ order: o, ctx }: { order: OrderRowData; ctx: O
           {o.scheduled_for && (
             <p className="mt-1 text-xs font-medium">
               {t(o.held ? 'row.scheduledOn' : 'row.dueOn', {
-                date: fmtWhen(o.scheduled_for, intlLocale),
+                date: fmtWhen(o.scheduled_for, intlLocale, ctx.timeZone),
               })}
             </p>
           )}
@@ -484,6 +487,7 @@ export function OrderMobileCard({ order: o, ctx }: { order: OrderRowData; ctx: O
             orderNumber={o.order_number}
             branchName={ctx.branchName}
             branchAddress={ctx.branchAddress}
+            timeZone={ctx.timeZone}
             canPrint={ctx.canPrintReceipt}
             currency={ctx.currency}
           />

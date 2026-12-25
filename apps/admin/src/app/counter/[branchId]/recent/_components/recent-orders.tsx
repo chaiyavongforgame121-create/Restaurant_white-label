@@ -13,6 +13,7 @@ import { forgetUnsettled } from '../../_components/unsettled-transfers';
 // 80mm document the till prints after a sale, so the counter reuses it rather than growing
 // a second, drifting copy — a reprint at the till should not mean a trip to the back office.
 import { OrderReceiptButton } from '@/app/b/[branchId]/orders/_components/order-receipt-sheet';
+import { formatOrderTime } from '@/app/b/[branchId]/orders/_components/order-time';
 
 interface OrderRow {
   id: string;
@@ -34,6 +35,7 @@ interface Props {
   orders: OrderRow[];
   branchName: string;
   branchAddress: string | null;
+  timeZone: string;
   currency: string;
   /** receipt.reprint, or the orders.view right that lets this account read the order. */
   canPrintReceipt: boolean;
@@ -87,6 +89,7 @@ export function RecentOrders({
   orders: initial,
   branchName,
   branchAddress,
+  timeZone,
   currency,
   canPrintReceipt,
   canRefund = true,
@@ -256,11 +259,11 @@ export function RecentOrders({
                     {o.scheduled_for
                       ? t('recent.metaScheduled', {
                           customer,
-                          date: new Date(o.scheduled_for).toLocaleString(intlLocale),
+                          date: formatOrderTime(o.scheduled_for, intlLocale, timeZone),
                         })
                       : t('recent.meta', {
                           customer,
-                          date: new Date(o.created_at).toLocaleString(intlLocale),
+                          date: formatOrderTime(o.created_at, intlLocale, timeZone),
                         })}
                   </p>
                 </div>
@@ -273,6 +276,7 @@ export function RecentOrders({
                     orderNumber={o.order_number}
                     branchName={branchName}
                     branchAddress={branchAddress}
+                    timeZone={timeZone}
                     canPrint={canPrintReceipt}
                     currency={currency}
                   />

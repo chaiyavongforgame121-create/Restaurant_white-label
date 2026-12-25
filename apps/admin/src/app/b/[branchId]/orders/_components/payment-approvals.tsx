@@ -9,6 +9,7 @@ import { Button, Card } from '@favornoms/ui';
 import { formatPhone } from '@favornoms/shared';
 import { orderErrorKey } from './order-errors';
 import { useIntlLocale } from './order-labels';
+import { formatOrderTime } from './order-time';
 
 export interface PendingTransfer {
   payment_id: string;
@@ -33,9 +34,11 @@ export interface PendingTransfer {
 export function PaymentApprovals({
   branchId: _branchId,
   pending,
+  timeZone,
 }: {
   branchId: string;
   pending: PendingTransfer[];
+  timeZone: string;
 }) {
   const t = useTranslations('orders');
   const intlLocale = useIntlLocale();
@@ -115,7 +118,7 @@ export function PaymentApprovals({
                   {p.submitted_at && (
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {t('payments.slipUploaded', {
-                        date: new Date(p.submitted_at).toLocaleString(intlLocale),
+                        date: formatOrderTime(p.submitted_at, intlLocale, timeZone),
                       })}
                     </p>
                   )}

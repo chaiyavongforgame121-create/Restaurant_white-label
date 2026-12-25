@@ -69,7 +69,7 @@
   "submitError": "<strong>Couldn’t place order:</strong> {error}",
   "payment": {
     "card": "Credit / Debit card",
-    "cash": "Cash on delivery",
+    "cash": "Cash when you get your order",
     "transfer": "QR transfer",
     "cardFeeNote": "A {percent}% service fee applies to card payments only — cash and QR transfer pay none.",
     "transferNote": "Place your order first. The QR code and the slip upload appear on the order page straight after — nothing is charged until you confirm you have paid.",

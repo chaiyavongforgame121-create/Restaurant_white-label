@@ -1,6 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { branchDayKey, shiftDayKey, startOfBranchDayUtc } from '@favornoms/database/queries';
-import { sortOrderLines } from '@favornoms/shared';
+import { isValidTimeZone, sortOrderLines } from '@favornoms/shared';
 import { Card } from '@favornoms/ui';
 import { getBranchAccess } from '@/lib/capabilities';
 import { PageAccessDenied } from '@/components/page-access-denied';
@@ -74,7 +74,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   const branchAddress = branch.address ?? null;
   const branchSettings = (branch.settings ?? {}) as Record<string, unknown>;
   const currency = typeof branchSettings.currency === 'string' ? branchSettings.currency : 'USD';
-  const tz = branch.timezone ?? 'America/New_York';
+  const tz = isValidTimeZone(branch.timezone) ? branch.timezone : 'America/New_York';
 
   // Failed deliveries that need staff attention (re-dispatch or refund). Only read for someone who
   // can re-dispatch them; anyone else would get a panel whose one button is refused.
@@ -297,6 +297,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   const rowCtx: OrderRowContext = {
     branchName: branch.name,
     branchAddress,
+    timeZone: tz,
     currency,
     canViewReceipt,
     canPrintReceipt,
@@ -355,7 +356,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       </header>
 
       <div className="px-2 lg:px-0">
-        <PaymentApprovals branchId={branchId} pending={pendingTransfers} />
+        <PaymentApprovals branchId={branchId} pending={pendingTransfers} timeZone={tz} />
         <DeliveryIssues branchId={branchId} issues={issues} />
       </div>
 
