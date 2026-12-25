@@ -128,3 +128,4 @@ export * from './signage';
 export * from './group-order';
 export * from './catering';
 export * from './meal-plan';
+export * from './corporate';

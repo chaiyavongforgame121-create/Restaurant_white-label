@@ -626,8 +626,8 @@ there. Writes use the service-role client.
 **submit(round)**: `claim_group_round_submit` → unless `state = 'ready'`, stop. `sumMoney(line_total)` <
 `min_order` → finish with `below_minimum`. Body = `placeOrderBody(claim)` (pure, §7.3). `fetch` place-order
 `?${FUNCTION_REGION_QUERY}` with `Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}` (dispatch-driver was
-called the same way). 201 → `finish(round, order_id, null)`. 409 `group_already_submitted` → finish with that
-order id. Any other status → `finish(round, null, error_code[:item_id])`. A network failure leaves
+called the same way). 201 → `finish(round, order_id, null)`. 409 `group_already_submitted` → nothing to write
+(`waiting`: another send has the round; the next claim finds its order). Any other status → `finish(round, null, error_code[:item_id])`. A network failure leaves
 `submitting_at` set; the claim's repair path or the 5-minute lease covers it.
 
 Refusals (JSON `{error, ...}`): 400 `bad_request`, `too_many_lines`; 403 `forbidden`,

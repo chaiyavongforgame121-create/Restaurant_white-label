@@ -22,6 +22,7 @@ type Functions = Database['public']['Functions'];
 const WORDED = [
   'bad_price', 'bad_days', 'bad_menu', 'dish_needs_options', 'bad_request', 'not_enough_credit', 'refund_too_large',
   'refund_not_allowed', 'refund_in_progress', 'payment_in_progress', 'date_not_allowed', 'deadline_passed', 'date_taken',
+  'item_not_allowed',
 ] as const;
 /** The row changed under the reader: someone else acted, or the kitchen got the order. */
 const STALE = ['not_active', 'not_paused', 'not_scheduled', 'not_open', 'not_found'];
@@ -49,7 +50,7 @@ export function useMealAction() {
     if (worded) setError(t(worded));
     else if (STALE.includes(message)) setError(t('stale'));
     else if (message === 'forbidden') setError(tErrors('permissionDenied'));
-    else setError(tErrors(!code && /fetch|network/i.test(message) ? 'network' : 'generic'));
+    else setError(tErrors(!code && /fetch|network|load failed/i.test(message) ? 'network' : 'generic'));
     return null;
   };
   return { run, busy, error, setError };

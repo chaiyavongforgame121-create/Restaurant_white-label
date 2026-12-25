@@ -305,7 +305,7 @@ export const DAY_ACTION_CASES: ReadonlyArray<{
   { action: 'skip_credit', who: 'staff', status: 'scheduled', deadline_at: PASSED, order_id: 'o1', expect: 'not_scheduled' },
   // The plan's own rules.
   { action: 'pick', who: 'customer', status: 'scheduled', deadline_at: AHEAD, planKind: 'fixed', expect: 'not_choose_plan' },
-  { action: 'pick', who: 'staff', status: 'scheduled', deadline_at: AHEAD, planKind: 'fixed', expect: 'not_choose_plan' },
+  { action: 'pick', who: 'staff', status: 'scheduled', deadline_at: AHEAD, planKind: 'fixed', expect: null },
   { action: 'move', who: 'customer', status: 'scheduled', deadline_at: AHEAD, planKind: 'fixed', expect: null },
   { action: 'skip_refund', who: 'customer', status: 'scheduled', deadline_at: AHEAD, refundAllowed: false, expect: 'refund_not_allowed' },
   { action: 'skip_refund', who: 'staff', status: 'scheduled', deadline_at: AHEAD, refundAllowed: false, expect: 'refund_not_allowed' },

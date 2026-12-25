@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Printer } from 'lucide-react';
-import { formatOrderAddress } from '@favornoms/database/queries';
+import { formatOrderAddress, type CorporateCheckoutAccount } from '@favornoms/database/queries';
 import {
   cateringRefundSuggestion,
   entryLabel,
@@ -21,6 +21,7 @@ import {
 import { Badge, Button, Card, cn, DialogProvider, useConfirm } from '@favornoms/ui';
 import { cancellationReasonKey } from '@/lib/cancellation-reason';
 import { bookedTimeLabel } from '@/lib/schedule-slots';
+import { companyErrorKey } from '../../checkout/_components/company-bill-card';
 import { acceptQuote, cancelQuote, cateringErrorText, declineQuote, payQuote, type CateringError } from './catering-client';
 import { cancelRefundCents, payableNow, paymentPlan, STATUS_BADGE, type CateringQuote, type Installment } from './catering-model';
 import { TotalRows } from './total-rows';
@@ -29,6 +30,8 @@ interface Props {
   base: string;
   quote: CateringQuote;
   restaurant: { name: string; address: string; logoUrl: string | null };
+  /** The ones this customer may bill an event to. */
+  companies: CorporateCheckoutAccount[];
 }
 
 export function CateringQuoteView(props: Props) {
@@ -41,8 +44,12 @@ export function CateringQuoteView(props: Props) {
 
 const TIP_CHOICES = [0, 10, 15, 20] as const;
 
-function Quote({ base, quote: q, restaurant }: Props) {
+/** On a phone the buttons are screens below the message that answers them. */
+const showMessage = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
+function Quote({ base, quote: q, restaurant, companies }: Props) {
   const t = useTranslations('catering');
+  const tAll = useTranslations();
   const tc = useTranslations('common');
   const tr = useTranslations('orders.receipt');
   const tReason = useTranslations('tracking.closed.reasons');
@@ -85,7 +92,8 @@ function Quote({ base, quote: q, restaurant }: Props) {
       router.push(`${base}/sign-in?next=${encodeURIComponent(path)}`);
       return;
     }
-    setError(cateringErrorText(t, e));
+    const companyKey = companyErrorKey(e.code);
+    setError(companyKey ? tAll(companyKey) : cateringErrorText(t, e));
     router.refresh();
   };
   const settled = (e: CateringError | null) => {
@@ -99,11 +107,11 @@ function Quote({ base, quote: q, restaurant }: Props) {
     // Back from the pay page must not show the quote as it was before it was accepted.
     router.refresh();
   };
-  const accept = async (tip: number, agree: boolean) => {
+  const accept = async (tip: number, agree: boolean, companyId: string | undefined) => {
     if (!version) return;
     setBusy('accept');
     setError(null);
-    const res = await acceptQuote({ quote_id: q.id, version: version.version, tip, agree });
+    const res = await acceptQuote({ quote_id: q.id, version: version.version, tip, agree, bill_to: companyId ? { account_id: companyId } : undefined });
     if (res.error) refused(res.error);
     else if (res.data.pay_path) goPay(res.data.pay_path);
     else settled(null);
@@ -178,9 +186,13 @@ function Quote({ base, quote: q, restaurant }: Props) {
             {q.cancel_reason === 'deposit_unpaid' ? t('depositUnpaid') : reasonKey ? tReason(reasonKey) : q.cancel_reason}
           </p>
         )}
-        {refund > 0 && <p className="text-sm">{suggestion?.done_at ? t('refundDone') : t('cancelRefund', { amount: formatMoney(refund / 100) })}</p>}
+        {q.board_status === 'cancelled' && !!q.refunded_cents && (
+          <p className="text-sm">{t('refundSent', { amount: formatMoney(q.refunded_cents / 100) })}</p>
+        )}
+        {/* Not open and never marked done: the card refund above was all of it. */}
+        {refund > 0 && (suggestion?.done_at || q.refund_open !== false) && <p className="text-sm">{suggestion?.done_at ? t('refundDone') : t('cancelRefund', { amount: formatMoney(refund / 100) })}</p>}
         {error && (
-          <p className="text-sm text-destructive" role="alert">
+          <p ref={showMessage} className="text-sm text-destructive" role="alert">
             {error}
           </p>
         )}
@@ -261,7 +273,7 @@ function Quote({ base, quote: q, restaurant }: Props) {
           {version && (
             <Card className="p-4 md:p-6 print:border-0 print:p-0 print:shadow-none">
               {open ? (
-                <AcceptForm key={version.version} quote={q} now={now} day={day} busy={busy} onAccept={accept} onDecline={decline} />
+                <AcceptForm key={version.version} quote={q} companies={companies} now={now} day={day} busy={busy} onAccept={accept} onDecline={decline} />
               ) : (
                 // The tip belongs to the version that was accepted.
                 <TotalRows totals={version.totals} tip={older ? 0 : Number(q.tip_amount ?? 0)} totalLabel={tr('total')} />
@@ -366,6 +378,7 @@ function installmentText(t: T, i: Installment, day: (iso: string) => string): st
 /** Totals with the tip, how it will be paid, the terms, Accept and Decline. */
 function AcceptForm({
   quote: q,
+  companies,
   now,
   day,
   busy,
@@ -373,25 +386,32 @@ function AcceptForm({
   onDecline,
 }: {
   quote: CateringQuote;
+  companies: CorporateCheckoutAccount[];
   now: number | null;
   day: (iso: string) => string;
   busy: string | null;
-  onAccept: (tip: number, agree: boolean) => void;
+  onAccept: (tip: number, agree: boolean, companyId: string | undefined) => void;
   onDecline: () => void;
 }) {
   const t = useTranslations('catering');
   const tc = useTranslations('checkout.tip');
+  const tCheckout = useTranslations('checkout');
+  const tCompany = useTranslations('corporate.checkout');
   const tr = useTranslations('orders.receipt');
   const totals = q.version!.totals;
   const [choice, setChoice] = React.useState<number | 'custom'>(0);
   const [custom, setCustom] = React.useState('');
+  const [companyId, setCompanyId] = React.useState<string>();
+  // One put on hold since it was chosen no longer pays.
+  const company = companies.find((c) => c.account_id === companyId && !c.unusable);
   const limit = tipLimit(totals.subtotal);
   const typed = Number(custom);
   const tip =
     choice === 'custom'
       ? Number.isFinite(typed) ? Math.min(limit, Math.max(0, Math.round(typed * 100) / 100)) : 0
       : Math.round(totals.subtotal * choice) / 100;
-  const plan = now === null ? null : paymentPlan(q, tip, now);
+  // A company gets an invoice: nothing to pay here, so no terms to agree to.
+  const plan = now === null || company ? null : paymentPlan(q, tip, now);
   const atEvent = plan?.length === 0;
   const blocked = atEvent && !q.cash_allowed;
 
@@ -401,7 +421,7 @@ function AcceptForm({
         e.preventDefault();
         // The box is shown, and required, only with something to pay online. Never agreed to unseen: the function
         // then refuses, and the page comes back with the terms.
-        onAccept(tip, !!plan?.length);
+        onAccept(tip, !!plan?.length, company?.account_id);
       }}
       className="space-y-5"
     >
@@ -436,6 +456,42 @@ function AcceptForm({
           />
         )}
       </fieldset>
+
+      {companies.length > 0 && (
+        <fieldset className="min-w-0 space-y-2 print:hidden">
+          <legend className="mb-2 text-sm font-medium">{tCheckout('paymentMethod')}</legend>
+          {[undefined, ...companies].map((c) => {
+            const selected = c?.account_id === company?.account_id;
+            return (
+              <label
+                key={c?.account_id ?? ''}
+                className={cn(
+                  'flex min-h-touch items-center gap-3 rounded-xl border p-3 text-sm font-medium',
+                  selected ? 'border-primary bg-primary/5' : 'border-border',
+                  c?.unusable ? 'text-muted-foreground' : 'cursor-pointer',
+                )}
+              >
+                <input
+                  type="radio"
+                  name="catering-pay"
+                  checked={selected}
+                  disabled={!!c?.unusable}
+                  onChange={() => setCompanyId(c?.account_id)}
+                  className="focus-ring h-4 w-4 shrink-0 accent-primary"
+                />
+                <span className="min-w-0 break-words">
+                  {c ? t('billTo', { company: c.account_name }) : tCompany('youPay')}
+                  {c && (
+                    <span className="block font-normal text-muted-foreground">
+                      {c.unusable ? tCompany(`unavailable.${c.unusable}`) : tCompany('department', { name: c.department.name })}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
 
       {plan && (
         <ul className="space-y-1.5 text-sm">
@@ -474,7 +530,7 @@ function AcceptForm({
         </p>
       )}
       <div className="flex flex-wrap gap-2 print:hidden">
-        <Button type="submit" size="lg" className="flex-1" loading={busy === 'accept'} disabled={busy !== null || !plan || blocked}>
+        <Button type="submit" size="lg" className="flex-1" loading={busy === 'accept'} disabled={busy !== null || (!plan && !company) || blocked}>
           {t(plan?.[0]?.kind === 'deposit' ? 'accept' : 'acceptAtEvent')}
         </Button>
         <Button type="button" size="lg" variant="ghost" loading={busy === 'decline'} disabled={busy !== null} onClick={onDecline}>

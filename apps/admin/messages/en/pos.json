@@ -1,0 +1,99 @@
+{
+  "page": {
+    "title": "POS",
+    "hint": "Bring your menu, prices, options and sold-out status from your POS."
+  },
+  "locked": "POS integration isn’t on for this restaurant.",
+  "noAccess": "Your role at {branch} can’t change the POS connection. Ask the owner or an admin if you need to.",
+  "loadFailed": "The POS connection couldn’t be loaded. Reload the page.",
+  "enable": {
+    "label": "Use a POS at this branch",
+    "offNote": "Off: your menu doesn’t follow a POS."
+  },
+  "square": {
+    "title": "Square",
+    "connect": "Connect Square",
+    "connectTest": "Connect the test account",
+    "again": "Connect again",
+    "connected": "Connected to {merchant}",
+    "ready": "Square is connected.",
+    "none": "Not connected yet.",
+    "location": "Location: {location}",
+    "test": "Test account"
+  },
+  "location": {
+    "label": "Square location for this branch",
+    "choose": "Choose a location",
+    "save": "Use this location",
+    "loading": "Reading your Square locations…",
+    "none": "This Square account has no open location.",
+    "again": "Connect Square again to choose its location."
+  },
+  "import": {
+    "button": "Import menu from Square",
+    "newItems": "{count, plural, one {# new item in Square} other {# new items in Square}}",
+    "banner": "From Square. Names, prices, options and sold-out will keep following Square.",
+    "allergens": "Allergens don’t come from Square. Add them on each dish before you sell it.",
+    "noAccess": "Only someone who can edit the menu can import it.",
+    "discardConfirm": "Discard this import? Nothing is added to your menu.",
+    "linking": "Linking the new dishes to Square…",
+    "linkFailed": "The dishes are on your menu but don’t follow Square yet. Try again before you leave this page."
+  },
+  "sync": {
+    "now": "Sync now",
+    "last": "Last sync {when}",
+    "never": "Not synced yet",
+    "linked": "{count} items linked",
+    "started": "Sync started. Changes show here in a moment."
+  },
+  "jobs": {
+    "title": "Problems",
+    "none": "No problems.",
+    "retry": "Retry",
+    "kind": {
+      "pos_catalog_pull": "Menu update",
+      "pos_reconcile": "Nightly check",
+      "pos_order_push": "Send order",
+      "pos_order_status": "Order status"
+    },
+    "reason": {
+      "token_revoked": "Square access was removed.",
+      "square_unreachable": "Square couldn’t be reached after several tries.",
+      "square_refused": "Square refused the request.",
+      "worker_stopped": "It stopped before it was finished.",
+      "integration_inactive": "Square wasn’t connected at that time.",
+      "order_moved": "The order changed at the same moment.",
+      "other": "It couldn’t be finished."
+    }
+  },
+  "push": {
+    "label": "Send paid orders to Square",
+    "waiting": "Off until FavorNoms confirms who pays Square’s 1% order fee."
+  },
+  "others": {
+    "title": "Clover and Toast",
+    "hint": "Coming after Clover and Toast approve FavorNoms."
+  },
+  "disconnect": "Disconnect Square",
+  "disconnectConfirm": "Disconnect Square? Dishes stay on your menu but stop following Square. Connecting again later cannot link them back.",
+  "disconnected": "Square is disconnected.",
+  "errors": {
+    "oauth_denied": "The Square connection was cancelled.",
+    "oauth_expired": "That link expired. Start again.",
+    "token_revoked": "Square access was removed. Connect again.",
+    "square_unreachable": "Couldn’t reach Square. We’ll retry.",
+    "try_again": "Couldn’t reach Square. Try again in a moment.",
+    "square_refused": "Square refused the request. If it keeps happening, contact FavorNoms.",
+    "sync_failed": "The last sync didn’t finish. We’ll retry.",
+    "no_location": "Pick a Square location first.",
+    "location_not_found": "That location isn’t open in Square any more. Pick another.",
+    "nothing_to_import": "Square has no new dish to import.",
+    "push_not_available": "Sending orders to Square is not available yet.",
+    "order_access_missing": "Connect Square again to allow sending orders.",
+    "square_not_configured": "Square isn’t set up for FavorNoms yet.",
+    "worker_not_configured": "Syncing isn’t set up for FavorNoms yet.",
+    "feature_off": "POS is switched off at this branch. Switch it on first.",
+    "test_off": "The test account isn’t switched on.",
+    "stale": "This changed in the meantime. Check the page and try again."
+  }
+}

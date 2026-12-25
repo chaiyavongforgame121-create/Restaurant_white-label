@@ -939,6 +939,54 @@ export const SPLIT_PLAN_CASES: ReadonlyArray<{
   },
 ];
 
+// Whom a body bills (corporatePlanOf, v12.5): plan null for every body before it.
+const V12_4_CREDIT = { ...V12_1_CARD, use_meal_credit: true, meal_credit_shown: 5 };
+const caseId = (c: string) => `${c.repeat(8)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+const [ACCOUNT, DEPARTMENT, OFFICE] = [caseId('1'), caseId('2'), caseId('3')] as const;
+const COMPANY = { ...V11_CARD, corporate: { account_id: ACCOUNT } };
+const COMPANY_GROUP = { ...V12_2_GROUP, corporate: { account_id: ACCOUNT, department_id: DEPARTMENT, kind: 'group' } };
+const ORDER_PLAN = { kind: 'order', accountId: ACCOUNT, departmentId: null, officeId: null } as const;
+export const CORPORATE_PLAN_CASES: ReadonlyArray<{
+  name: string;
+  body: Readonly<Record<string, unknown>>;
+  /** The caller signed with the service-role key (group-orders). */
+  internal: boolean;
+  expect: { plan: { kind: 'order' | 'group'; accountId: string; departmentId: string | null; officeId: string | null } | null } | { refused: string };
+}> = [
+  { name: 'v11 card', body: V11_CARD, internal: false, expect: { plan: null } },
+  { name: 'v12.0 cash', body: V12_0_CASH, internal: false, expect: { plan: null } },
+  { name: 'v12.1 card', body: V12_1_CARD, internal: false, expect: { plan: null } },
+  { name: 'v12.2 group round', body: V12_2_GROUP, internal: true, expect: { plan: null } },
+  { name: 'v12.3 split round', body: SPLIT, internal: true, expect: { plan: null } },
+  { name: 'v12.4 meal credit', body: V12_4_CREDIT, internal: false, expect: { plan: null } },
+  { name: 'a till sale', body: { ...V11_CARD, source: 'counter' }, internal: false, expect: { plan: null } },
+  { name: 'corporate sent as null', body: { ...V11_CARD, corporate: null }, internal: false, expect: { plan: null } },
+  { name: 'a pickup on the company', body: COMPANY, internal: false, expect: { plan: ORDER_PLAN } },
+  { name: 'ids sent as null', body: { ...COMPANY, corporate: { account_id: ACCOUNT, department_id: null, office_id: null } }, internal: false, expect: { plan: ORDER_PLAN } },
+  {
+    name: 'a delivery to an office, for a department',
+    body: { ...COMPANY, channel: 'delivery', corporate: { account_id: ACCOUNT, department_id: DEPARTMENT, office_id: OFFICE } },
+    internal: false,
+    expect: { plan: { ...ORDER_PLAN, departmentId: DEPARTMENT, officeId: OFFICE } },
+  },
+  { name: 'a pickup has no office', body: { ...COMPANY, corporate: { account_id: ACCOUNT, office_id: OFFICE } }, internal: false, expect: { plan: ORDER_PLAN } },
+  { name: 'a promo code may go with it', body: { ...COMPANY, promo_code: 'SAVE' }, internal: false, expect: { plan: ORDER_PLAN } },
+  { name: 'a group on the company', body: COMPANY_GROUP, internal: true, expect: { plan: { ...ORDER_PLAN, kind: 'group', departmentId: DEPARTMENT } } },
+  { name: 'a diner says group', body: { ...COMPANY, corporate: COMPANY_GROUP.corporate }, internal: false, expect: { refused: 'kind' } },
+  { name: "a group spends nobody's allowance", body: { ...COMPANY_GROUP, corporate: { account_id: ACCOUNT } }, internal: true, expect: { refused: 'kind' } },
+  { name: 'another kind', body: { ...COMPANY, corporate: { account_id: ACCOUNT, kind: 'catering' } }, internal: false, expect: { refused: 'kind' } },
+  { name: 'a group paid by card holds', body: { ...SPLIT, corporate: COMPANY_GROUP.corporate }, internal: true, expect: { refused: 'payment_plan' } },
+  { name: 'not an object', body: { ...COMPANY, corporate: ACCOUNT }, internal: false, expect: { refused: 'corporate' } },
+  { name: 'no account', body: { ...COMPANY, corporate: {} }, internal: false, expect: { refused: 'account_id' } },
+  { name: 'a bad account id', body: { ...COMPANY, corporate: { account_id: 'acme' } }, internal: false, expect: { refused: 'account_id' } },
+  { name: 'a bad department id', body: { ...COMPANY, corporate: { account_id: ACCOUNT, department_id: '' } }, internal: false, expect: { refused: 'department_id' } },
+  { name: 'a bad office id', body: { ...COMPANY, corporate: { account_id: ACCOUNT, office_id: 7 } }, internal: false, expect: { refused: 'office_id' } },
+  ...['counter', 'pos'].map((source) => ({ name: `from the ${source}`, body: { ...COMPANY, source }, internal: false, expect: { refused: 'source' } })),
+  ...['dine_in', 'qr_ordering'].map((channel) => ({ name: `on ${channel}`, body: { ...COMPANY, channel }, internal: false, expect: { refused: 'channel' } })),
+  ...Object.entries({ reward_id: 'r1', gift_card_code: 'GIFT', use_meal_credit: true, table_id: 't1', table_number: '4', session_id: 's1' })
+    .map(([field, value]) => ({ name: `with ${field}`, body: { ...COMPANY, [field]: value }, internal: false, expect: { refused: field } })),
+];
+
 // Each person's food in cents (foodCentsByParticipant), from priced lines as index.ts holds them:
 // [person, unit, modDelta, quantity], a combo being its price with no options. tipCents is
 // groupTipCents of the people's food at tipPercent: each person's tip rounded on its own, then added.

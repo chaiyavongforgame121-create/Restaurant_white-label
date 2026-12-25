@@ -1,0 +1,213 @@
+{
+  "accountRow": "Company account",
+  "checkout": {
+    "billTo": "Bill to my company",
+    "company": "Company",
+    "department": "Department: {name}",
+    "allowanceLeft": "Company allowance left on {date}: {amount}",
+    "companyPays": "Company pays",
+    "youPay": "You pay",
+    "restByCard": "The rest is charged to your card.",
+    "office": "Deliver to office",
+    "dropPoint": "Drop point: {place}",
+    "dropTime": "Office drop time",
+    "noDropTimes": "No drop times left this week for this office.",
+    "unavailable": {
+      "account_blocked": "Your company's account is on hold. Ask your account manager.",
+      "account_paused": "Your company's account is paused.",
+      "account_closed": "Your company's account is closed.",
+      "corporate_off": "Company billing is not available at this location.",
+      "allowance": "Nothing left in your company allowance for that day.",
+      "department": "Your department's monthly budget is used up.",
+      "credit": "Your company has reached its credit limit."
+    },
+    "otherAddress": "Another address",
+    "restNoCard": "Your company pays {amount} of this order, and this location can’t take a card for the rest. Remove items to use your company account."
+  },
+  "errors": {
+    "corporate_budget_changed": "Your company budget just changed. Check the amounts and try again.",
+    "corporate_overage_card_only": "Pay the rest by card.",
+    "office_time_invalid": "Pick one of the office drop times.",
+    "corporate_not_member": "You are not part of this company account.",
+    "corporate_role": "Only Organizers and account managers can bill this to the company.",
+    "over_allowance": "The per-person budget can be at most {limit}.",
+    "generic": "Something went wrong. Try again."
+  },
+  "order": {
+    "paidByCompany": "Paid by your company"
+  },
+  "portal": {
+    "title": "Company account",
+    "none": "You are not part of a company account at {store}.",
+    "tabs": {
+      "overview": "Overview",
+      "orders": "Orders",
+      "invoices": "Invoices",
+      "people": "People"
+    },
+    "allowanceToday": "Your allowance today",
+    "leftOf": "{left} left of {total}",
+    "noAllowance": "No daily allowance",
+    "departmentMonth": "{department} this month",
+    "spentOf": "{spent} of {budget}",
+    "creditLimit": "Credit limit",
+    "openBalance": "Open balance",
+    "creditLeft": "Credit left",
+    "onHold": "Ordering on account is on hold until the overdue invoice is paid.",
+    "byDepartment": "Spend by department",
+    "byOffice": "Spend by office",
+    "byStore": "Spend by location",
+    "recentOrders": "Recent company orders",
+    "col": {
+      "date": "Date",
+      "person": "Person",
+      "department": "Department",
+      "office": "Office",
+      "store": "Location",
+      "total": "Total",
+      "company": "Company share",
+      "number": "Number",
+      "period": "Period",
+      "due": "Due",
+      "paid": "Paid",
+      "status": "Status"
+    },
+    "statement": "Statement",
+    "print": "Print",
+    "signIn": "Sign in to see your company account.",
+    "menu": "Go to the menu",
+    "retry": "Try again",
+    "month": "Month",
+    "noOrders": "No company orders yet.",
+    "noOrdersMonth": "No company orders in this month.",
+    "latestOnly": "Only the latest {count} are shown.",
+    "cancelled": "Cancelled",
+    "refunded": "Refunded",
+    "holdByStore": "Ordering on account is on hold. Contact {store}.",
+    "noInvoices": "No invoices yet.",
+    "openInvoices": "Invoices to pay",
+    "allPaid": "Nothing to pay.",
+    "noPayments": "No payments yet.",
+    "asOf": "As of {date}"
+  },
+  "status": {
+    "open": "Open",
+    "paid": "Paid",
+    "overdue": "Overdue",
+    "void": "Void",
+    "written_off": "Written off"
+  },
+  "aging": {
+    "current": "Not yet due",
+    "d1_30": "1-30 days late",
+    "d31_60": "31-60 days late",
+    "d61_90": "61-90 days late",
+    "d90_plus": "Over 90 days late"
+  },
+  "people": {
+    "invite": "Invite people",
+    "emails": "Email addresses, one per line",
+    "send": "Send invites",
+    "copyLink": "Copy invite link",
+    "copied": "Link copied",
+    "linkOnce": "Invite links are shown only now. Copy them if email is not on.",
+    "resend": "New invite link",
+    "remove": "Remove",
+    "role": {
+      "employee": "Employee",
+      "organizer": "Organizer",
+      "account_manager": "Account manager"
+    },
+    "status": {
+      "invited": "Invited",
+      "active": "Active"
+    },
+    "allowance": "Daily allowance",
+    "departmentDefault": "Department default",
+    "edit": "Edit",
+    "saved": "Saved.",
+    "roleLabel": "Role",
+    "roleHint": {
+      "employee": "Orders with their daily allowance.",
+      "organizer": "Can also bill group orders and catering to the company.",
+      "account_manager": "Can also invite people, change allowances and see invoices."
+    },
+    "expired": "Invite expired",
+    "linksTitle": "Invite links",
+    "copyFailed": "Couldn’t copy. Select the link and copy it.",
+    "noneNew": "They are all in this company already. Use “New invite link” on a person to invite them again.",
+    "confirmRemove": "They can’t bill orders to the company any more. Their past orders stay on the invoices.",
+    "confirmResend": "The old link stops working."
+  },
+  "departments": {
+    "title": "Departments",
+    "add": "Add department",
+    "name": "Name",
+    "monthlyBudget": "Monthly budget",
+    "noLimit": "No limit",
+    "archive": "Archive",
+    "default": "Default",
+    "left": "{amount} left this month",
+    "allowance": "Daily allowance per person",
+    "allowanceHint": "Empty: the company pays nothing on individual orders.",
+    "monthlyHint": "Empty: no limit.",
+    "confirmArchive": "It can’t be chosen for new orders any more. Past orders and invoices keep its name."
+  },
+  "offices": {
+    "title": "Offices",
+    "hint": "Offices and drop times are set by {store}. Ask them to add or change one.",
+    "none": "No offices yet.",
+    "inactive": "Not in use",
+    "noTimes": "No fixed drop times"
+  },
+  "save": "Save",
+  "cancel": "Cancel",
+  "manageErrors": {
+    "last_manager": "A company needs at least one account manager.",
+    "department_in_use": "Move the people in this department first.",
+    "default_department": "The default department can't be archived.",
+    "name_taken": "That name is already used.",
+    "rate_limited": "Too many tries. Wait a bit and try again.",
+    "stale": "This changed in the meantime. Reload the page and check it.",
+    "name": "Enter a name.",
+    "email": "Not a valid email address: {value}",
+    "emails": "Enter 1 to {max} email addresses.",
+    "allowance": "Enter a daily allowance from 0 to {max, number}, or leave it empty.",
+    "amount": "Enter an amount, like 25 or 25.50, or leave it empty."
+  },
+  "invite": {
+    "signIn": "Sign in to join",
+    "joined": "You joined {company}.",
+    "invalid": "This invite link has expired or was already used.",
+    "prompt": "A company invited you to order on its account at {store}."
+  },
+  "invoice": {
+    "title": "Invoice {number}",
+    "billTo": "Bill to",
+    "from": "From",
+    "issued": "Issued",
+    "due": "Due",
+    "period": "Period",
+    "taxId": "Tax ID: {id}",
+    "colDescription": "Description",
+    "colAmount": "Amount",
+    "total": "Total",
+    "paid": "Paid",
+    "balance": "Balance due",
+    "payments": "Payments",
+    "method": {
+      "card": "Card",
+      "check": "Check",
+      "transfer": "Bank transfer",
+      "cash": "Cash"
+    },
+    "taxNote": "Sales tax is included in each order total.",
+    "terms": "[DRAFT] Payment is due within {days} days. Accounts with overdue invoices may be put on hold. The restaurant replaces this text before use.",
+    "payCard": "Pay by card",
+    "print": "Print / Save as PDF",
+    "payOther": "To pay by check or bank transfer, contact {store}.",
+    "contact": "Questions? Contact {store}.",
+    "payError": "Card payment could not start. Try again later.",
+    "payInProgress": "A card payment for this invoice is already being processed. Check again in a few minutes."
+  }
+}

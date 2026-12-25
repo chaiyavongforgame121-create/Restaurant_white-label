@@ -106,7 +106,7 @@ begin
     and not has_function_privilege('authenticated', 'public.save_group_lines(uuid,uuid,jsonb,boolean,boolean)', 'execute')
     and has_function_privilege('service_role', 'public.save_group_lines(uuid,uuid,jsonb,boolean,boolean)', 'execute')
     and not has_function_privilege('authenticated', 'public.claim_group_round_submit(uuid)', 'execute')
-    and not has_function_privilege('authenticated', 'public.finish_group_round_submit(uuid,uuid,text)', 'execute')
+    and not has_function_privilege('authenticated', 'public.finish_group_round_submit(uuid,uuid,text,timestamptz)', 'execute')
     and not has_function_privilege('anon', 'public.group_rounds_due()', 'execute'));
   v_out := pg_temp.ck(v_out, 'anon runs the invite page functions',
     has_function_privilege('anon', 'public.get_group_order(text,text)', 'execute')

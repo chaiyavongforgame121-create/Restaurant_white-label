@@ -15,6 +15,7 @@ import {
   policyLines,
   showsCountdown,
   statusResult,
+  subjectLink,
   validEmail,
   whatKey,
   type PayLinkView,
@@ -38,6 +39,7 @@ const view = (over: Partial<PayLinkView> = {}): PayLinkView => ({
   save: 'none',
   requires_sign_in: false,
   card: { publishable_key: 'pk_live_x', stripe_account: 'acct_1' },
+  subject: null,
   ...over,
 });
 
@@ -66,6 +68,30 @@ describe('parsePayLinkView', () => {
       refund_tiers: tiers,
       processing_deduction_percent: 3,
     });
+  });
+});
+
+describe('subjectLink', () => {
+  const id = '3f2b8c1e-0d4a-4b57-9c66-1a2b3c4d5e6f';
+  const on = { catering: true, meal_plans: true };
+
+  it('leads to the event or the plan paid for, while the branch has the feature', () => {
+    expect(subjectLink(view({ subject: { feature: 'catering', id } }), '/r/demo', on)).toEqual({ href: `/r/demo/catering/${id}`, label: 'seeEvent' });
+    expect(subjectLink(view({ subject: { feature: 'meal_plans', id } }), '/r/demo', on)).toEqual({ href: `/r/demo/account/meal-plans/${id}`, label: 'seePlan' });
+    expect(subjectLink(view({ subject: { feature: 'catering', id } }), '/r/demo', { meal_plans: true })).toBeNull();
+    expect(subjectLink(view(), '/r/demo', on)).toBeNull();
+    // A company's invoice opens for its bookkeeper whatever is on here.
+    const token = 'ab12'.repeat(16);
+    expect(subjectLink(view({ subject: { feature: 'corporate', id: token } }), '/r/demo', {})).toEqual({ href: `/r/demo/invoice/${token}`, label: 'seeInvoice' });
+  });
+
+  it('is read only from an answer that names a page, and an older function names none', () => {
+    const { subject: _, ...older } = view();
+    expect(parsePayLinkView(older)?.subject).toBeNull();
+    expect(parsePayLinkView({ ...older, subject: { feature: 'catering', id } })?.subject).toEqual({ feature: 'catering', id });
+    expect(parsePayLinkView({ ...older, subject: { feature: 'corporate', id: 'ab12'.repeat(16) } })?.subject).toEqual({ feature: 'corporate', id: 'ab12'.repeat(16) });
+    expect(parsePayLinkView({ ...older, subject: { feature: 'corporate', id } })?.subject).toBeNull();
+    expect(parsePayLinkView({ ...older, subject: { feature: 'catering', id: '../sign-in' } })?.subject).toBeNull();
   });
 });
 

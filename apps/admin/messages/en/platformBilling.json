@@ -137,7 +137,9 @@
       "title": "Feature flags",
       "description": "Turn platform features on or off globally.",
       "combos": "Combos",
-      "giftCards": "Gift cards"
+      "giftCards": "Gift cards",
+      "posOrderPush": "Send orders to POS (Square)",
+      "doordashDrive": "DoorDash Drive demo (sandbox)"
     },
     "save": "Save platform settings",
     "saved": "Saved ✓",

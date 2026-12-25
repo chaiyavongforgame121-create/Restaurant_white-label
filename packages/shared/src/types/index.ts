@@ -52,6 +52,8 @@ export interface BranchSettings {
   timezone?: string;
   /** branches.settings.distance_unit, display only (distances stay stored in km). Absent = 'mi'. */
   distanceUnit?: DistanceUnit;
+  /** branches.settings.courier_mode: when outside couriers deliver. Absent = 'off'. */
+  courierMode?: 'off' | 'own_first' | 'courier_only' | 'manual';
 }
 
 export interface MenuCategory {

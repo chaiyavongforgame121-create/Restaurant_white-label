@@ -79,7 +79,9 @@ function tenantCache(restaurantSlug: string, branchSlug: string) {
     // link and the manifest would stay on the long form until the TTL ran out.
     // v5: branch.settings gained distanceUnit (branches.settings.distance_unit). A v4 entry has none
     // and would show miles on a km branch until the TTL ran out.
-    ['tenant-by-slug-v5', restaurantSlug, branchSlug],
+    // v6: branch.settings gained courierMode (branches.settings.courier_mode). A v5 entry has none and
+    // would quote the branch's own delivery fee at a courier_only branch until the TTL ran out.
+    ['tenant-by-slug-v6', restaurantSlug, branchSlug],
     {
       revalidate: TENANT_TTL_SECONDS,
       tags: ['tenant', tenantCacheTag(restaurantSlug, branchSlug)],

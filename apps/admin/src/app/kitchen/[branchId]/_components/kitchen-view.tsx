@@ -24,11 +24,11 @@ import { SUN } from './kitchen-theme';
 import { OpsToggles } from './ops-toggles';
 import {
   ACTIVE_STATUSES, AVAILABILITY_SELECT, KITCHEN_ORDER_SELECT, REMINDER_INTERVAL_MS, agingTierKey, batchGroups,
-  boardHealth, comboParts, deliveryChangedForBoard, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, groupTicket, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
+  boardHealth, comboParts, courierLine, deliveryChangedForBoard, dishStationKeys, dueTimeLabel, eightySixTargets, filterAfterStationsRead, fmtTimer, groupTicket, heardOnTap, isLineDone, isOnBoard, laneOf, lateTicketIds,
   lineMatchesStation, linesByRecipient, linesInMenuOrder, mergeAvailability, mergeSoldOut, minutesToRelease, orderLeadMs, overlaySnapshot, parseTimestamp, partMatchesStation,
   readyClockStartMs, reminderDue, safeElapsedSec, speakableTicket, stationPills, stationStats, stepPrepMinutes, stockBadge, toAvailabilityItem,
   withDishStation, workStartedMs, ALLERGY_RE, PREP_STEP_MIN, parseMods,
-  type AvailabilityItem, type Delivery, type DriverLite, type Order, type OrderItem, type SoldOutItem, type TierKey,
+  type AvailabilityItem, type CourierLine, type Delivery, type DriverLite, type Order, type OrderItem, type SoldOutItem, type TierKey,
 } from './kitchen-model';
 import {
   UNLOCK_EVENTS, audioContext, playChime, speak, speechAvailable, speechLang, unlockAudio,
@@ -37,6 +37,7 @@ import {
 // part of it, because the database will not let an order with the diner's money be cancelled.
 import { cardRefundErrorKey, keepIdempotencyKey } from '@/app/b/[branchId]/orders/_components/card-refund';
 import { cancelOrderWithCardRefund, newIdempotencyKey } from '@/app/b/[branchId]/orders/_components/card-refund-client';
+import { NO_END } from '@/app/b/[branchId]/inventory/_components/stock-model';
 // What a ready delivery's card says about finding a rider, read from the server's own state on the
 // delivery row (D7). Shared with Live deliveries so both boards say the same thing.
 import {
@@ -44,6 +45,7 @@ import {
   readDispatchAnswer, restartWithdrawsOffer, settlePress, stackPeers, withKnownDispatchColumns,
   type DispatchAnswer, type DispatchFailureText, type DispatchPress, type DispatchRowFields,
 } from '@/app/b/[branchId]/deliveries/_components/dispatch-model';
+import { courierProvider } from '@/app/b/[branchId]/deliveries/_components/live-ops-model';
 
 // Lane titles are translated at render: kitchen.lanes.<key>.
 const LANES = [
@@ -1454,6 +1456,8 @@ export function KitchenView({
   const fmtUntil = (iso: string) => {
     const at = parseTimestamp(iso);
     if (!Number.isFinite(at)) return '';
+    // More than a year ahead no end was given, as on the stock page.
+    if (at - Date.now() > 366 * 86_400_000) return NO_END[isUiLocale(locale) ? locale : DEFAULT_UI_LOCALE];
     const opts: Intl.DateTimeFormatOptions = at - Date.now() > 20 * 3600_000
       ? { weekday: 'short', hour: '2-digit', minute: '2-digit' }
       : { hour: '2-digit', minute: '2-digit' };
@@ -1912,6 +1916,28 @@ function dispatchText(t: Translate, f: DispatchFailureText): string {
   return t(`dispatch.${f.key}`, f.values);
 }
 
+/** The courier line of a ticket, in words. */
+function courierText(
+  tCouriers: ReturnType<typeof useTranslations<'couriers'>>, t: Translate, line: CourierLine, d: Delivery,
+): string {
+  const known = courierProvider(d.courier_provider);
+  const provider = known ? tCouriers(`provider.${known}`) : tCouriers('card.title');
+  switch (line.kind) {
+    case 'searching':
+      return tCouriers('kitchen.searching');
+    case 'booked':
+      return d.courier_name ? `${provider} · ${d.courier_name}` : provider;
+    case 'arriving':
+      return tCouriers('kitchen.arriving', { provider, minutes: line.minutes });
+    case 'here':
+      return tCouriers('kitchen.here');
+    case 'left':
+      return t('rider.onTheWay');
+    case 'failed':
+      return tCouriers('board.failed');
+  }
+}
+
 /** Something the last press of a dispatch button said. `info` is the server's gate counts for a
  *  round that is waiting or found nobody; `error` is a refusal. It lives as long as the press does
  *  (DispatchPress): until the delivery row moves on, or the next press. */
@@ -1943,6 +1969,7 @@ function OrderCard({
   drivers: DriverLite[]; canAssign: boolean; onAssign: (deliveryId: string, driverId: string) => void | Promise<void>;
 }) {
   const t = useTranslations('kitchen');
+  const tCouriers = useTranslations('couriers');
   const [menuOpen, setMenuOpen] = React.useState(false);
   // A press of a dispatch button is in flight.
   const [asking, setAsking] = React.useState(false);
@@ -1976,6 +2003,8 @@ function OrderCard({
   const isDelivery = order.channel === 'delivery';
   const delivery = order.deliveries?.[0] as BoardDelivery | undefined;
   const deliveryId = delivery?.id;
+  // An outside courier has it: one line says where they are, and nothing here looks for a rider.
+  const courier = isDelivery ? courierLine(delivery, now) : null;
   // Staff can hand the job to a specific rider until it's actually accepted / in flight.
   const canManualAssign =
     isDelivery && order.status === 'ready' && !!deliveryId &&
@@ -2173,7 +2202,7 @@ function OrderCard({
                     on the way to the shop. Over an unanswered offer it is the cook moving the order
                     on from a rider who is not answering: the offer is withdrawn without a strike and
                     the next rider is asked, so that is what it says. */}
-                {isDelivery && order.status === 'ready' && delivery && canRestartDispatch(delivery) && (
+                {isDelivery && !courier && order.status === 'ready' && delivery && canRestartDispatch(delivery) && (
                   <MenuRow onClick={() => { setMenuOpen(false); void handleDispatch(true); }}><Bike className="h-4 w-4" />{restartMovesOn ? t('card.redispatchOffered') : t('card.redispatch')}</MenuRow>
                 )}
                 {targets.length > 0 && (
@@ -2262,7 +2291,13 @@ function OrderCard({
         <RiderBox>{acceptedName ? t('rider.acceptedComing', { name: acceptedName }) : t('rider.acceptedComingNoName')}</RiderBox>
       )}
 
-      {isDelivery && order.status === 'ready' ? (
+      {courier && (
+        <RiderBox spin={courier.kind === 'searching'}>
+          <span suppressHydrationWarning>{courierText(tCouriers, t, courier, delivery!)}</span>
+        </RiderBox>
+      )}
+
+      {courier && order.status === 'ready' ? null : isDelivery && order.status === 'ready' ? (
         <div onClick={(e) => e.stopPropagation()}>
           {asking ? (
             <RiderBox spin>{t('rider.searching')}</RiderBox>

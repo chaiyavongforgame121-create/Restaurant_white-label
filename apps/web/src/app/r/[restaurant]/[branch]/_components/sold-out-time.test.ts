@@ -25,6 +25,11 @@ describe('formatSoldOutUntil', () => {
     expect(later).toMatch(/^Sep 30 9:00 AM$/);
   });
 
+  it('shows no date when no end was given', () => {
+    expect(formatSoldOutUntil('2099-12-31T00:00:00.000Z', 'America/Chicago', 'en', NOW)).toBeNull();
+    expect(formatSoldOutUntil('2027-09-17T14:00:00Z', 'America/Chicago', 'en', NOW)).toMatch(/^Sep 17 9:00 AM$/);
+  });
+
   it('gives up on a bad timestamp or zone instead of guessing', () => {
     expect(formatSoldOutUntil('not a date', 'America/Chicago', 'en', NOW)).toBeNull();
     expect(formatSoldOutUntil('2026-09-18T22:30:00Z', 'Not/AZone', 'en', NOW)).toBeNull();

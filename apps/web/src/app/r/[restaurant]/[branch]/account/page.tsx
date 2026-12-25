@@ -10,7 +10,7 @@ export default async function AccountPage({ params }: Props) {
   const { restaurant, branch } = await params;
   const tenant = await resolveTenant(restaurant, branch);
   const base = storefrontBase(tenant);
-  // Preview rows (saved cards, group orders, catering, meal plans): off at every branch but the demo store's.
+  // Preview rows (saved cards, group orders, catering, meal plans, company account): off at every branch but the demo store's.
   const status = await resolveStorefrontStatus(tenant.branch.id);
   return (
     <AccountView
@@ -23,6 +23,7 @@ export default async function AccountPage({ params }: Props) {
       groupOrders={status.features?.group_ordering === true}
       catering={status.features?.catering === true}
       mealPlans={status.features?.meal_plans === true}
+      corporateOn={status.features?.corporate === true}
     />
   );
 }

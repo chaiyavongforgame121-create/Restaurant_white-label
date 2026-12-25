@@ -10,8 +10,10 @@
 //            modifier_selections?, notes?}], discount?, delivery_fee?, message?, patch?}. 200 {version, totals}.
 //            Without delivery_fee the trip is priced by quote_delivery; one it cannot price is a
 //            400 {field: 'delivery_fee'}. patch.event_address brings its own dropoff_lat / dropoff_lng.
-//  - accept  {quote_id, version, tip?, agree}. 200 {order_number, pay_path | null}; null = nothing to pay yet
-//            (at the event, or the balance's own day), or the link could not be made: `pay` makes one.
+//  - accept  {quote_id, version, tip?, agree, bill_to?: {account_id, department_id?}}. 200 {order_number,
+//            pay_path | null}; null = nothing to pay yet (at the event, or the balance's own day), or the link
+//            could not be made: `pay` makes one. With bill_to the company is invoiced for the whole event: no
+//            deposit, no `agree`, pay_path null; who may bill it and its budgets refuse with a 409.
 //  - pay     {quote_id}: a fresh link for what is owed next. 200 {pay_path}; 409 nothing_due.
 // Refusals are {error, ...}: 400 bad_request {field} / bad_tip, 401 not_signed_in, 403 forbidden /
 // feature_not_entitled, 404 not_found, 429 too_many_requests / too_many_links, else 409 with the reason.
@@ -23,9 +25,10 @@
 // pay page, payments-worker and stripe-refund do the charging. A branch that cannot take cards pays at the event.
 //
 // Callers append FUNCTION_REGION_QUERY (@favornoms/database/env). Deploy with --no-verify-jwt, after
-// 20261223120000_catering.sql. Deploy file list: index.ts, logic.ts, ../_shared/catering-math.ts,
-// ../_shared/order-pricing.ts, ../_shared/payment-policy.ts, ../_shared/entitlements.ts,
-// ../_shared/stripe-payments.ts, ../_shared/stripe-connect.ts, ../_shared/stripe-stub.ts.
+// 20261224120000_corporate_links.sql: an older catering_accept would take a company's event as cash.
+// Deploy file list: index.ts, logic.ts, ../_shared/catering-math.ts, ../_shared/order-pricing.ts,
+// ../_shared/payment-policy.ts, ../_shared/entitlements.ts, ../_shared/stripe-payments.ts,
+// ../_shared/stripe-connect.ts, ../_shared/stripe-stub.ts.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
@@ -35,6 +38,7 @@ import { createPayLink, paymentsDeps, PaymentsError, payPath } from '../_shared/
 import {
   type AcceptContext,
   acceptPlan,
+  type BillTo,
   type CateringMenu,
   type ContextSettings,
   type DbError,
@@ -45,6 +49,7 @@ import {
   linkTtlMs,
   priceRequestLines,
   priceStaffLines,
+  readBillTo,
   readRequest,
   readSave,
   type Refusal,
@@ -248,20 +253,40 @@ async function save(req: Request, body: Body, admin: SupabaseClient): Promise<Re
   return json(200, { version, totals });
 }
 
+/** catering_accept's `corporate`, once the database says this customer may bill the company. catering_accept checks the budgets, under a lock. */
+async function companyHead(admin: SupabaseClient, ctx: AcceptContext, billTo: BillTo) {
+  const company = must<{ error: string } | { error?: undefined; department: { id: string }; member: { id: string } }>(
+    await admin.rpc('corporate_order_context', {
+      p_user_id: ctx.payer_user_id,
+      p_branch_id: ctx.branch_id,
+      p_account_id: billTo.accountId,
+      p_kind: 'catering',
+      p_department_id: billTo.departmentId,
+      p_office_id: null,
+      p_service_at: ctx.ready_at,
+    }),
+    'company context',
+  );
+  if (company.error !== undefined) throw new Refused({ error: company.error });
+  return { account_id: billTo.accountId, department_id: company.department.id, member_id: company.member.id };
+}
+
 async function accept(req: Request, body: Body, admin: SupabaseClient): Promise<Response> {
   if (!isUuid(body.quote_id)) throw new Refused({ error: 'bad_request', field: 'quote_id' });
   if (!Number.isInteger(body.version) || Number(body.version) < 1 || Number(body.version) > 50) throw new Refused({ error: 'bad_request', field: 'version' });
+  const { billTo } = allowed(readBillTo(body.bill_to));
   const ctx = must<AcceptContext>(
     await callerClient(req).rpc('catering_accept_context', { p_quote_id: body.quote_id, p_version: body.version }),
     'accept context',
   );
-  const plan = allowed(acceptPlan(ctx, body.tip ?? 0, body.agree, Date.now()));
+  const plan = allowed(acceptPlan(ctx, body.tip ?? 0, body.agree, Date.now(), billTo !== null));
+  const corporate = billTo && (await companyHead(admin, ctx, billTo));
   const order = must<{ order_number: string; installment_id: string | null }>(
     await admin.rpc('catering_accept', {
       p_quote_id: body.quote_id,
       p_user: ctx.payer_user_id,
       p_tip: plan.tip,
-      p_head: { version: ctx.version },
+      p_head: { version: ctx.version, ...(corporate ? { corporate } : {}) },
       // The database copies the lines from the version itself.
       p_lines: null,
       p_schedule: plan.schedule,

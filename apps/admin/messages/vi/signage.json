@@ -75,6 +75,7 @@
     "title": "Tiêu đề (không bắt buộc)",
     "categories": "Danh mục",
     "allCategories": "Tất cả danh mục",
+    "allButCatering": "“Tất cả danh mục” không gồm các danh mục chỉ hiển thị ở Đặt tiệc. Muốn hiện danh mục đó, hãy chọn từng danh mục bạn cần.",
     "columns": "Số cột",
     "showImages": "Hiện ảnh",
     "showDescriptions": "Hiện mô tả",

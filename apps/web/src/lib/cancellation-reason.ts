@@ -25,7 +25,8 @@ export type CancellationReasonKey =
   | 'depositUnpaid'
   | 'groupReopened'
   | 'groupPayment'
-  | 'groupCancelled';
+  | 'groupCancelled'
+  | 'companyBillFailed';
 
 /** The stored English sentence, as its writer spells it, and what the diner is told instead. */
 export const KNOWN_CANCELLATION_REASONS: ReadonlyArray<{ stored: string; key: CancellationReasonKey }> = [
@@ -33,6 +34,8 @@ export const KNOWN_CANCELLATION_REASONS: ReadonlyArray<{ stored: string; key: Ca
   { stored: 'The card payment was not completed within 30 minutes.', key: 'cardExpired' },
   // place-order, when the card payment row could not be written.
   { stored: 'The card payment could not be set up.', key: 'cardSetupFailed' },
+  // place-order, when the company's part could not be put on its account.
+  { stored: 'The company bill could not be recorded.', key: 'companyBillFailed' },
   // The checkout, when the card certainly was not charged and the diner went back to pay another
   // way (CHECKOUT_CARD_FAILED_REASON in card-payment.ts). Hidden from the history; seen here only
   // if the diner lands on the order page anyway (the cancel's answer was lost on the way back).

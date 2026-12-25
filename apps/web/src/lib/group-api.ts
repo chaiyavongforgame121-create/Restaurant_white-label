@@ -86,6 +86,8 @@ export interface GroupView {
     kind: 'group' | 'party';
     title: string;
     organizer_name: string;
+    /** The company that pays, by invoice. Absent before 20261224120000_corporate_links. */
+    company_name?: string | null;
     channel: 'pickup' | 'delivery';
     pickup_person_name: string;
     budget_per_person: number | null;
@@ -140,6 +142,7 @@ export interface GroupRoster {
     kind: 'group' | 'party';
     title: string;
     organizer_name: string;
+    company_name?: string | null;
     channel: 'pickup' | 'delivery';
     contact_phone: string;
     pickup_person_name: string;
@@ -308,7 +311,8 @@ export const sendNow = (groupId: string, roundId: string) =>
 /** The group.errors keys; any other code reads as `generic`. */
 const ERROR_KEYS = new Set([
   'group_not_found', 'group_closed', 'round_closed', 'group_full', 'name_taken', 'rate_limited', 'over_budget',
-  'over_group_budget', 'not_on_group_menu', 'item_unavailable', 'modifier_selection_invalid', 'too_many_lines',
+  'over_group_budget', 'not_on_group_menu', 'below_min_qty', 'needs_lead_time', 'item_unavailable',
+  'modifier_selection_invalid', 'too_many_lines',
   'group_ordering_off', 'party_off', 'pay_at_pickup_off', 'delivery_off', 'scheduling_off', 'too_soon',
   'too_far_ahead', 'cutoff_too_late', 'cutoff_past', 'closed_at_service_time', 'address_not_found',
   'menu_limit_invalid', 'already_in_kitchen', 'budget_below_picks', 'below_minimum', 'empty',

@@ -403,13 +403,13 @@ grace_days < local today`: `blocked_reason = null` (a payment lifts the hold at 
 | `close_account` / `reopen_account` | `account_id` | close: `open_balance` unless `corporate_open_balance = 0` |
 | `block` / `unblock` | `account_id`; unblock `days` 1-30 (default 7) | block: `blocked_reason = 'manual'`. Unblock: `blocked_reason = null`, `unblocked_until = now() + days` |
 | `save_office` | `id?, account_id, name, address, drop_point?, drop_times, is_active` | `branch_id = p_branch_id` (an office of another branch → `other_branch`); `invalid_address`, `invalid_drop_times` |
-| `add_adjustment` | `account_id, amount (≠ 0, ±), description, department_id?` (default department) | kind `adjustment`, `branch_id = p_branch_id`, `service_date` local today; a positive one passes the credit check of §3.3 step 6 (`corporate_credit_limit`) |
+| `add_adjustment` | `account_id, amount (≠ 0, ±), description, department_id?` (default department), `request_id?` | kind `adjustment`, `branch_id = p_branch_id`, `service_date` local today; a positive one passes the credit check of §3.3 step 6 (`corporate_credit_limit`) |
 | `issue_now` | `account_id` | `private.corporate_issue(account, p_branch_id, local today, local today + net_terms_days, auth.uid())`; null → `nothing_to_invoice` |
-| `record_payment` | `invoice_id, amount, method (check/transfer/cash/card), reference?` | invoice of this branch (`other_branch`), `open`/`overdue`/`written_off` (`not_open`), `0 < amount <= balance` (`over_balance`). `card` = taken on the restaurant's own reader. Then `corporate_invoice_recompute(invoice, amount)` |
+| `record_payment` | `invoice_id, amount, method (check/transfer/cash/card), reference?, request_id?` | A `request_id` already in the audit line of this action writes nothing again (add_adjustment too; 20261224140000_wave5_close). invoice of this branch (`other_branch`), `open`/`overdue`/`written_off` (`not_open`), `0 < amount <= balance` (`over_balance`). `card` = taken on the restaurant's own reader. Then `corporate_invoice_recompute(invoice, amount)` |
 | `void_payment` | `payment_row_id, reason` | not a card-link row (`payment_id is null`, else `card_link_payment`: refund it in Stripe and add an adjustment); `voided_at`, recompute |
 | `void_invoice` | `invoice_id, reason` | `amount_paid = 0` else `has_payments`; status `void`, `voided_at`, `close_reason`; its charges get `invoice_id = null` (they go on the next invoice); open card schedule: installments `cancelled`, open links `cancelled_at` |
 | `write_off` | `invoice_id, reason` | `open`/`overdue`; status `written_off`; balance leaves the credit check; open card schedule cancelled as above |
-| `new_link` | `invoice_id` | new `view_token` (old links stop working) |
+| `new_link` | `invoice_id` | new `view_token` (old links stop working; `pay-link` does not lead a payment link older than this back to the invoice) |
 
 ### 3.10 Service RPCs (grant `service_role` only)
 

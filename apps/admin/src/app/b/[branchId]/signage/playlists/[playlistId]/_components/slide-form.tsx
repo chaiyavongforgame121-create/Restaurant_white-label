@@ -45,7 +45,7 @@ interface Props {
   /** The playlist's slides, for a new slide's position. */
   slides: SignageSlide[];
   /** Every category of the branch, inactive ones included. */
-  categories: Array<{ id: string; name: string; is_active: boolean }>;
+  categories: Array<{ id: string; name: string; is_active: boolean; menu_scope: string }>;
   promos: PromoOption[];
   imageCount: number;
   onCancel: () => void;
@@ -268,6 +268,10 @@ export function SlideForm({
                 );
               })}
             </div>
+            {/* signage_feed: "all" is the storefront's menu, a category named here is shown whatever it is. */}
+            {draft.categoryIds.length === 0 && categories.some((c) => c.is_active && c.menu_scope === 'catering') && (
+              <p className="mt-1.5 text-xs text-muted-foreground">{t('board.allButCatering')}</p>
+            )}
           </fieldset>
           <div>
             <p id={`${ids}-columns`} className={fieldLabel}>{t('board.columns')}</p>

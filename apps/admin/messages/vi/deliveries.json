@@ -153,6 +153,7 @@
     "notFailed": "Chỉ có thể điều phối lại đơn giao thất bại.",
     "notSelfDelivery": "Chi nhánh này dùng tài xế của nền tảng; tài xế tự cập nhật đơn trong ứng dụng.",
     "badTransition": "Bước này không còn áp dụng cho đơn giao này.",
+    "courierActive": "Tài xế bên ngoài đang giữ đơn giao này; trạng thái tự cập nhật theo tài xế.",
     "orderNotFound": "Đơn hàng này không còn tồn tại.",
     "notAuthorized": "Tài khoản của bạn không thể hủy đơn này.",
     "cannotCancelStatus": "Đơn hàng này không thể hủy nữa.",

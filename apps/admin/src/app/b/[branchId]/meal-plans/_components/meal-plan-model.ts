@@ -3,7 +3,7 @@
 // (20261223130000_meal_plans.sql); the checks here only say it before the round trip.
 
 import type { Json } from '@favornoms/database/types';
-import type { ModifierGroup, PlanRules } from '@favornoms/shared';
+import { minutesFromHHMM, type MinuteRange, type ModifierGroup, type PlanRules } from '@favornoms/shared';
 import { addDays } from '../../reports/_components/report-range';
 import { parseMoney, parseWhole } from '../../catering/_components/quote-model';
 
@@ -185,6 +185,53 @@ export function planPayload(f: PlanForm, plan: PlanRow | null): Json {
     deadline_hours: parseWhole(f.deadlineHours, 1, 168),
     auto_renew_allowed: f.autoRenew,
   };
+}
+
+/** When the branch takes orders for each channel: the open minutes of every weekday, Sunday first. */
+export type PlanHours = Record<Channel, MinuteRange[][]>;
+
+/** The chosen weekdays the branch is closed on at the ready time: the kitchen order of such a day would be refused. */
+export function closedWeekdays(f: Pick<PlanForm, 'kind' | 'serviceTime' | 'weekdays' | 'channel'>, hours: PlanHours): number[] {
+  if (f.kind === 'credit_pack' || !f.serviceTime) return [];
+  const at = minutesFromHHMM(f.serviceTime);
+  return [...f.weekdays].sort().filter((day) => !(hours[f.channel][day] ?? []).some(([from, to]) => at >= from && at < to));
+}
+
+/** What staff can put on a meal. */
+export interface MealMenu {
+  dishes: { id: string; name: string }[];
+  /** Dishes a meal takes. */
+  picks: number;
+}
+
+/**
+ * get_meal_plan_days names a meal's plan but not its dishes, so they are read from the plan as it is now, or
+ * from every plan of its kind once it has been renamed, with the dishes already on its meals (`onMeals`): a plan
+ * edited since keeps selling them to who bought it before. A fixed plan has no list to choose from: staff may give
+ * any dish that can be cooked. The database checks a pick against what the customer bought.
+ */
+export function mealMenu(
+  plan: { name: string; kind: PlanKind },
+  plans: readonly PlanRow[],
+  dishes: readonly PlanDish[],
+  onMeals: readonly string[] = [],
+): MealMenu {
+  const alike = plans.filter((p) => p.kind === plan.kind);
+  const named = alike.filter((p) => p.name === plan.name);
+  const from = named.length > 0 ? named : alike;
+  const allowed = new Set([...from.flatMap((p) => p.allowed_item_ids), ...onMeals]);
+  return {
+    dishes: dishes.filter((d) => d.state === 'ok' && (plan.kind === 'fixed' || allowed.has(d.id))).map(({ id, name }) => ({ id, name })),
+    picks: Math.max(1, ...from.map((p) => p.picks_per_meal)),
+  };
+}
+
+/**
+ * The form's places as it opens: a dish still offered stays, '' asks for another. Never fewer places than the
+ * meal has dishes: the customer paid for each.
+ */
+export function startPicks(items: readonly string[], menu: MealMenu): string[] {
+  return Array.from({ length: Math.max(menu.picks, items.length) }, (_, i) => menu.dishes.find((d) => d.id === items[i])?.id ?? '');
 }
 
 /** A real calendar day: Date.parse alone takes 2026-02-31, which the database then refuses. */

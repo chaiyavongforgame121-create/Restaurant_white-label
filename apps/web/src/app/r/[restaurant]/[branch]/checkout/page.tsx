@@ -1,4 +1,5 @@
 import { getServerClient } from '@favornoms/database/server';
+import { getCorporateCheckoutContext } from '@favornoms/database/queries';
 import { parseServiceFeePercent } from '@favornoms/shared';
 import { storefrontBase } from '@favornoms/database/storefront-path';
 import { resolveStorefrontStatus, resolveTenant, storefrontNames } from '@/lib/tenant';
@@ -27,13 +28,15 @@ export default async function CheckoutPage({ params }: Props) {
   // opening hours, or pickup's own hours while "Set pickup hours" is on), though a pickup booked for
   // later may still be taken (scheduleDelivery.canSchedulePickup). An ASAP delivery keeps delivery's
   // own hours (scheduleDelivery.deliveryOpenNow). Either may lie outside opening hours.
-  const [{ data: taxRow }, scheduleDelivery, { data: mealCredit }] = await Promise.all([
+  const [{ data: taxRow }, scheduleDelivery, { data: mealCredit }, companies] = await Promise.all([
     supabase.from('branches').select('sales_tax_rate').eq('id', tenant.branch.id).maybeSingle(),
     resolveScheduleDelivery(supabase, tenant.branch.id, status),
     // Asked only where meal plans are on, so every other branch makes the requests it always did.
     status.features?.meal_plans === true
       ? supabase.rpc('my_meal_credit_available', { p_branch_id: tenant.branch.id })
       : { data: null },
+    // The same, only where company accounts are on.
+    status.features?.corporate === true ? getCorporateCheckoutContext(supabase, tenant.branch.id) : null,
   ]);
   const base = storefrontBase(tenant);
   const geo = tenant.branch.geoLocation;
@@ -121,6 +124,11 @@ export default async function CheckoutPage({ params }: Props) {
         branchGeo={geo.lat || geo.lng ? { lat: Number(geo.lat), lng: Number(geo.lng) } : null}
         // A failed read is 0: no switch, and the order is placed without credit.
         mealCreditAvailable={Number(mealCredit ?? 0)}
+        // The companies this diner can bill; none for a guest, or when the read failed.
+        corporate={companies?.data?.accounts ?? []}
+        // Outside couriers bring every delivery here, so the fee is the courier's own price. place-order
+        // asks the same two things.
+        courierOnly={status.features?.courier_delivery === true && tenant.branch.settings.courierMode === 'courier_only'}
       />
     </>
   );

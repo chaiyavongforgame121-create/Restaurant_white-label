@@ -546,8 +546,7 @@ Staff-placed delivery orders at a `courier_only` branch keep the own fee and are
 courier_name, courier_vehicle, courier_tracking_url, courier_ref, courier_pickup_eta, pod_photo_url`.
 
 Corporate orders (v12.5 body `corporate`): `courier_needs_card` applies to the employee's card part only; an order
-the company pays in full passes, is not auto-booked (`courier_due` needs a completed card payment) and staff book it
-from the board, as edge case 2.
+the company pays in full passes and is auto-booked like a card order (`courier_due`, 20261224140000_wave5_close).
 
 CHANGELOG v12.6: courier-only branches charge the courier quote (Q17), refuse cash/transfer and a
 missing phone, and add the price-change 409.
@@ -585,7 +584,8 @@ Values are dollars, numeric(10,2).
 
 Enqueued by the worker or webhook with the service role into `notifications_outbox`:
 `courier_assigned` → `recipient_type 'customer'` (the order's customer, as `driver_assigned` does
-today); `courier_failed` → `('staff', branch_id, 'in_app')`. The existing `order_out_for_delivery`
+today); `courier_failed` → `('staff', branch_id, 'in_app')`, to which `notifications_staff_email`
+(20261224140000_wave5_close) adds an email to each manager, as to the POS notices. The existing `order_out_for_delivery`
 and `order_delivered` fire unchanged through `deliveries_sync_order_status`. Texts in 4 languages:
 §5.4.
 
@@ -1109,7 +1109,7 @@ any courier job is live, plus webhooks. Well within the free 500k a month.
 ## 7. Edge cases
 
 1. **Entitlement lapses mid-delivery.** New bookings and quotes stop. Live jobs are still polled, cancelled and finished (the "row exists" rule).
-2. **Courier-only branch, cash or transfer order** (staff till, catering, meal plan): not auto-booked (`courier_due` needs a completed card payment). The board shows Book courier with the "not paid by card" warning.
+2. **Courier-only branch, cash or transfer order** (staff till, catering, meal plan): not auto-booked (`courier_due` needs a completed card payment, a company that pays all of it, or a total of 0 that is not a meal plan's). The board shows Book courier with the "not paid by card" warning.
 3. **place-order on a courier-only branch without a quote id** (old tab, or the address changed): re-quote; a price rise over $1 → 409 `courier_price_changed`; ≤ $1 absorbed; lower → charged lower.
 4. **Quote expired between checkout and booking:** the worker quotes again and books. The customer paid the checkout fee, and the store absorbs any rise (D3), visible in the report's `store_net`.
 5. **No provider quotes (out of coverage):** checkout 409 `courier_unavailable`, delivery blocked, pickup offered.

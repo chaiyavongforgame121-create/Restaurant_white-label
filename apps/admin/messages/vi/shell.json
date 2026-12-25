@@ -6,6 +6,7 @@
   "nav": {
     "dashboard": "Tổng quan",
     "orders": "Đơn hàng",
+    "companies": "Công ty",
     "liveDeliveries": "Đơn đang giao",
     "liveDeliveriesHint": "Vị trí hiện tại của tài xế và các đơn đang giao",
     "menu": "Thực đơn",
@@ -29,6 +30,7 @@
     "loyaltyRewards": "Phần thưởng tích điểm",
     "activityLog": "Nhật ký hoạt động",
     "branchSettings": "Cài đặt chi nhánh",
+    "pos": "POS",
     "brandAndBranches": "Thương hiệu và chi nhánh",
     "franchise": "Nhượng quyền",
     "planBilling": "Gói và thanh toán",

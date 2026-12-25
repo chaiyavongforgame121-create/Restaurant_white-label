@@ -19,7 +19,7 @@ const INPUT_CLS =
   'h-12 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-colors focus-visible:border-primary';
 
 /** Platform feature flags, by settings key. The label is looked up as settings.flags.<key>. */
-const FEATURE_FLAGS: Array<keyof PlatformSettings['features']> = ['combos', 'giftCards'];
+const FEATURE_FLAGS: Array<keyof PlatformSettings['features']> = ['combos', 'giftCards', 'posOrderPush', 'doordashDrive'];
 
 /** Raw PostgREST text is for the logs, never the screen. */
 function saveErrorKey(raw: string): string {

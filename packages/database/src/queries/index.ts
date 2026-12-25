@@ -19,3 +19,4 @@ export * from './guards';
 export * from './customers';
 export * from './dashboard';
 export * from './tables';
+export * from './corporate';

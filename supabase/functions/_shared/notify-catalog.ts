@@ -24,6 +24,12 @@ import { INSIGHTS_CATALOG } from './notify-catalog-insights.ts';
 import { CATERING_CATALOG, cateringLink } from './notify-catalog-catering.ts';
 // @ts-ignore TS5097: as above.
 import { MEAL_PLAN_CATALOG, mealPlanLink } from './notify-catalog-meal-plans.ts';
+// @ts-ignore TS5097: as above.
+import { CORPORATE_CATALOG, corporateLink } from './notify-catalog-corporate.ts';
+// @ts-ignore TS5097: as above.
+import { COURIER_CATALOG } from './notify-catalog-couriers.ts';
+// @ts-ignore TS5097: as above.
+import { POS_CATALOG } from './notify-catalog-pos.ts';
 
 export const NOTIFY_LOCALES = ['en', 'es', 'vi', 'th'] as const;
 export type NotifyLocale = (typeof NOTIFY_LOCALES)[number];
@@ -317,6 +323,9 @@ export const CATALOG: Record<string, CatalogEntry> = {
       },
     },
   },
+  ...CORPORATE_CATALOG,
+  ...COURIER_CATALOG,
+  ...POS_CATALOG,
 };
 
 export const COMMON: {
@@ -394,11 +403,15 @@ function promoTarget(value: unknown): string | null {
  * origin); email prefixes the origin of `app` when `path` starts with "/".
  */
 export function notifyLink(template: string, vars: Record<string, unknown>, branchId: string | null): NotifyLink {
+  if (template.startsWith('corporate_')) return corporateLink(template, vars);
   if (template.startsWith('group_order_')) return { app: 'web', path: groupLinkPath(vars) };
   if (template.startsWith('catering_')) return cateringLink(template, vars, branchId);
   if (template.startsWith('meal_plan_')) return mealPlanLink(template, vars, branchId);
   const money = moneyLinkPath(template, vars);
   if (money) return { app: 'web', path: money };
+  if (template === 'courier_failed' || template === 'pos_sync_failed') {
+    return { app: 'admin', path: localPath(vars.admin_path) ?? '/' };
+  }
   if (CATALOG[template]?.audience === 'staff') {
     const page = template === 'low_stock' ? 'inventory' : template.startsWith('insights_') ? 'insights' : 'orders';
     return { app: 'admin', path: branchId ? `/b/${encodeURIComponent(branchId)}/${page}` : '/' };
@@ -418,7 +431,9 @@ export function notifyLink(template: string, vars: Record<string, unknown>, bran
     case 'birthday_reward':
       return { app: 'web', path: storefront ? `${storefront}/account` : '/' };
   }
-  if (template.startsWith('order_') || template === 'driver_assigned') return { app: 'web', path: order };
+  if (template.startsWith('order_') || template === 'driver_assigned' || template === 'courier_assigned') {
+    return { app: 'web', path: order };
+  }
   return { app: 'web', path: '/' };
 }
 

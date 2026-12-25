@@ -211,6 +211,7 @@ function InviteBody({ token, base, branchId, initialView, loadError, menu, signe
     <div className="container max-w-5xl space-y-5 py-6 pb-28 md:pb-10">
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold">{group.title}</h1>
+        <PaidByCompany group={group} />
         {round && (
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant={STATUS_BADGE[round.status]}>{t(`status.${round.status}`)}</Badge>
@@ -405,6 +406,7 @@ function JoinCard({
         <br />
         {t('status.closesAt', { time: time(openRound.cutoff_at) })}
       </p>
+      <PaidByCompany group={group} />
       <Field id="join-name" label={t('join.name')}>
         <input
           id="join-name"
@@ -448,6 +450,17 @@ function JoinCard({
         {t('join.button')}
       </Button>
     </form>
+  );
+}
+
+/** Who pays for a company's group; nothing for any other group. */
+export function PaidByCompany({ group: { company_name: name } }: { group: { company_name?: string | null } }) {
+  const t = useTranslations('corporate.checkout');
+  if (!name) return null;
+  return (
+    <p className="break-words rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-medium">
+      {t('companyPays')}: {name}
+    </p>
   );
 }
 

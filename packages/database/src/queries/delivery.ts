@@ -138,6 +138,21 @@ export interface LiveDelivery {
   /** Set on both stops of a stacked offer (one rider, two orders). */
   batch_id?: string | null;
   batch_seq?: number | null;
+  /**
+   * Set while an outside courier has this delivery (20261224110000_couriers.sql), a failed one
+   * included until staff decide. `driver_id` is then null and the driver_lat/lng are the courier's.
+   * Optional for the same reason as dispatch_state.
+   */
+  courier_job_id?: string | null;
+  /** Null until a company has taken the job. */
+  courier_provider?: string | null;
+  /** The delivery company behind Nash. */
+  courier_fleet?: string | null;
+  courier_name?: string | null;
+  courier_vehicle?: string | null;
+  courier_tracking_url?: string | null;
+  courier_ref?: string | null;
+  courier_pickup_eta?: string | null;
   order: LiveDeliveryOrder | null;
   driver: LiveDeliveryRider | null;
 }
@@ -149,7 +164,8 @@ const LIVE_DELIVERY_SELECT =
   'id, status, driver_id, driver_lat, driver_lng, driver_location_updated_at, dropoff_lat, dropoff_lng, ' +
   'current_eta_min, estimated_duration_min, arriving_at, offered_at, offer_expires_at, accepted_at, ' +
   'picked_up_at, created_at, failed_reason, dispatch_attempts, dispatch_state, dispatch_round_started_at, ' +
-  'dispatch_history, batch_id, batch_seq, ' +
+  'dispatch_history, batch_id, batch_seq, courier_job_id, courier_provider, courier_fleet, courier_name, ' +
+  'courier_vehicle, courier_tracking_url, courier_ref, courier_pickup_eta, ' +
   'orders!inner(id, order_number, status, customer_name, customer_phone, delivery_address), ' +
   'driver:drivers(id, full_name, phone, vehicle_type)';
 

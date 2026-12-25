@@ -1,9 +1,10 @@
 import { getTranslations } from 'next-intl/server';
-import { parseDistanceUnit } from '@favornoms/shared';
+import { branchFeatureOn, parseDistanceUnit } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { hasRunsOut, resolveDeliveryGate } from '@/lib/delivery-gate';
 import { AccessDenied } from '@/components/access-denied';
 import { DeliveryLocked, DeliveryStoppedNotice } from '@/components/delivery-locked';
+import { courierValues } from '../branch/_components/courier-settings-model';
 import { LiveOpsView } from './_components/live-ops-view';
 
 export const dynamic = 'force-dynamic';
@@ -71,6 +72,11 @@ export default async function DeliveriesPage({ params }: Props) {
         branchLat={detail?.geo_lat ?? null}
         branchLng={detail?.geo_lng ?? null}
         selfDelivery={settings.delivery_mode === 'self'}
+        courierMode={
+          branchFeatureOn(subscription.entitlements, settings, 'courier_delivery')
+            ? courierValues(settings).courier_mode
+            : 'off'
+        }
         canCancel={can('orders.cancel')}
         // The same cutoff dispatch uses to decide a rider's last fix is too old to trust, so
         // "GPS stale" on this board means exactly "auto-dispatch will skip this rider".

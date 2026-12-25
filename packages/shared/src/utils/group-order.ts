@@ -99,6 +99,9 @@ export function submitErrorKey(code: string | null | undefined): string {
     case 'combo_unavailable':
       return 'item_unavailable';
     case 'modifier_selection_invalid':
+    // A dish whose own rules, or the round's cutoff, changed after it was picked.
+    case 'below_min_qty':
+    case 'needs_lead_time':
     case 'below_minimum':
     case 'empty':
       return c;

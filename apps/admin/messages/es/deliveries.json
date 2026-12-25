@@ -153,6 +153,7 @@
     "notFailed": "Solo se puede volver a buscar repartidor para una entrega fallida.",
     "notSelfDelivery": "Esta sucursal usa repartidores de la plataforma; el repartidor avanza la entrega desde su app.",
     "badTransition": "Ese paso ya no está disponible para esta entrega.",
+    "courierActive": "Un repartidor externo tiene esta entrega; su estado cambia con los avisos del repartidor.",
     "orderNotFound": "Ese pedido ya no existe.",
     "notAuthorized": "Tu cuenta no puede cancelar este pedido.",
     "cannotCancelStatus": "Este pedido ya no se puede cancelar.",

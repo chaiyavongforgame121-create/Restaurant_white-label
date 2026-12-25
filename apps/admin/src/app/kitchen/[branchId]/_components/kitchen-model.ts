@@ -15,7 +15,7 @@ import { stockState } from '@/app/b/[branchId]/inventory/_components/stock-model
 /** Everything the board reads per ticket. page.tsx (first paint) and the view's reload() must
  *  select the same shape, or a refetch silently drops a field a card relies on. */
 export const KITCHEN_ORDER_SELECT =
-  'id, order_number, status, status_history, channel, created_at, customer_name, customer_notes, kitchen_notes, held, awaiting_payment, scheduled_for, table_id, group_order_id, prep_minutes, group:group_orders(title, kind, organizer_name, pickup_person_name), tables(table_number, display_name), order_items(id, menu_item_id, combo_id, combo_contents, item_name, quantity, notes, prep_status, station, modifiers, category_position, item_position, created_at, recipient_name), deliveries(id, status, driver_id, accepted_at, batch_id, batch_seq, offer_expires_at, dispatch_state, dispatch_round_started_at, dispatch_history, driver:drivers(id, full_name))';
+  'id, order_number, status, status_history, channel, created_at, customer_name, customer_notes, kitchen_notes, held, awaiting_payment, scheduled_for, table_id, group_order_id, prep_minutes, group:group_orders(title, kind, organizer_name, pickup_person_name), tables(table_number, display_name), order_items(id, menu_item_id, combo_id, combo_contents, item_name, quantity, notes, prep_status, station, modifiers, category_position, item_position, created_at, recipient_name), deliveries(id, status, driver_id, accepted_at, batch_id, batch_seq, offer_expires_at, dispatch_state, dispatch_round_started_at, dispatch_history, courier_job_id, courier_provider, courier_name, courier_pickup_eta, driver:drivers(id, full_name))';
 
 export const ACTIVE_STATUSES = ['pending', 'confirmed', 'preparing', 'ready'];
 
@@ -60,6 +60,11 @@ export interface Delivery {
   dispatch_state?: string | null;
   dispatch_round_started_at?: string | null;
   dispatch_history?: unknown;
+  /** Set while an outside courier has this delivery; `driver_id` is then null. */
+  courier_job_id?: string | null;
+  courier_provider?: string | null;
+  courier_name?: string | null;
+  courier_pickup_eta?: string | null;
   driver?: { id: string; full_name: string | null } | null;
 }
 
@@ -67,7 +72,7 @@ export interface Delivery {
  *  A column the board starts showing must be added here too, or it waits for the next read. */
 const BOARD_DELIVERY_FIELDS = [
   'id', 'status', 'driver_id', 'accepted_at', 'batch_id', 'batch_seq', 'offer_expires_at',
-  'dispatch_state', 'dispatch_round_started_at',
+  'dispatch_state', 'dispatch_round_started_at', 'courier_job_id', 'courier_provider', 'courier_name', 'courier_pickup_eta',
 ] as const;
 
 /** Does a deliveries realtime row change anything the board shows? A rider on a job rewrites the
@@ -79,6 +84,26 @@ export function deliveryChangedForBoard(held: Delivery | null | undefined, paylo
   const p = payload as Record<string, unknown>;
   if (BOARD_DELIVERY_FIELDS.some((key) => key in p && p[key] !== h[key])) return true;
   return 'dispatch_history' in p && JSON.stringify(p.dispatch_history) !== JSON.stringify(h.dispatch_history);
+}
+
+export type CourierLine =
+  | { kind: 'searching' }
+  /** Booked, and the company has not said when. */
+  | { kind: 'booked' }
+  | { kind: 'arriving'; minutes: number }
+  | { kind: 'here' }
+  | { kind: 'left' }
+  | { kind: 'failed' };
+
+/** Where an outside courier is, for the line a ticket shows in place of its rider. Null: no courier has it. */
+export function courierLine(d: Delivery | null | undefined, nowMs: number): CourierLine | null {
+  if (!d?.courier_job_id) return null;
+  if (d.status === 'failed') return { kind: 'failed' };
+  if (d.status === 'picked_up' || d.status === 'in_transit') return { kind: 'left' };
+  if (d.status !== 'assigned') return { kind: 'searching' };
+  const eta = parseTimestamp(d.courier_pickup_eta ?? null);
+  if (Number.isNaN(eta)) return { kind: 'booked' };
+  return eta <= nowMs ? { kind: 'here' } : { kind: 'arriving', minutes: Math.ceil((eta - nowMs) / 60_000) };
 }
 
 export interface Order {

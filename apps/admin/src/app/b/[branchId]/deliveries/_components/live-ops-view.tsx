@@ -23,7 +23,9 @@ import {
 } from '@favornoms/database/queries';
 import { formatCurrency, formatPhone, type DistanceUnit } from '@favornoms/shared';
 import { Badge, Button, Card, EmptyState } from '@favornoms/ui';
+import type { CourierMode } from '../../branch/_components/courier-settings-model';
 import { AssignRiderSheet } from './assign-rider-sheet';
+import { CourierButtons, CourierState, CourierWho } from './courier-actions';
 import {
   ageSpan,
   boardCounts,
@@ -276,6 +278,7 @@ interface CardProps {
   branchId: string;
   nowMs: number;
   selfDelivery: boolean;
+  courierMode: CourierMode;
   canCancel: boolean;
   selected: boolean;
   /** The polled rider list's row for d.driver_id: the name, phone and vehicle when the embed
@@ -302,6 +305,7 @@ function DeliveryCard({
   branchId,
   nowMs,
   selfDelivery,
+  courierMode,
   canCancel,
   selected,
   polledRider,
@@ -398,6 +402,8 @@ function DeliveryCard({
       <p className="mt-1.5 text-xs text-muted-foreground">
         {line.kind === 'offered' ? (
           <OfferCountdown expiresAt={line.expiresAt} riderName={rider} />
+        ) : d.courier_job_id && info.detail.key === 'none' ? (
+          <CourierState d={d} nowMs={nowMs} />
         ) : (
           text.detail(info.detail)
         )}
@@ -405,7 +411,9 @@ function DeliveryCard({
       {gateNote && <p className="mt-0.5 text-xs text-muted-foreground">{gateNote}</p>}
 
       <p className="mt-0.5 text-xs text-muted-foreground">
-        {rider ? (
+        {d.courier_job_id ? (
+          <CourierWho d={d} />
+        ) : rider ? (
           <>
             <UserRound className="mr-1 inline h-3 w-3" />
             {rider}
@@ -466,12 +474,13 @@ function DeliveryCard({
             {d.driver_id ? t('card.reassign') : t('card.assign')}
           </Button>
         )}
-        {d.status === 'failed' && !selfDelivery && (
+        {d.status === 'failed' && !selfDelivery && !d.courier_job_id && (
           <RedispatchButton deliveryId={d.id} onDone={onRefresh} />
         )}
-        {selfDelivery && (
+        {selfDelivery && !d.courier_job_id && (
           <SelfDeliveryButtons deliveryId={d.id} status={d.status} onDone={onRefresh} />
         )}
+        <CourierButtons d={d} mode={courierMode} onDone={onRefresh} />
         {canCancel && canCancelDelivery(d) && (
           <Button
             variant="ghost"
@@ -525,6 +534,7 @@ export function LiveOpsView({
   branchLat,
   branchLng,
   selfDelivery = false,
+  courierMode = 'off',
   canCancel = false,
   maxGpsAgeMin = 5,
   distanceUnit = 'mi',
@@ -536,6 +546,8 @@ export function LiveOpsView({
   /** branches.settings.delivery_mode === 'self' — the restaurant's own staff deliver,
    *  so there is no rider app moving the delivery along and no position to plot. */
   selfDelivery?: boolean;
+  /** branches.settings.courier_mode, 'off' unless the branch has outside couriers (courier_delivery). */
+  courierMode?: CourierMode;
   /** orders.cancel — the only clean exit for a delivery nobody will ever take. */
   canCancel?: boolean;
   /** branches.settings.dispatch_max_gps_age_min: past this, dispatch stops trusting a fix. */
@@ -807,7 +819,8 @@ export function LiveOpsView({
       const polledNames = new Map(riders.map((r) => [r.driver_id, r.full_name]));
       for (const [id, name] of lookedUpNames) if (!polledNames.has(id)) polledNames.set(id, name);
       for (const d of liveRef.current) {
-        const riderFullName = d.driver?.full_name ?? (d.driver_id ? polledNames.get(d.driver_id) : undefined);
+        const riderFullName =
+          d.driver?.full_name ?? (d.driver_id ? polledNames.get(d.driver_id) : (d.courier_name ?? undefined));
         const drop = dropoffPosition(d);
         if (drop) {
           place(
@@ -826,7 +839,7 @@ export function LiveOpsView({
                 .addTo(map),
           );
         }
-        // riderPosition returns null unless a rider actually holds this job: rejection,
+        // riderPosition returns null unless a rider or a courier actually holds this job: rejection,
         // offer expiry and cancellation all clear driver_id but leave the last driver_lat /
         // driver_lng behind, which used to draw a scooter nobody was riding.
         const pos = riderPosition(d);
@@ -1077,6 +1090,7 @@ export function LiveOpsView({
         branchId={branchId}
         nowMs={nowMs}
         selfDelivery={selfDelivery}
+        courierMode={courierMode}
         canCancel={canCancel}
         selected={selectedId === d.id}
         polledRider={d.driver_id ? (riderById.get(d.driver_id) ?? null) : null}

@@ -75,6 +75,7 @@
     "title": "Heading (optional)",
     "categories": "Categories",
     "allCategories": "All categories",
+    "allButCatering": "“All categories” leaves out the ones shown only on Catering. To show one of those, choose the categories you want.",
     "columns": "Columns",
     "showImages": "Show photos",
     "showDescriptions": "Show descriptions",

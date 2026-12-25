@@ -6,13 +6,14 @@ import {
   getBranchPaymentAccount,
   listRestaurantPaymentAccounts,
 } from '@favornoms/database/queries';
-import { hasFeature, type WeekdayWindow } from '@favornoms/shared';
+import { hasFeature, parsePlatformSettings, type WeekdayWindow } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { deliveryOffReason } from '@/lib/delivery-gate-model';
 import { PageAccessDenied } from '@/components/page-access-denied';
 import { noWayToPay } from '../catering/_components/quote-model';
 import { BranchSettings } from './_components/branch-settings';
 import { ClosuresManager } from './_components/closures-manager';
+import { COURIER_CONNECTION_SELECT, type CourierConnection } from './_components/courier-settings-model';
 import { HoursEditor } from './_components/hours-editor';
 
 interface Props { params: Promise<{ branchId: string }> }
@@ -23,7 +24,7 @@ export default async function BranchPage({ params }: Props) {
     supabase,
     branch: access,
     can,
-    subscription: { entitlements },
+    subscription: { entitlements, platformAdmin },
   } = await getBranchAccess(branchId, `/b/${branchId}/branch`);
 
   // Two doors (owner decision D8, 2026-10-16). The branch's identity, tax, active switch,
@@ -65,6 +66,7 @@ export default async function BranchPage({ params }: Props) {
         .limit(1)
         .maybeSingle();
 
+  const couriersEntitled = hasFeature(entitlements, 'courier_delivery');
   const [
     { data: restaurant },
     deliverySwitch,
@@ -74,6 +76,8 @@ export default async function BranchPage({ params }: Props) {
     restaurantPaymentAccounts,
     openingHoursRows,
     cateringSetup,
+    courierRows,
+    platformSettings,
   ] = await Promise.all([
     supabase.from('restaurants').select('name, storefront').eq('id', branch.restaurant_id).maybeSingle(),
     // The "Delivery at this branch" switch. A failed read is null, not a guess: the card then
@@ -101,7 +105,22 @@ export default async function BranchPage({ params }: Props) {
       .eq('branch_id', branchId),
     // Whether event deposits can be charged; only {enabled: false} while catering is off at this branch.
     hasFeature(entitlements, 'catering') ? supabase.rpc('catering_setup', { p_branch_id: branchId }) : null,
+    // The restaurant's courier accounts; no secret is in the table.
+    couriersEntitled
+      ? supabase
+          .from('courier_connections')
+          .select(COURIER_CONNECTION_SELECT)
+          .eq('restaurant_id', branch.restaurant_id)
+      : null,
+    // For the DoorDash demo, which only a platform admin is offered (and only they may read this).
+    couriersEntitled && platformAdmin ? supabase.rpc('get_platform_settings') : null,
   ]);
+  if (courierRows?.error) {
+    console.error('Branch settings: could not read the courier accounts:', courierRows.error);
+  }
+  if (platformSettings?.error) {
+    console.error('Branch settings: could not read the platform settings:', platformSettings.error);
+  }
   // Null, not empty, when the read fails: no rows means "always open", and the card would treat
   // that as fact.
   if (openingHoursRows.error) {
@@ -157,6 +176,19 @@ export default async function BranchPage({ params }: Props) {
       catering={hasFeature(entitlements, 'catering')}
       cateringUnpayable={eventCards?.enabled === true && noWayToPay(branch.settings, eventCards.card_ready === true)}
       mealPlans={hasFeature(entitlements, 'meal_plans')}
+      couriers={{
+        restaurantName: restaurant?.name?.trim() || t('defaultRestaurantName'),
+        entitled: couriersEntitled,
+        deliveryOn: hasFeature(entitlements, 'delivery'),
+        // Null, not empty, when the read fails: no rows would offer to connect an account they already have.
+        connections: courierRows?.error ? null : ((courierRows?.data ?? []) as unknown as CourierConnection[]),
+        // The owner's; courier-action checks it again.
+        canConnect: can('billing.manage'),
+        platformAdmin,
+        doordashDemo: parsePlatformSettings(platformSettings?.data as Record<string, unknown> | null | undefined).features
+          .doordashDrive,
+        nowMs: Date.now(),
+      }}
       // Always true past the gate above; kept as a prop so the cards still lock themselves if this
       // page is ever opened wider again.
       canEditSettings={can('branch.settings')}

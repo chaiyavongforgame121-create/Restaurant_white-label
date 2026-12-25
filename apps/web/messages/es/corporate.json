@@ -1,0 +1,213 @@
+{
+  "accountRow": "Cuenta de empresa",
+  "checkout": {
+    "billTo": "Cargar a mi empresa",
+    "company": "Empresa",
+    "department": "Departamento: {name}",
+    "allowanceLeft": "Saldo de la empresa para el {date}: {amount}",
+    "companyPays": "Paga la empresa",
+    "youPay": "Pagas tú",
+    "restByCard": "El resto se cobra a tu tarjeta.",
+    "office": "Entregar en la oficina",
+    "dropPoint": "Punto de entrega: {place}",
+    "dropTime": "Hora de entrega en la oficina",
+    "noDropTimes": "No quedan horarios de entrega esta semana para esta oficina.",
+    "unavailable": {
+      "account_blocked": "La cuenta de tu empresa está en pausa por pagos. Consulta a tu responsable de cuenta.",
+      "account_paused": "La cuenta de tu empresa está pausada.",
+      "account_closed": "La cuenta de tu empresa está cerrada.",
+      "corporate_off": "La facturación a empresas no está disponible en este local.",
+      "allowance": "No queda saldo de la empresa para ese día.",
+      "department": "El presupuesto mensual de tu departamento se agotó.",
+      "credit": "Tu empresa alcanzó su límite de crédito."
+    },
+    "otherAddress": "Otra dirección",
+    "restNoCard": "Tu empresa paga {amount} de este pedido y este local no puede cobrar el resto con tarjeta. Quita productos para usar la cuenta de tu empresa."
+  },
+  "errors": {
+    "corporate_budget_changed": "El presupuesto de tu empresa cambió. Revisa los montos e inténtalo de nuevo.",
+    "corporate_overage_card_only": "Paga el resto con tarjeta.",
+    "office_time_invalid": "Elige uno de los horarios de entrega de la oficina.",
+    "corporate_not_member": "No formas parte de esta cuenta de empresa.",
+    "corporate_role": "Solo los organizadores y responsables de cuenta pueden cargar esto a la empresa.",
+    "over_allowance": "El presupuesto por persona puede ser como máximo {limit}.",
+    "generic": "Algo salió mal. Inténtalo de nuevo."
+  },
+  "order": {
+    "paidByCompany": "Pagado por tu empresa"
+  },
+  "portal": {
+    "title": "Cuenta de empresa",
+    "none": "No formas parte de ninguna cuenta de empresa en {store}.",
+    "tabs": {
+      "overview": "Resumen",
+      "orders": "Pedidos",
+      "invoices": "Facturas",
+      "people": "Personas"
+    },
+    "allowanceToday": "Tu saldo de hoy",
+    "leftOf": "Quedan {left} de {total}",
+    "noAllowance": "Sin saldo diario",
+    "departmentMonth": "{department} este mes",
+    "spentOf": "{spent} de {budget}",
+    "creditLimit": "Límite de crédito",
+    "openBalance": "Saldo pendiente",
+    "creditLeft": "Crédito disponible",
+    "onHold": "Los pedidos a cuenta están en pausa hasta que se pague la factura vencida.",
+    "byDepartment": "Gasto por departamento",
+    "byOffice": "Gasto por oficina",
+    "byStore": "Gasto por local",
+    "recentOrders": "Pedidos recientes de la empresa",
+    "col": {
+      "date": "Fecha",
+      "person": "Persona",
+      "department": "Departamento",
+      "office": "Oficina",
+      "store": "Local",
+      "total": "Total",
+      "company": "Parte de la empresa",
+      "number": "Número",
+      "period": "Periodo",
+      "due": "Vence",
+      "paid": "Pagado",
+      "status": "Estado"
+    },
+    "statement": "Estado de cuenta",
+    "print": "Imprimir",
+    "signIn": "Inicia sesión para ver la cuenta de tu empresa.",
+    "menu": "Ir al menú",
+    "retry": "Reintentar",
+    "month": "Mes",
+    "noOrders": "Aún no hay pedidos de la empresa.",
+    "noOrdersMonth": "No hay pedidos de la empresa en este mes.",
+    "latestOnly": "Solo se muestran los {count} más recientes.",
+    "cancelled": "Cancelado",
+    "refunded": "Reembolsado",
+    "holdByStore": "Los pedidos a cuenta están en pausa. Contacta a {store}.",
+    "noInvoices": "Aún no hay facturas.",
+    "openInvoices": "Facturas por pagar",
+    "allPaid": "No hay nada por pagar.",
+    "noPayments": "Aún no hay pagos.",
+    "asOf": "Al {date}"
+  },
+  "status": {
+    "open": "Abierta",
+    "paid": "Pagada",
+    "overdue": "Vencida",
+    "void": "Anulada",
+    "written_off": "Cancelada como incobrable"
+  },
+  "aging": {
+    "current": "Aún no vence",
+    "d1_30": "1-30 días de atraso",
+    "d31_60": "31-60 días de atraso",
+    "d61_90": "61-90 días de atraso",
+    "d90_plus": "Más de 90 días de atraso"
+  },
+  "people": {
+    "invite": "Invitar personas",
+    "emails": "Correos, uno por línea",
+    "send": "Enviar invitaciones",
+    "copyLink": "Copiar enlace de invitación",
+    "copied": "Enlace copiado",
+    "linkOnce": "Los enlaces solo se muestran ahora. Cópialos si el correo no está activo.",
+    "resend": "Nuevo enlace de invitación",
+    "remove": "Quitar",
+    "role": {
+      "employee": "Empleado",
+      "organizer": "Organizador",
+      "account_manager": "Responsable de cuenta"
+    },
+    "status": {
+      "invited": "Invitado",
+      "active": "Activo"
+    },
+    "allowance": "Saldo diario",
+    "departmentDefault": "Igual que el departamento",
+    "edit": "Editar",
+    "saved": "Guardado.",
+    "roleLabel": "Rol",
+    "roleHint": {
+      "employee": "Pide con su saldo diario.",
+      "organizer": "También puede cargar a la empresa pedidos grupales y catering.",
+      "account_manager": "También puede invitar a personas, cambiar los saldos y ver las facturas."
+    },
+    "expired": "Invitación vencida",
+    "linksTitle": "Enlaces de invitación",
+    "copyFailed": "No se pudo copiar. Selecciona el enlace y cópialo.",
+    "noneNew": "Todas esas personas ya están en esta empresa. Usa “Nuevo enlace de invitación” en una persona para invitarla otra vez.",
+    "confirmRemove": "Ya no podrá cargar pedidos a la empresa. Sus pedidos anteriores siguen en las facturas.",
+    "confirmResend": "El enlace anterior deja de funcionar."
+  },
+  "departments": {
+    "title": "Departamentos",
+    "add": "Agregar departamento",
+    "name": "Nombre",
+    "monthlyBudget": "Presupuesto mensual",
+    "noLimit": "Sin límite",
+    "archive": "Archivar",
+    "default": "Predeterminado",
+    "left": "Quedan {amount} este mes",
+    "allowance": "Saldo diario por persona",
+    "allowanceHint": "Vacío: la empresa no paga nada en los pedidos individuales.",
+    "monthlyHint": "Vacío: sin límite.",
+    "confirmArchive": "Ya no se podrá elegir para pedidos nuevos. Los pedidos y las facturas anteriores conservan su nombre."
+  },
+  "offices": {
+    "title": "Oficinas",
+    "hint": "{store} define las oficinas y horarios de entrega. Pídeles agregar o cambiar uno.",
+    "none": "Aún no hay oficinas.",
+    "inactive": "Sin usar",
+    "noTimes": "Sin horarios fijos de entrega"
+  },
+  "save": "Guardar",
+  "cancel": "Cancelar",
+  "manageErrors": {
+    "last_manager": "La empresa necesita al menos un responsable de cuenta.",
+    "department_in_use": "Primero mueve a las personas de este departamento.",
+    "default_department": "El departamento predeterminado no se puede archivar.",
+    "name_taken": "Ese nombre ya existe.",
+    "rate_limited": "Demasiados intentos. Espera un poco.",
+    "stale": "Esto cambió mientras tanto. Recarga la página y revísalo.",
+    "name": "Escribe un nombre.",
+    "email": "No es un correo válido: {value}",
+    "emails": "Escribe de 1 a {max} correos.",
+    "allowance": "Escribe un saldo diario de 0 a {max, number} o déjalo vacío.",
+    "amount": "Escribe un importe, como 25 o 25.50, o déjalo vacío."
+  },
+  "invite": {
+    "signIn": "Inicia sesión para unirte",
+    "joined": "Te uniste a {company}.",
+    "invalid": "Este enlace de invitación venció o ya se usó.",
+    "prompt": "Una empresa te invitó a pedir con su cuenta en {store}."
+  },
+  "invoice": {
+    "title": "Factura {number}",
+    "billTo": "Facturar a",
+    "from": "De",
+    "issued": "Emitida",
+    "due": "Vence",
+    "period": "Periodo",
+    "taxId": "ID fiscal: {id}",
+    "colDescription": "Descripción",
+    "colAmount": "Importe",
+    "total": "Total",
+    "paid": "Pagado",
+    "balance": "Saldo a pagar",
+    "payments": "Pagos",
+    "method": {
+      "card": "Tarjeta",
+      "check": "Cheque",
+      "transfer": "Transferencia",
+      "cash": "Efectivo"
+    },
+    "taxNote": "El impuesto sobre ventas está incluido en el total de cada pedido.",
+    "terms": "[BORRADOR] El pago vence en {days} días. Las cuentas con facturas vencidas pueden pausarse. El restaurante reemplaza este texto antes de usarlo.",
+    "payCard": "Pagar con tarjeta",
+    "print": "Imprimir / Guardar PDF",
+    "payOther": "Para pagar con cheque o transferencia, contacta a {store}.",
+    "contact": "¿Preguntas? Contacta a {store}.",
+    "payError": "No se pudo iniciar el pago con tarjeta. Inténtalo más tarde.",
+    "payInProgress": "Ya se está procesando un pago con tarjeta de esta factura. Vuelve a revisar en unos minutos."
+  }
+}

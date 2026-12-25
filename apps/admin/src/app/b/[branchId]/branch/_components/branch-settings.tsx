@@ -24,6 +24,7 @@ import { CateringCard } from './catering-card';
 import { CardPaymentsCard, type CardPaymentsAccountRow } from './card-payments-card';
 import type { CardAccountState } from './card-payments-model';
 import { ChannelHoursCard } from './channel-hours-card';
+import { CourierCard, type CourierCardProps } from './courier-card';
 import { GroupOrdersCard } from './group-orders-card';
 import { DeliveryModeCard } from './delivery-mode-card';
 import { LocationCard } from './location-card';
@@ -63,6 +64,7 @@ export function BranchSettings({
   catering,
   cateringUnpayable,
   mealPlans,
+  couriers,
 }: {
   branch: Branch;
   restaurantStorefront: Record<string, unknown> | null;
@@ -98,6 +100,8 @@ export function BranchSettings({
   /** Catering is on, and no customer could accept a quote. */
   cateringUnpayable: boolean;
   mealPlans: boolean;
+  /** Outside couriers: what the card needs beyond the branch itself. */
+  couriers: Omit<CourierCardProps, 'branchId' | 'settings' | 'restaurantId'>;
 }) {
   const t = useTranslations('branch');
   const rawLocale = useLocale();
@@ -391,6 +395,12 @@ export function BranchSettings({
           {/* Grouped with the other delivery settings; it shared a card with the delivery hours
               until those moved up beside the other time settings. */}
           <DeliveryModeCard branchId={branch.id} settings={branch.settings} />
+          <CourierCard
+            branchId={branch.id}
+            settings={branch.settings}
+            restaurantId={branch.restaurant_id}
+            {...couriers}
+          />
 
           {/* Where the branch's card money is paid, directly above the methods it enables: the
               card method reaches diners only once this account can take charges. */}

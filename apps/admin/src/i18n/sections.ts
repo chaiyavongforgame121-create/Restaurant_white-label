@@ -16,14 +16,14 @@ export const ROOT_NAMESPACES = [
 
 /** app/b/[branchId]/layout.tsx: the back office. */
 export const BACKOFFICE_NAMESPACES = [
-  'branch', 'branchOps', 'brands', 'catering', 'common', 'counter', 'customerMap', 'customers', 'dashboard',
-  'deliveries', 'drivers', 'errors', 'hq', 'insights', 'inventory', 'loyalty', 'marketing', 'mealPlans', 'menu',
-  'menuExtras', 'menuImport', 'misc', 'orders', 'payouts', 'production', 'promos', 'qr', 'ratings', 'reports',
-  'settings', 'shell', 'signage', 'staff', 'tables', 'timelog',
+  'branch', 'branchOps', 'brands', 'catering', 'common', 'corporate', 'counter', 'couriers', 'customerMap',
+  'customers', 'dashboard', 'deliveries', 'drivers', 'errors', 'hq', 'insights', 'inventory', 'loyalty',
+  'marketing', 'mealPlans', 'menu', 'menuExtras', 'menuImport', 'misc', 'orders', 'payouts', 'pos', 'production',
+  'promos', 'qr', 'ratings', 'reports', 'settings', 'shell', 'signage', 'staff', 'tables', 'timelog',
 ] as const;
 
 /** app/kitchen/[branchId]/layout.tsx: the kitchen board. */
-export const KITCHEN_NAMESPACES = ['common', 'counter', 'errors', 'kitchen', 'shell'] as const;
+export const KITCHEN_NAMESPACES = ['common', 'counter', 'couriers', 'errors', 'kitchen', 'shell'] as const;
 
 /** app/counter/[branchId]/layout.tsx: the till, Recent and Tables. */
 export const COUNTER_NAMESPACES = [

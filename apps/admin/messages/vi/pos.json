@@ -1,0 +1,99 @@
+{
+  "page": {
+    "title": "POS",
+    "hint": "Lấy thực đơn, giá, tùy chọn và tình trạng hết hàng từ POS."
+  },
+  "locked": "Nhà hàng này chưa bật kết nối POS.",
+  "noAccess": "Vai trò của bạn tại {branch} không đổi được kết nối POS. Nếu cần, hãy nhờ chủ sở hữu hoặc quản trị viên.",
+  "loadFailed": "Không tải được kết nối POS. Hãy tải lại trang.",
+  "enable": {
+    "label": "Dùng POS ở chi nhánh này",
+    "offNote": "Tắt: thực đơn không theo POS nào."
+  },
+  "square": {
+    "title": "Square",
+    "connect": "Kết nối Square",
+    "connectTest": "Kết nối tài khoản thử nghiệm",
+    "again": "Kết nối lại",
+    "connected": "Đã kết nối {merchant}",
+    "ready": "Đã kết nối Square.",
+    "none": "Chưa kết nối.",
+    "location": "Địa điểm: {location}",
+    "test": "Tài khoản thử nghiệm"
+  },
+  "location": {
+    "label": "Địa điểm Square cho chi nhánh này",
+    "choose": "Chọn địa điểm",
+    "save": "Dùng địa điểm này",
+    "loading": "Đang đọc các địa điểm Square…",
+    "none": "Tài khoản Square này không có địa điểm nào đang mở.",
+    "again": "Hãy kết nối lại Square để chọn địa điểm."
+  },
+  "import": {
+    "button": "Nhập thực đơn từ Square",
+    "newItems": "{count} món mới trong Square",
+    "banner": "Từ Square. Tên, giá, tùy chọn và hết hàng sẽ luôn theo Square.",
+    "allergens": "Square không gửi chất gây dị ứng. Hãy thêm cho từng món trước khi bán.",
+    "noAccess": "Chỉ người được sửa thực đơn mới nhập được.",
+    "discardConfirm": "Hủy lượt nhập này? Thực đơn của bạn sẽ không thêm món nào.",
+    "linking": "Đang liên kết các món mới với Square…",
+    "linkFailed": "Các món đã có trong thực đơn nhưng chưa theo Square. Hãy thử lại trước khi rời trang này."
+  },
+  "sync": {
+    "now": "Đồng bộ ngay",
+    "last": "Lần đồng bộ cuối {when}",
+    "never": "Chưa đồng bộ lần nào",
+    "linked": "{count} món đã liên kết",
+    "started": "Đã bắt đầu đồng bộ. Thay đổi sẽ hiện sau giây lát."
+  },
+  "jobs": {
+    "title": "Sự cố",
+    "none": "Không có sự cố.",
+    "retry": "Thử lại",
+    "kind": {
+      "pos_catalog_pull": "Cập nhật thực đơn",
+      "pos_reconcile": "Kiểm tra hằng đêm",
+      "pos_order_push": "Gửi đơn",
+      "pos_order_status": "Trạng thái đơn"
+    },
+    "reason": {
+      "token_revoked": "Quyền truy cập Square đã bị gỡ.",
+      "square_unreachable": "Đã thử nhiều lần nhưng không kết nối được Square.",
+      "square_refused": "Square đã từ chối yêu cầu.",
+      "worker_stopped": "Bị dừng trước khi hoàn tất.",
+      "integration_inactive": "Lúc đó Square chưa được kết nối.",
+      "order_moved": "Đơn thay đổi đúng lúc đó.",
+      "other": "Không hoàn tất được."
+    }
+  },
+  "push": {
+    "label": "Gửi đơn đã thanh toán sang Square",
+    "waiting": "Tắt cho đến khi FavorNoms xác nhận ai trả phí 1% của Square."
+  },
+  "others": {
+    "title": "Clover và Toast",
+    "hint": "Sẽ có sau khi Clover và Toast duyệt FavorNoms."
+  },
+  "disconnect": "Ngắt kết nối Square",
+  "disconnectConfirm": "Ngắt Square? Món vẫn còn trên thực đơn nhưng không còn theo Square. Kết nối lại sau này cũng không liên kết lại được các món đó.",
+  "disconnected": "Đã ngắt kết nối Square.",
+  "errors": {
+    "oauth_denied": "Đã hủy kết nối Square.",
+    "oauth_expired": "Liên kết đã hết hạn. Hãy bắt đầu lại.",
+    "token_revoked": "Quyền truy cập Square đã bị gỡ. Hãy kết nối lại.",
+    "square_unreachable": "Không kết nối được Square. Hệ thống sẽ thử lại.",
+    "try_again": "Không kết nối được Square. Hãy thử lại sau giây lát.",
+    "square_refused": "Square đã từ chối yêu cầu. Nếu vẫn tiếp diễn, hãy liên hệ FavorNoms.",
+    "sync_failed": "Lần đồng bộ cuối chưa xong. Hệ thống sẽ thử lại.",
+    "no_location": "Hãy chọn địa điểm Square trước.",
+    "location_not_found": "Địa điểm đó không còn mở trong Square. Hãy chọn địa điểm khác.",
+    "nothing_to_import": "Square không có món mới để nhập.",
+    "push_not_available": "Chưa thể gửi đơn sang Square.",
+    "order_access_missing": "Hãy kết nối lại Square để cho phép gửi đơn.",
+    "square_not_configured": "FavorNoms chưa thiết lập Square.",
+    "worker_not_configured": "FavorNoms chưa thiết lập đồng bộ.",
+    "feature_off": "POS đang tắt ở chi nhánh này. Hãy bật trước.",
+    "test_off": "Tài khoản thử nghiệm chưa được bật.",
+    "stale": "Thông tin đã thay đổi. Hãy xem lại trang rồi thử lại."
+  }
+}

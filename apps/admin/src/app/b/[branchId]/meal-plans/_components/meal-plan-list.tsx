@@ -7,7 +7,7 @@ import { Plus, UtensilsCrossed } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, useConfirm } from '@favornoms/ui';
 import { useMealAction } from './meal-client';
 import { MealPlanEditor } from './meal-plan-editor';
-import type { PlanDish, PlanRow } from './meal-plan-model';
+import type { PlanDish, PlanHours, PlanRow } from './meal-plan-model';
 import { Done, Problem } from './meal-plans-view';
 
 interface Props {
@@ -17,6 +17,8 @@ interface Props {
   plans: { plan: PlanRow; facts: string[] }[] | null;
   /** Null when the read failed: only a credit pack can be edited then. */
   dishes: PlanDish[] | null;
+  /** Null when the read failed: the editor then says nothing about them. */
+  hours: PlanHours | null;
   /** Sunday first. */
   weekdays: string[];
   symbol: string;
@@ -26,7 +28,7 @@ interface Props {
   notSelling: { href: string | null } | null;
 }
 
-export function MealPlanList({ branchId, restaurantId, plans, dishes, weekdays, symbol, savedCards, canEdit, notSelling }: Props) {
+export function MealPlanList({ branchId, restaurantId, plans, dishes, hours, weekdays, symbol, savedCards, canEdit, notSelling }: Props) {
   const t = useTranslations('mealPlans');
   const tCommon = useTranslations('common');
   const confirm = useConfirm();
@@ -107,6 +109,7 @@ export function MealPlanList({ branchId, restaurantId, plans, dishes, weekdays, 
           restaurantId={restaurantId}
           plan={editing === 'new' ? null : editing}
           dishes={dishes}
+          hours={hours}
           weekdays={weekdays}
           symbol={symbol}
           savedCards={savedCards}

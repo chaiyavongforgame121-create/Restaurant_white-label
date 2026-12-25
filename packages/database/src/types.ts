@@ -1578,6 +1578,852 @@ export type Database = {
           },
         ]
       }
+      corporate_accounts: {
+        Row: {
+          billing_address: string | null
+          billing_email: string
+          blocked_reason: string | null
+          cadence: string
+          created_at: string
+          created_by: string | null
+          credit_limit: number
+          grace_days: number
+          id: string
+          language: string
+          legal_name: string | null
+          name: string
+          net_terms_days: number
+          notes: string | null
+          restaurant_id: string
+          status: string
+          tax_id: string | null
+          unblocked_until: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          billing_address?: string | null
+          billing_email: string
+          blocked_reason?: string | null
+          cadence?: string
+          created_at?: string
+          created_by?: string | null
+          credit_limit: number
+          grace_days?: number
+          id?: string
+          language?: string
+          legal_name?: string | null
+          name: string
+          net_terms_days?: number
+          notes?: string | null
+          restaurant_id: string
+          status?: string
+          tax_id?: string | null
+          unblocked_until?: string | null
+          updated_at?: string
+        }
+        Update: {
+          billing_address?: string | null
+          billing_email?: string
+          blocked_reason?: string | null
+          cadence?: string
+          created_at?: string
+          created_by?: string | null
+          credit_limit?: number
+          grace_days?: number
+          id?: string
+          language?: string
+          legal_name?: string | null
+          name?: string
+          net_terms_days?: number
+          notes?: string | null
+          restaurant_id?: string
+          status?: string
+          tax_id?: string | null
+          unblocked_until?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_accounts_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_charges: {
+        Row: {
+          account_id: string
+          amount: number
+          branch_id: string
+          created_at: string
+          created_by: string | null
+          department_id: string
+          description: string
+          id: string
+          invoice_id: string | null
+          kind: string
+          member_id: string | null
+          member_name: string | null
+          office_name: string | null
+          order_id: string | null
+          service_date: string
+          subscription_id: string | null
+          voided_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          amount: number
+          branch_id: string
+          created_at?: string
+          created_by?: string | null
+          department_id: string
+          description: string
+          id?: string
+          invoice_id?: string | null
+          kind: string
+          member_id?: string | null
+          member_name?: string | null
+          office_name?: string | null
+          order_id?: string | null
+          service_date: string
+          subscription_id?: string | null
+          voided_at?: string | null
+        }
+        Update: {
+          account_id?: string
+          amount?: number
+          branch_id?: string
+          created_at?: string
+          created_by?: string | null
+          department_id?: string
+          description?: string
+          id?: string
+          invoice_id?: string | null
+          kind?: string
+          member_id?: string | null
+          member_name?: string | null
+          office_name?: string | null
+          order_id?: string | null
+          service_date?: string
+          subscription_id?: string | null
+          voided_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_charges_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_departments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_charges_subscription_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "meal_plan_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_departments: {
+        Row: {
+          account_id: string
+          archived_at: string | null
+          created_at: string
+          daily_allowance: number | null
+          id: string
+          is_default: boolean
+          monthly_budget: number | null
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          archived_at?: string | null
+          created_at?: string
+          daily_allowance?: number | null
+          id?: string
+          is_default?: boolean
+          monthly_budget?: number | null
+          name: string
+        }
+        Update: {
+          account_id?: string
+          archived_at?: string | null
+          created_at?: string
+          daily_allowance?: number | null
+          id?: string
+          is_default?: boolean
+          monthly_budget?: number | null
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_departments_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_invoice_counters: {
+        Row: {
+          next_value: number
+          restaurant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          next_value?: number
+          restaurant_id: string
+        }
+        Update: {
+          next_value?: number
+          restaurant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_invoice_counters_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_invoice_payments: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          invoice_id: string
+          method: string
+          payment_id: string | null
+          recorded_by: string | null
+          reference: string | null
+          void_reason: string | null
+          voided_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          invoice_id: string
+          method: string
+          payment_id?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          method?: string
+          payment_id?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_invoice_payments_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_invoice_payments_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_invoices: {
+        Row: {
+          account_id: string
+          amount_paid: number
+          bill_to: NonNullable<Json>
+          branch_id: string
+          close_reason: string | null
+          created_by: string | null
+          due_date: string
+          id: string
+          issued_at: string
+          language: string
+          number: string
+          paid_at: string | null
+          period_end: string
+          period_start: string
+          reminders: NonNullable<Json>
+          restaurant_id: string
+          schedule_id: string | null
+          status: string
+          total: number
+          view_token: string
+          voided_at: string | null
+          written_off_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          amount_paid?: number
+          bill_to: NonNullable<Json>
+          branch_id: string
+          close_reason?: string | null
+          created_by?: string | null
+          due_date: string
+          id?: string
+          issued_at?: string
+          language: string
+          number: string
+          paid_at?: string | null
+          period_end: string
+          period_start: string
+          reminders?: NonNullable<Json>
+          restaurant_id: string
+          schedule_id?: string | null
+          status?: string
+          total: number
+          view_token: string
+          voided_at?: string | null
+          written_off_at?: string | null
+        }
+        Update: {
+          account_id?: string
+          amount_paid?: number
+          bill_to?: NonNullable<Json>
+          branch_id?: string
+          close_reason?: string | null
+          created_by?: string | null
+          due_date?: string
+          id?: string
+          issued_at?: string
+          language?: string
+          number?: string
+          paid_at?: string | null
+          period_end?: string
+          period_start?: string
+          reminders?: NonNullable<Json>
+          restaurant_id?: string
+          schedule_id?: string | null
+          status?: string
+          total?: number
+          view_token?: string
+          voided_at?: string | null
+          written_off_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_invoices_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_invoices_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_invoices_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_invoices_schedule_id_fkey"
+            columns: ["schedule_id"]
+            isOneToOne: false
+            referencedRelation: "payment_schedules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_members: {
+        Row: {
+          account_id: string
+          created_at: string
+          daily_allowance: number | null
+          department_id: string
+          display_name: string
+          email: string
+          id: string
+          invite_expires_at: string | null
+          invite_token_hash: string | null
+          invited_by: string | null
+          joined_at: string | null
+          role: string
+          status: string
+          updated_at: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          daily_allowance?: number | null
+          department_id: string
+          display_name: string
+          email: string
+          id?: string
+          invite_expires_at?: string | null
+          invite_token_hash?: string | null
+          invited_by?: string | null
+          joined_at?: string | null
+          role?: string
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          daily_allowance?: number | null
+          department_id?: string
+          display_name?: string
+          email?: string
+          id?: string
+          invite_expires_at?: string | null
+          invite_token_hash?: string | null
+          invited_by?: string | null
+          joined_at?: string | null
+          role?: string
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_members_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_members_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      corporate_offices: {
+        Row: {
+          account_id: string
+          address: NonNullable<Json>
+          branch_id: string
+          created_at: string
+          drop_point: string | null
+          drop_times: NonNullable<Json>
+          id: string
+          is_active: boolean
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          address: NonNullable<Json>
+          branch_id: string
+          created_at?: string
+          drop_point?: string | null
+          drop_times?: NonNullable<Json>
+          id?: string
+          is_active?: boolean
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          address?: NonNullable<Json>
+          branch_id?: string
+          created_at?: string
+          drop_point?: string | null
+          drop_times?: NonNullable<Json>
+          id?: string
+          is_active?: boolean
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "corporate_offices_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "corporate_offices_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courier_connections: {
+        Row: {
+          account: string
+          created_at: string
+          environment: string
+          has_webhook: boolean
+          id: string
+          label: string | null
+          last_error: string | null
+          last_tested_at: string
+          provider: string
+          restaurant_id: string
+          status: string
+          terms_accepted_at: string
+          terms_accepted_by: string
+          token_expires_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account?: string
+          created_at?: string
+          environment?: string
+          has_webhook?: boolean
+          id?: string
+          label?: string | null
+          last_error?: string | null
+          last_tested_at: string
+          provider: string
+          restaurant_id: string
+          status?: string
+          terms_accepted_at: string
+          terms_accepted_by: string
+          token_expires_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          account?: string
+          created_at?: string
+          environment?: string
+          has_webhook?: boolean
+          id?: string
+          label?: string | null
+          last_error?: string | null
+          last_tested_at?: string
+          provider?: string
+          restaurant_id?: string
+          status?: string
+          terms_accepted_at?: string
+          terms_accepted_by?: string
+          token_expires_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_connections_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courier_events: {
+        Row: {
+          event_key: string
+          job_id: string | null
+          provider: string
+          received_at: string
+          status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          event_key: string
+          job_id?: string | null
+          provider: string
+          received_at?: string
+          status?: string | null
+        }
+        Update: {
+          event_key?: string
+          job_id?: string | null
+          provider?: string
+          received_at?: string
+          status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_events_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "courier_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courier_jobs: {
+        Row: {
+          attempt: number
+          booked_at: string | null
+          branch_id: string
+          cancel_fee_cents: number
+          cancel_reason: string | null
+          cancel_requested_at: string | null
+          connection_id: string | null
+          courier_name: string | null
+          courier_vehicle: string | null
+          created_at: string
+          customer_fee_cents: number
+          delivery_id: string
+          dropoff_eta: string | null
+          external_id: string | null
+          external_ref: string | null
+          fee_cents: number | null
+          finished_at: string | null
+          id: string
+          last_error: string | null
+          next_poll_at: string | null
+          order_id: string
+          pickup_eta: string | null
+          pickup_ready_at: string
+          pod_url: string | null
+          provider: string | null
+          provider_status: string | null
+          quote_id: string | null
+          reason: string
+          status: string
+          tip_cents: number
+          tracking_url: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempt?: number
+          booked_at?: string | null
+          branch_id: string
+          cancel_fee_cents?: number
+          cancel_reason?: string | null
+          cancel_requested_at?: string | null
+          connection_id?: string | null
+          courier_name?: string | null
+          courier_vehicle?: string | null
+          created_at?: string
+          customer_fee_cents: number
+          delivery_id: string
+          dropoff_eta?: string | null
+          external_id?: string | null
+          external_ref?: string | null
+          fee_cents?: number | null
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          next_poll_at?: string | null
+          order_id: string
+          pickup_eta?: string | null
+          pickup_ready_at: string
+          pod_url?: string | null
+          provider?: string | null
+          provider_status?: string | null
+          quote_id?: string | null
+          reason: string
+          status?: string
+          tip_cents?: number
+          tracking_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempt?: number
+          booked_at?: string | null
+          branch_id?: string
+          cancel_fee_cents?: number
+          cancel_reason?: string | null
+          cancel_requested_at?: string | null
+          connection_id?: string | null
+          courier_name?: string | null
+          courier_vehicle?: string | null
+          created_at?: string
+          customer_fee_cents?: number
+          delivery_id?: string
+          dropoff_eta?: string | null
+          external_id?: string | null
+          external_ref?: string | null
+          fee_cents?: number | null
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          next_poll_at?: string | null
+          order_id?: string
+          pickup_eta?: string | null
+          pickup_ready_at?: string
+          pod_url?: string | null
+          provider?: string | null
+          provider_status?: string | null
+          quote_id?: string | null
+          reason?: string
+          status?: string
+          tip_cents?: number
+          tracking_url?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_jobs_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_jobs_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "courier_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_jobs_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: false
+            referencedRelation: "deliveries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_jobs_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_customer_tracking"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_jobs_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_jobs_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "courier_quotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courier_quotes: {
+        Row: {
+          branch_id: string
+          connection_id: string | null
+          created_at: string
+          customer_fee_cents: number
+          dropoff_key: string
+          eta_min: number | null
+          expires_at: string
+          external_order_id: string | null
+          external_quote_id: string | null
+          fee_cents: number
+          id: string
+          pickup_at: string
+          provider: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          connection_id?: string | null
+          created_at?: string
+          customer_fee_cents: number
+          dropoff_key: string
+          eta_min?: number | null
+          expires_at: string
+          external_order_id?: string | null
+          external_quote_id?: string | null
+          fee_cents: number
+          id?: string
+          pickup_at: string
+          provider: string
+        }
+        Update: {
+          branch_id?: string
+          connection_id?: string | null
+          created_at?: string
+          customer_fee_cents?: number
+          dropoff_key?: string
+          eta_min?: number | null
+          expires_at?: string
+          external_order_id?: string | null
+          external_quote_id?: string | null
+          fee_cents?: number
+          id?: string
+          pickup_at?: string
+          provider?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_quotes_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_quotes_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "courier_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_addresses: {
         Row: {
           address_line1: string
@@ -1779,6 +2625,15 @@ export type Database = {
           batch_id: string | null
           batch_seq: number | null
           branch_id: string
+          courier_fleet: string | null
+          courier_job_id: string | null
+          courier_name: string | null
+          courier_pickup_eta: string | null
+          courier_provider: string | null
+          courier_quote_id: string | null
+          courier_ref: string | null
+          courier_tracking_url: string | null
+          courier_vehicle: string | null
           created_at: string
           current_eta_min: number | null
           customer_rating: number | null
@@ -1824,6 +2679,15 @@ export type Database = {
           batch_id?: string | null
           batch_seq?: number | null
           branch_id: string
+          courier_fleet?: string | null
+          courier_job_id?: string | null
+          courier_name?: string | null
+          courier_pickup_eta?: string | null
+          courier_provider?: string | null
+          courier_quote_id?: string | null
+          courier_ref?: string | null
+          courier_tracking_url?: string | null
+          courier_vehicle?: string | null
           created_at?: string
           current_eta_min?: number | null
           customer_rating?: number | null
@@ -1868,6 +2732,15 @@ export type Database = {
           batch_id?: string | null
           batch_seq?: number | null
           branch_id?: string
+          courier_fleet?: string | null
+          courier_job_id?: string | null
+          courier_name?: string | null
+          courier_pickup_eta?: string | null
+          courier_provider?: string | null
+          courier_quote_id?: string | null
+          courier_ref?: string | null
+          courier_tracking_url?: string | null
+          courier_vehicle?: string | null
           created_at?: string
           current_eta_min?: number | null
           customer_rating?: number | null
@@ -1911,6 +2784,20 @@ export type Database = {
             columns: ["branch_id"]
             isOneToOne: false
             referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deliveries_courier_job_id_fkey"
+            columns: ["courier_job_id"]
+            isOneToOne: false
+            referencedRelation: "courier_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deliveries_courier_quote_id_fkey"
+            columns: ["courier_quote_id"]
+            isOneToOne: false
+            referencedRelation: "courier_quotes"
             referencedColumns: ["id"]
           },
           {
@@ -2994,6 +3881,8 @@ export type Database = {
           cancelled_at: string | null
           channel: string
           contact_phone: string
+          corporate_account_id: string | null
+          corporate_department_id: string | null
           created_at: string
           host_covers_shared: boolean
           id: string
@@ -3019,6 +3908,8 @@ export type Database = {
           cancelled_at?: string | null
           channel: string
           contact_phone: string
+          corporate_account_id?: string | null
+          corporate_department_id?: string | null
           created_at?: string
           host_covers_shared?: boolean
           id?: string
@@ -3043,6 +3934,8 @@ export type Database = {
           cancelled_at?: string | null
           channel?: string
           contact_phone?: string
+          corporate_account_id?: string | null
+          corporate_department_id?: string | null
           created_at?: string
           host_covers_shared?: boolean
           id?: string
@@ -3066,6 +3959,20 @@ export type Database = {
             columns: ["branch_id"]
             isOneToOne: false
             referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_orders_corporate_account_id_fkey"
+            columns: ["corporate_account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_orders_corporate_department_id_fkey"
+            columns: ["corporate_department_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_departments"
             referencedColumns: ["id"]
           },
           {
@@ -5217,6 +6124,8 @@ export type Database = {
           channel: Database["public"]["Enums"]["order_channel"]
           completed_at: string | null
           confirmed_at: string | null
+          corporate_account_id: string | null
+          corporate_amount: number
           created_at: string
           customer_id: string | null
           customer_name: string | null
@@ -5262,6 +6171,8 @@ export type Database = {
           channel: Database["public"]["Enums"]["order_channel"]
           completed_at?: string | null
           confirmed_at?: string | null
+          corporate_account_id?: string | null
+          corporate_amount?: number
           created_at?: string
           customer_id?: string | null
           customer_name?: string | null
@@ -5306,6 +6217,8 @@ export type Database = {
           channel?: Database["public"]["Enums"]["order_channel"]
           completed_at?: string | null
           confirmed_at?: string | null
+          corporate_account_id?: string | null
+          corporate_amount?: number
           created_at?: string
           customer_id?: string | null
           customer_name?: string | null
@@ -5356,6 +6269,13 @@ export type Database = {
             columns: ["branch_id"]
             isOneToOne: false
             referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_corporate_account_id_fkey"
+            columns: ["corporate_account_id"]
+            isOneToOne: false
+            referencedRelation: "corporate_accounts"
             referencedColumns: ["id"]
           },
           {
@@ -5932,6 +6852,58 @@ export type Database = {
           updated_by?: string | null
         }
         Relationships: []
+      }
+      pos_links: {
+        Row: {
+          branch_id: string
+          external_id: string
+          external_type: string
+          external_version: number | null
+          id: string
+          integration_id: string
+          local_id: string
+          local_table: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          external_id: string
+          external_type: string
+          external_version?: number | null
+          id?: string
+          integration_id: string
+          local_id: string
+          local_table: string
+          updated_at?: string
+        }
+        Update: {
+          branch_id?: string
+          external_id?: string
+          external_type?: string
+          external_version?: number | null
+          id?: string
+          integration_id?: string
+          local_id?: string
+          local_table?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_links_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_links_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: false
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       promo_redemptions: {
         Row: {
@@ -7730,6 +8702,8 @@ export type Database = {
           channel: Database["public"]["Enums"]["order_channel"]
           completed_at: string | null
           confirmed_at: string | null
+          corporate_account_id: string | null
+          corporate_amount: number
           created_at: string
           customer_id: string | null
           customer_name: string | null
@@ -7997,6 +8971,81 @@ export type Database = {
         }
         Returns: Json
       }
+      corporate_accept_invite: { Args: { p_token: string }; Returns: Json }
+      corporate_admin_account: {
+        Args: { p_account_id: string; p_branch_id: string }
+        Returns: Json
+      }
+      corporate_admin_list: { Args: { p_branch_id: string }; Returns: Json }
+      corporate_admin_save: {
+        Args: { p_action: string; p_args: Json; p_branch_id: string }
+        Returns: Json
+      }
+      corporate_apply_tick: { Args: { p_plan: Json }; Returns: Json }
+      corporate_bill_order: {
+        Args: { p_ctx: Json; p_order_id: string }
+        Returns: string
+      }
+      corporate_checkout_context: {
+        Args: { p_branch_id: string }
+        Returns: Json
+      }
+      corporate_invoice_pay_prepare: {
+        Args: { p_token: string }
+        Returns: Json
+      }
+      corporate_invoice_view: { Args: { p_token: string }; Returns: Json }
+      corporate_issue_invoice: {
+        Args: {
+          p_account_id: string
+          p_branch_id: string
+          p_due_date: string
+          p_period_end: string
+        }
+        Returns: string
+      }
+      corporate_order_context: {
+        Args: {
+          p_account_id: string
+          p_branch_id: string
+          p_department_id?: string
+          p_kind: string
+          p_office_id?: string
+          p_service_at?: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      corporate_pay_installment: {
+        Args: { p_ctx: Json; p_installment_id: string }
+        Returns: string
+      }
+      corporate_portal: {
+        Args: { p_account_id: string; p_month?: string }
+        Returns: Json
+      }
+      corporate_portal_manage: {
+        Args: { p_account_id: string; p_action: string; p_args?: Json }
+        Returns: Json
+      }
+      corporate_report: {
+        Args: {
+          p_all_branches?: boolean
+          p_branch_id: string
+          p_from: string
+          p_to: string
+        }
+        Returns: Json
+      }
+      corporate_tick_context: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      courier_claim: {
+        Args: { p_delivery_id?: string; p_limit?: number; p_reason?: string }
+        Returns: Json[]
+      }
+      courier_release_to_own: { Args: { p_delivery_id: string }; Returns: Json }
       create_branch: {
         Args: {
           p_address?: string
@@ -8151,11 +9200,20 @@ export type Database = {
         }[]
       }
       finish_group_round_submit: {
-        Args: { p_error: string; p_order_id: string; p_round_id: string }
-        Returns: undefined
+        Args: {
+          p_error: string
+          p_locked_at?: string
+          p_order_id: string
+          p_round_id: string
+        }
+        Returns: string
       }
       forecast_orders: { Args: { p_branch_id: string }; Returns: Json }
       get_billing_overview: { Args: { p_restaurant_id: string }; Returns: Json }
+      get_branch_courier_report: {
+        Args: { p_branch_id: string; p_from: string; p_to: string }
+        Returns: Json
+      }
       get_branch_customers_report: {
         Args: { p_branch_id: string; p_from: string; p_to: string }
         Returns: Json
@@ -8426,6 +9484,12 @@ export type Database = {
       }
       installment_mark_sent: {
         Args: { p_installment_id: string }
+        Returns: undefined
+      }
+      integration_secret_drop: { Args: { p_prefix: string }; Returns: number }
+      integration_secret_get: { Args: { p_name: string }; Returns: string }
+      integration_secret_put: {
+        Args: { p_name: string; p_secret: string }
         Returns: undefined
       }
       invite_lookup_auth_user: {

@@ -6,12 +6,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import {
-  BarChart3, Building2, CalendarDays, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
+  BarChart3, BriefcaseBusiness, Building2, CalendarDays, ChefHat, ChevronDown, ClipboardList, Clock, Cog,
   CreditCard, Gift, Landmark, LayoutDashboard, Link2, MapPinned, Monitor,
-  Network, Package, Palette, QrCode, Receipt, ShieldCheck, Sparkles, Star, Store, Tag, Tv, UserRound,
+  Network, Package, Palette, Plug, QrCode, Receipt, ShieldCheck, Sparkles, Star, Store, Tag, Tv, UserRound,
   Users, Wallet, X,
 } from 'lucide-react';
-import type { Entitlements, FeatureKey } from '@favornoms/shared';
+import { hasFeature, type Entitlements, type FeatureKey } from '@favornoms/shared';
 import { cn, RiderIcon } from '@favornoms/ui';
 import { AdminInstallRow } from '@/components/install-app-button';
 import { LocaleSwitcher } from '@/components/locale-switcher';
@@ -147,16 +147,18 @@ export function Sidebar({
   const core: NavItem[] = [
     { href: `${base}/dashboard`, label: t('nav.dashboard'), icon: LayoutDashboard, capability: 'dashboard.view' },
     { href: `${base}/orders`, label: t('nav.orders'), icon: Receipt, capability: 'orders.view' },
-    // Both only where the restaurant has the feature; the branch's own switch is on its settings card.
+    // All three only where the restaurant has the feature; the branch's own switch is on its settings card,
+    // or on the Companies page itself.
     { href: `${base}/catering`, label: tct('nav.catering'), icon: ChefHat, feature: 'catering', capability: 'orders.view' },
     { href: `${base}/meal-plans`, label: tmp('nav.mealPlans'), icon: CalendarDays, feature: 'meal_plans', capability: 'orders.view' },
+    { href: `${base}/corporate`, label: t('nav.companies'), icon: BriefcaseBusiness, feature: 'corporate', capability: 'payments.view' },
     // "Live deliveries" alone read as a report of past deliveries to more than one
     // merchant; the hover says which of the two screens this is.
     { href: `${base}/deliveries`, label: t('nav.liveDeliveries'), icon: RiderIcon, feature: 'delivery', windDown: 'runsOut', capability: 'delivery.manage', description: t('nav.liveDeliveriesHint') },
     { href: `${base}/menu`, label: t('nav.menu'), icon: ChefHat, capability: 'menu.manage' },
     { href: `/kitchen/${branchId}`, label: t('nav.kitchenDisplay'), icon: Monitor, capability: 'kitchen.access' },
-    // What the kitchen makes on a day, group picks included; only where the restaurant has group ordering.
-    { href: `${base}/production`, label: t('nav.production'), icon: ClipboardList, feature: 'group_ordering', capability: ['kitchen.access', 'reports.view'] },
+    // What the kitchen makes on a day; where the restaurant has group ordering or catering (productionOpen).
+    { href: `${base}/production`, label: t('nav.production'), icon: ClipboardList, feature: hasFeature(entitlements, 'catering') ? 'catering' : 'group_ordering', capability: ['kitchen.access', 'reports.view'] },
     { href: `/counter/${branchId}`, label: t('nav.counter'), icon: Store, capability: 'counter.access' },
     // The storefront's menu code: printed and placed by whoever runs the menu.
     { href: `${base}/qr`, label: t('nav.qrCode'), icon: QrCode, capability: 'menu.manage' },
@@ -218,6 +220,7 @@ export function Sidebar({
         // The whole page with branch.settings; opening hours and closures alone with menu.manage
         // (the manager's day-to-day, owner decision D8), which is what the page itself opens.
         { href: `${base}/branch`, label: t('nav.branchSettings'), icon: Building2, capability: ['branch.settings', 'menu.manage'] },
+        { href: `${base}/pos`, label: t('nav.pos'), icon: Plug, feature: 'pos_integration', capability: 'branch.settings' },
         { href: `${base}/brands`, label: t('nav.brandAndBranches'), icon: Palette, capability: 'brand.edit' },
         { href: `${base}/franchise`, label: t('nav.franchise'), icon: Network, capability: 'hq.view' },
         { href: `${base}/settings/plan`, label: t('nav.planBilling'), icon: CreditCard, capability: 'billing.manage' },

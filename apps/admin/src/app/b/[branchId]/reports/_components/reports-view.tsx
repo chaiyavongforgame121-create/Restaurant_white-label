@@ -16,6 +16,7 @@ import { SectionDelivery } from './section-delivery';
 import { SectionCustomers } from './section-customers';
 import { SectionPayments } from './section-payments';
 import { SectionLinks } from './section-links';
+import { SectionCouriers } from './section-couriers';
 import { ErrorDetail } from './section-frame';
 import { reportRangeLabel, type ReportRange } from './report-range';
 import type { ReportSections, SectionError } from './report-queries';
@@ -53,6 +54,7 @@ export function ReportsView({
 }: Props) {
   const t = useTranslations('reports');
   const tm = useTranslations('marketing');
+  const tc = useTranslations('couriers');
   // The tier names are the restaurant’s to set, so the customers table has to ask for them
   // rather than print the enum key a diner never sees.
   const [tierLabels, setTierLabels] = React.useState<Record<string, string>>({});
@@ -62,12 +64,15 @@ export function ReportsView({
     });
   }, [branchId]);
   const router = useRouter();
-  // Links and favorites are extras: a branch without them (or a database before their
+  // Links, favorites and couriers are extras: a branch without them (or a database before their
   // migrations) must not turn the whole page into "failed".
   const results = [sections.sales, sections.orders, sections.menu, sections.delivery, sections.customers, sections.payments];
   const allFailed = results.every((r) => r.data === null);
   const linksOn = sections.links.data?.enabled === true;
-  const anchors = linksOn ? [...ANCHORS, 'links' as const] : ANCHORS;
+  const anchors = [
+    ...ANCHORS.flatMap((id) => (id === 'delivery' && sections.couriers ? [id, 'couriers' as const] : [id])),
+    ...(linksOn ? ['links' as const] : []),
+  ];
   const rangeLabel = reportRangeLabel(range);
 
   const title = (
@@ -116,7 +121,7 @@ export function ReportsView({
               className="focus-ring whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               {/* Links' label lives in marketing, so reports.json stays untouched this wave. */}
-              {id === 'links' ? tm('report.anchor') : t(`anchors.${id}`)}
+              {id === 'links' ? tm('report.anchor') : id === 'couriers' ? tc('report.title') : t(`anchors.${id}`)}
             </a>
           ))}
         </nav>
@@ -187,6 +192,7 @@ export function ReportsView({
         canSwitch={canSwitchDelivery}
         branchName={branchName}
       />
+      {sections.couriers && <SectionCouriers result={sections.couriers} currency={currency} />}
       <SectionCustomers result={sections.customers} currency={currency} tierLabels={tierLabels} />
       <SectionPayments result={sections.payments} currency={currency} branchId={branchId} />
       {linksOn && <SectionLinks result={sections.links} currency={currency} branchId={branchId} />}

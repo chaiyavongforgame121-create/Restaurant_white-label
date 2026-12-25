@@ -1,0 +1,25 @@
+{
+  "checkout": {
+    "deliveredBy": "Delivered by {provider}",
+    "fee": "Delivery {fee} · about {minutes} min",
+    "feeOnly": "Delivery {fee}",
+    "quoting": "Getting a courier price…",
+    "unavailable": "No courier can deliver here right now. Try pickup or another address.",
+    "cardOnly": "Courier delivery is paid by card.",
+    "priceChanged": "The delivery price changed to {fee}. Tap Place order to accept.",
+    "phoneRequired": "Add a phone number so the courier can reach you."
+  },
+  "tracking": {
+    "deliveredBy": "Delivered by {provider}",
+    "courier": "{name} · {vehicle}",
+    "searching": "Finding a courier for your order",
+    "openLive": "Open live tracking",
+    "support": "Support reference {ref}",
+    "proof": "Delivery photo"
+  },
+  "provider": {
+    "uber_direct": "Uber",
+    "doordash_drive": "DoorDash",
+    "partner": "a delivery partner"
+  }
+}

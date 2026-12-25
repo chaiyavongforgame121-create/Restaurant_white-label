@@ -37,9 +37,10 @@ import {
 } from '@/lib/group-api';
 import { CartProvider, useCart } from '@/store/cart';
 import { GroupMenuList, useVisiblePoll } from '../../../_components/group-menu';
+import { companyErrorKey } from '../../../checkout/_components/company-bill-card';
 import { GroupPicker } from '../../../g/[token]/_components/group-picker';
 import { saveLinesFromCart } from '../../../g/[token]/_components/group-lines';
-import { Field, roundsSettled } from '../../../g/[token]/_components/invite-view';
+import { Field, PaidByCompany, roundsSettled } from '../../../g/[token]/_components/invite-view';
 import { GroupPay } from '../../../g/[token]/_components/group-pay';
 import {
   latestPayment,
@@ -118,14 +119,16 @@ function OrganizerBody({
   const tz = group.timezone;
   const time = (iso: string) => bookedTimeLabel(iso, tz, locale);
   const itemName = (id: string) => menu.items.find((i) => i.id === id)?.name ?? menu.combos.find((c) => c.id === id)?.name;
-  const errText = (e: GroupError) =>
-    groupErrorText(tAll, e, { itemName, budget: group.budget_per_person, minimum: group.min_order });
+  const errText = (e: GroupError) => {
+    const companyKey = companyErrorKey(e.code);
+    return companyKey
+      ? tAll(companyKey, { limit: formatMoney(Number(e.detail.limit ?? 0)) })
+      : groupErrorText(tAll, e, { itemName, budget: group.budget_per_person, minimum: group.min_order });
+  };
   // A stored submit code is `code` or `code:<dish or combo id>` (group-orders submitRound).
   const problemText = (code: string) => {
-    const [refused, target] = code.split(':');
-    // A dish the round can no longer carry (roundMenu): picked before its own rules or the cutoff moved.
-    const key = refused === 'below_min_qty' || refused === 'needs_lead_time' ? 'not_on_group_menu' : submitErrorKey(code);
-    return t('host.problem', { reason: errText({ code: key, detail: target ? { item_id: target } : {} }) });
+    const [name = '', target] = code.split(':');
+    return t('host.problem', { reason: errText({ code: companyErrorKey(name) ? name : submitErrorKey(code), detail: target ? { item_id: target } : {} }) });
   };
 
   // A read that started before the latest write (or read) answered is stale: dropped, so a toggle never flips back.
@@ -291,6 +294,7 @@ function OrganizerBody({
     <div className="container max-w-6xl space-y-5 py-6 pb-40 md:pb-10">
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold">{group.title}</h1>
+        <PaidByCompany group={group} />
         {round && (
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant={STATUS_BADGE[group.status === 'cancelled' ? 'cancelled' : round.status]}>
@@ -396,7 +400,8 @@ function OrganizerBody({
                 payLine={payLineOf(p)}
                 editable={editable}
                 busy={busy}
-                onPaid={() => act('set_paid', { participant_id: p.id, paid: !p.paid_at })}
+                // Nobody of a company's group owes the Organizer anything.
+                onPaid={group.company_name ? undefined : () => act('set_paid', { participant_id: p.id, paid: !p.paid_at })}
                 onPickFor={() => setPickFor(p)}
                 onLink={async () => {
                   const result = await act('personal_link', { participant_id: p.id });
@@ -532,7 +537,7 @@ function RosterCard({
   payLine: string | null;
   editable: boolean;
   busy: boolean;
-  onPaid: () => void;
+  onPaid?: () => void;
   onPickFor: () => void;
   onLink: () => void;
   onRemove: () => void;
@@ -562,6 +567,8 @@ function RosterCard({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {person.paid_via === 'card' ? (
           <Badge variant="success">{t('host.paidByCard')}</Badge>
+        ) : !onPaid ? (
+          <span />
         ) : (
           <label className="inline-flex min-h-touch items-center gap-2 text-sm">
             <input type="checkbox" checked={!!person.paid_at} disabled={busy} onChange={onPaid} className="h-4 w-4 accent-primary" />

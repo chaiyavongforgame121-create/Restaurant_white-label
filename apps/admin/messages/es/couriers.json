@@ -1,0 +1,121 @@
+{
+  "card": {
+    "title": "Repartidores externos",
+    "hint": "Reserva repartidores de Uber Direct o Nash para pedidos a domicilio. Tu propia cuenta los paga.",
+    "locked": "Los repartidores externos no están activados para este restaurante."
+  },
+  "mode": {
+    "off": "Desactivado",
+    "own_first": "Primero mis repartidores",
+    "own_firstHint": "Si ningún repartidor acepta en {minutes} min, se reserva uno externo.",
+    "courier_only": "Solo repartidores externos",
+    "courier_onlyHint": "El cliente paga el precio real del repartidor al pagar. Solo tarjeta.",
+    "manual": "El personal reserva a mano",
+    "manualHint": "Aparece el botón Reservar repartidor en Entregas en curso."
+  },
+  "fallback": {
+    "label": "Esperar a mis repartidores (minutos)"
+  },
+  "fee": {
+    "adjustLabel": "Sumar o restar al precio del repartidor ({symbol})",
+    "adjustHint": "Usa un signo menos para pagar parte del envío por el cliente.",
+    "capLabel": "Máximo que paga el cliente ({symbol}, vacío = sin límite)",
+    "example": "Precio del repartidor {price} → el cliente paga {customer}, tú pagas {store}.",
+    "exampleKeep": "Precio del repartidor {price} → el cliente paga {customer}, tú te quedas con {store}."
+  },
+  "provider": {
+    "label": "Qué repartidor",
+    "cheapest": "El más barato que llega a tiempo",
+    "uber_direct": "Uber Direct",
+    "nash": "Nash",
+    "doordash_drive": "DoorDash Drive (demo)",
+    "stub": "Repartidor de prueba"
+  },
+  "pickup": {
+    "phone": "Teléfono de recogida para repartidores",
+    "phoneHint": "Con código de país, p. ej. +1 555 123 4567. Obligatorio.",
+    "notes": "Notas de recogida para repartidores"
+  },
+  "connections": {
+    "title": "Cuentas de repartidores",
+    "hint": "Se comparten entre todas las sucursales de {restaurant}. Solo el dueño puede conectarlas.",
+    "connect": "Conectar",
+    "connected": "Conectada · probada {when}",
+    "failing": "No funciona: {error}",
+    "retest": "Probar de nuevo",
+    "disconnect": "Desconectar",
+    "disconnectConfirm": "¿Desconectar {provider}?",
+    "notConnected": "Sin conectar",
+    "change": "Cambiar datos",
+    "disconnectBody": "No se podrán reservar repartidores con esta cuenta hasta que la conectes de nuevo con todos sus datos.",
+    "webhookHint": "Opcional: así las novedades llegan al instante y no un minuto después. Luego agrega la clave de firma en Cambiar datos.",
+    "loadFailed": "No se pudieron cargar las cuentas de repartidores. Recarga la página."
+  },
+  "connect": {
+    "title": "Conectar {provider}",
+    "customerId": "ID de cliente",
+    "clientId": "ID de cliente de la app",
+    "clientSecret": "Secreto de la app",
+    "apiKey": "Clave de API",
+    "orgId": "ID de organización (opcional)",
+    "webhookSecret": "Clave de firma del webhook (opcional)",
+    "webhookUrl": "Pega esta dirección de webhook en tu panel de {provider}:",
+    "copy": "Copiar",
+    "terms": "Autorizo a FavorNoms a pedir entregas con mi cuenta de {provider}, y mi cuenta las paga. (Términos provisionales)",
+    "testAndSave": "Probar y guardar",
+    "testing": "Probando…",
+    "enterAll": "Escribe todos los datos otra vez, también los que no cambian.",
+    "secretNote": "Probamos estos datos ahora, los guardamos cifrados y no los volvemos a mostrar.",
+    "webhookLater": "Cuando la cuenta esté conectada, mostrará la dirección de webhook para tu panel de {provider}. Entonces podrás agregar la clave de firma.",
+    "copied": "Copiado",
+    "copyFailed": "No se pudo copiar. Selecciona la dirección y cópiala."
+  },
+  "errors": {
+    "credentials_rejected": "{provider} no aceptó estos datos. Revísalos e inténtalo de nuevo.",
+    "provider_unreachable": "No se pudo contactar con {provider}. Inténtalo en un minuto.",
+    "owner_only": "Solo el dueño puede cambiar las cuentas de repartidores.",
+    "phone_required": "Agrega primero un teléfono de recogida.",
+    "no_connection": "Conecta primero una cuenta de repartidores.",
+    "courier_unavailable": "Ningún repartidor puede tomar esta entrega ahora.",
+    "rider_assigned": "Un repartidor ya tiene esta entrega.",
+    "courier_active": "Ya hay un repartidor reservado para esta entrega.",
+    "courier_jobs_active": "Aún hay repartidores en entregas con esta cuenta. Inténtalo cuando terminen.",
+    "demo_off": "Esta cuenta de prueba está desactivada o sin configurar en el servidor.",
+    "delivery_closed": "Esta entrega ya cambió. Revisa su estado e inténtalo de nuevo.",
+    "courier_picked_up": "El repartidor ya tiene la comida, así que no se puede cancelar.",
+    "worker_not_configured": "La reserva de repartidores aún no está activada en esta plataforma."
+  },
+  "board": {
+    "searching": "Buscando repartidor de {provider}",
+    "courier": "{name} · {vehicle}",
+    "pickupEta": "Recogida {time}",
+    "book": "Reservar repartidor",
+    "cancel": "Cancelar repartidor",
+    "cancelConfirm": "¿Cancelar el repartidor? {provider} puede cobrar una tarifa porque ya va en camino.",
+    "rebook": "Reservar otra vez",
+    "useOwn": "Usar nuestros repartidores",
+    "track": "Abrir seguimiento",
+    "ref": "Ref. {ref}",
+    "failed": "El repartidor no pudo terminar esta entrega.",
+    "failedAfterPickup": "La comida ya se recogió. Rehazla y envíala otra vez, o reembolsa al cliente.",
+    "notCardPaid": "Este pedido no está pagado con tarjeta. El repartidor no cobra.",
+    "cancelRequested": "Esperando que {provider} confirme la cancelación"
+  },
+  "kitchen": {
+    "arriving": "Repartidor de {provider} en {minutes} min",
+    "searching": "Buscando repartidor",
+    "here": "El repartidor llegó"
+  },
+  "report": {
+    "title": "Repartidores externos",
+    "deliveries": "Entregas",
+    "customerPaid": "Pagaron los clientes",
+    "courierCost": "Costo de repartidores",
+    "storeNet": "Pagaste (−) o te quedaste (+)",
+    "tips": "Propinas para repartidores",
+    "cancelFees": "Tarifas de cancelación",
+    "failed": "Fallidas o devueltas",
+    "byProvider": "Por empresa",
+    "avgMinutes": "Minutos promedio"
+  }
+}

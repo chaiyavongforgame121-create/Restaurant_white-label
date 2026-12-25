@@ -66,6 +66,9 @@ export interface SalesReport extends SectionWindow {
     /** The restaurant's own charge on catering events. Missing until 20261223150000 is applied. */
     service_charges?: number;
     tips: number;
+    /** Paid with a gift card or meal credit, so left out of gross_receipts. Missing until 20261223160000 is applied. */
+    gift_cards?: number;
+    meal_credits?: number;
     /** sum(orders.total): tax, fees and tips included. What the old KPI called Revenue. */
     gross_receipts: number;
     avg_order_value: number;
@@ -273,6 +276,26 @@ export interface LinksReport extends Partial<SectionWindow> {
   })[];
 }
 
+/** get_branch_courier_report (20261224110000): outside couriers, by the day they were booked. Dollars. */
+export interface CourierReport {
+  totals: {
+    /** Each delivery once; the counts below are of courier jobs. */
+    deliveries: number;
+    delivered: number;
+    failed: number;
+    cancelled: number;
+    customer_paid: number;
+    /** Cancel fees included. */
+    courier_cost: number;
+    cancel_fees: number;
+    tips: number;
+    /** customer_paid less courier_cost. */
+    store_net: number;
+  };
+  /** Most delivered first. */
+  by_provider: { provider: string; delivered: number; courier_cost: number; avg_minutes: number }[];
+}
+
 /** get_item_favorite_counts (20261218100000): customers who have the dish saved now. */
 export interface FavoriteCount {
   menu_item_id: string;
@@ -289,6 +312,8 @@ export interface ReportSections {
   payments: SectionResult<PaymentsReport>;
   links: SectionResult<LinksReport>;
   favorites: SectionResult<FavoriteCount[]>;
+  /** Null when the branch has no outside couriers: not asked, and no section. */
+  couriers: SectionResult<CourierReport> | null;
 }
 
 /**
@@ -335,8 +360,9 @@ export async function getReportSections(
   // not deliver is not asked at all. `{ data: null, error: null }` is the shape a quiet
   // section already has, so nothing downstream reads it as a failure.
   includeDelivery = true,
+  includeCouriers = false,
 ): Promise<ReportSections> {
-  const [sales, orders, menu, delivery, customers, payments, links, favorites] = await Promise.all([
+  const [sales, orders, menu, delivery, customers, payments, links, favorites, couriers] = await Promise.all([
     callSection<SalesReport>(supabase, 'get_branch_sales_report', branchId, range),
     callSection<OrdersReport>(supabase, 'get_branch_orders_report', branchId, range),
     callSection<MenuReport>(supabase, 'get_branch_menu_report', branchId, range),
@@ -347,6 +373,7 @@ export async function getReportSections(
     callSection<PaymentsReport>(supabase, 'get_branch_payments_report', branchId, range),
     callSection<LinksReport>(supabase, 'get_branch_links_report', branchId, range),
     callSection<FavoriteCount[]>(supabase, 'get_item_favorite_counts', branchId, null),
+    includeCouriers ? callSection<CourierReport>(supabase, 'get_branch_courier_report', branchId, range) : null,
   ]);
-  return { sales, orders, menu, delivery, customers, payments, links, favorites };
+  return { sales, orders, menu, delivery, customers, payments, links, favorites, couriers };
 }

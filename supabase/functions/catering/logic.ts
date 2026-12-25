@@ -219,6 +219,18 @@ export function readSave(body: Record<string, unknown>): { save: SaveIn } | Refu
   };
 }
 
+/** `accept`'s `bill_to`: the company account that pays, or null when the customer pays. */
+export interface BillTo {
+  accountId: string;
+  /** null: the member's own department. */
+  departmentId: string | null;
+}
+export function readBillTo(raw: unknown): { billTo: BillTo | null } | Refused {
+  if (raw == null) return { billTo: null };
+  if (!isObject(raw) || !isUuid(raw.account_id) || (raw.department_id != null && !isUuid(raw.department_id))) return bad('bill_to');
+  return { billTo: { accountId: raw.account_id, departmentId: raw.department_id ?? null } };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Lines and totals
 
@@ -381,16 +393,20 @@ export interface AcceptContext {
   cash_allowed: boolean;
 }
 
-/** How an accepted quote is paid. No installments = at the event, where the branch must take cash for scheduled orders. */
+/**
+ * How an accepted quote is paid. No installments = at the event, where the branch must take cash for scheduled orders,
+ * or by a company's invoice (`billed`), which needs neither cash nor a payment policy.
+ */
 export function acceptPlan(
   ctx: AcceptContext,
   tip: unknown,
   agree: unknown,
   nowMs: number,
+  billed = false,
 ): { tip: number; installments: PlannedInstallment[]; schedule: { policy: Record<string, unknown> } } | Refused {
   if (!isMoney(tip, tipLimit(ctx.totals.subtotal))) return { refusal: { error: 'bad_tip' } };
   const s = ctx.settings;
-  const installments = cateringInstallments({
+  const installments = billed ? [] : cateringInstallments({
     totalCents: roundHalfUp(ctx.totals.total * 100) + roundHalfUp(tip * 100),
     depositPercent: s.deposit_percent,
     balanceDays: s.balance_days,
@@ -399,7 +415,7 @@ export function acceptPlan(
     cardReady: ctx.card_ready,
     autoCard: ctx.saved_cards,
   });
-  if (installments.length === 0 && !ctx.cash_allowed) return { refusal: { error: 'payment_unavailable' } };
+  if (!billed && installments.length === 0 && !ctx.cash_allowed) return { refusal: { error: 'payment_unavailable' } };
   if (installments.length > 0 && agree !== true) return { refusal: { error: 'policy_not_agreed' } };
   return {
     // 0.1 + 0.2 is in cents here, but not to catering_accept's exact numeric check.

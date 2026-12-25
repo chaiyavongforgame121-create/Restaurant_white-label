@@ -47,16 +47,18 @@ export interface CateringContext {
 }
 
 export type BoardStatus =
-  | 'inquiry' | 'quoted' | 'accepted' | 'deposit_paid' | 'balance_due' | 'paid' | 'confirmed' | 'completed' | 'cancelled' | 'closed';
+  | 'inquiry' | 'quoted' | 'accepted' | 'payment_due' | 'deposit_paid' | 'balance_due' | 'paid' | 'billed' | 'confirmed' | 'completed' | 'cancelled' | 'closed';
 
 /** The status chip's colour; the words always carry it too. */
 export const STATUS_BADGE: Record<BoardStatus, 'info' | 'warning' | 'success' | 'muted'> = {
   inquiry: 'info',
   quoted: 'warning',
   accepted: 'warning',
+  payment_due: 'warning',
   deposit_paid: 'success',
   balance_due: 'warning',
   paid: 'success',
+  billed: 'success',
   confirmed: 'success',
   completed: 'muted',
   cancelled: 'muted',
@@ -103,6 +105,10 @@ export interface CateringQuote {
     other_paid_cents: number;
     done_at?: string | null;
   } | null;
+  /** The suggestion is still to be settled. These two are missing until 20261223160000 is applied. */
+  refund_open?: boolean;
+  /** What went back to the cards that paid, or is on its way there. */
+  refunded_cents?: number;
   /** Null while the restaurant has not sent a quote yet. */
   version: { version: number; lines: QuoteLine[]; totals: QuoteTotals; message: string | null; sent_at: string } | null;
   /** Sent ones only, oldest first. */

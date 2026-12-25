@@ -40,7 +40,8 @@
       "depositUnpaid": "El pago para reservar este evento no llegó a tiempo, así que el pedido se canceló.",
       "groupReopened": "El organizador reabrió el pedido en grupo para hacer cambios, así que este pedido se canceló.",
       "groupPayment": "No se completaron todos los pagos de este pedido en grupo, así que se canceló.",
-      "groupCancelled": "Este pedido en grupo se canceló antes de llegar a la cocina."
+      "groupCancelled": "Este pedido en grupo se canceló antes de llegar a la cocina.",
+      "companyBillFailed": "No se pudo cargar el pedido a la cuenta de la empresa, así que se canceló."
     }
   },
   "driver": {

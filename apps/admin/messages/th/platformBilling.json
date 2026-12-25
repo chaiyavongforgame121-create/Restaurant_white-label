@@ -137,7 +137,9 @@
       "title": "สวิตช์ฟีเจอร์",
       "description": "เปิดหรือปิดฟีเจอร์ของแพลตฟอร์มสำหรับทุกร้าน",
       "combos": "คอมโบ",
-      "giftCards": "บัตรของขวัญ"
+      "giftCards": "บัตรของขวัญ",
+      "posOrderPush": "ส่งออเดอร์เข้า POS (Square)",
+      "doordashDrive": "DoorDash Drive ทดลอง (sandbox)"
     },
     "save": "บันทึกการตั้งค่าแพลตฟอร์ม",
     "saved": "บันทึกแล้ว ✓",

@@ -23,9 +23,21 @@ describe('sw.js: pages that are never written down', () => {
       '/r/hamburger/account/addresses',
       '/r/hamburger/checkout',
       '/r/hamburger/sign-in',
+      '/r/hamburger/invoice/abc123',
+      '/r/hamburger/g/abc123',
+      '/r/hamburger/group/new',
+      '/r/hamburger/pay/abc123',
+      '/r/hamburger/catering/q1',
+      '/r/hamburger/meal-plans',
       '/r/demo-favornoms/brooklyn/orders/A-12',
       '/r/demo-favornoms/brooklyn/account',
       '/r/demo-favornoms/brooklyn/checkout',
+      '/r/demo-favornoms/brooklyn/invoice/abc123',
+      '/r/demo-favornoms/brooklyn/g/abc123',
+      '/r/demo-favornoms/brooklyn/group/g1',
+      '/r/demo-favornoms/brooklyn/pay/abc123',
+      '/r/demo-favornoms/brooklyn/catering',
+      '/r/demo-favornoms/brooklyn/meal-plans/p1',
       '/account',
       '/auth/callback',
     ]) {
@@ -41,6 +53,9 @@ describe('sw.js: pages that are never written down', () => {
       '/r/demo-favornoms/brooklyn/cart',
       '/r/orders',
       '/r/orders/cart',
+      // A store whose web address or slug only starts like one of the pages.
+      '/r/hamburger/grill',
+      '/r/hamburger/payday',
       '/r/account/brooklyn',
       '/',
     ]) {
@@ -54,6 +69,9 @@ describe('sw.js: the storefront a path belongs to', () => {
     expect(root('/r/hamburger')).toBe('/r/hamburger');
     expect(root('/r/hamburger/cart')).toBe('/r/hamburger');
     expect(root('/r/hamburger/orders/A-12/receipt')).toBe('/r/hamburger');
+    for (const page of ['invoice/abc123', 'g/abc123', 'group/g1', 'pay/abc123', 'catering/q1', 'meal-plans/p1']) {
+      expect(root(`/r/hamburger/${page}`), page).toBe('/r/hamburger');
+    }
     expect(root('/r/hamburger/manifest.webmanifest')).toBe('/r/hamburger');
     expect(root('/r/hamburger/app-icon/192')).toBe('/r/hamburger');
     expect(root('/r/hamburger/app-icon/favicon-32')).toBe('/r/hamburger');

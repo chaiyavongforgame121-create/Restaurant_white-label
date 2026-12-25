@@ -498,7 +498,8 @@ function PosInner({
     const iso = soldOutUntil[itemId];
     if (!mounted || !iso) return t('menu.soldOut');
     const at = new Date(iso);
-    if (!Number.isFinite(at.getTime())) return t('menu.soldOut');
+    // More than a year ahead no end was given (a dish sold out in Square).
+    if (!Number.isFinite(at.getTime()) || at.getTime() - Date.now() > 366 * 86_400_000) return t('menu.soldOut');
     const far = at.getTime() - Date.now() > 20 * 60 * 60 * 1000;
     return t('menu.soldOutUntil', { time: (far ? untilFormat.later : untilFormat.today).format(at) });
   };

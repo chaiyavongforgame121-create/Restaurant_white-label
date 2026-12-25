@@ -35,7 +35,8 @@
   "paymentMethod": {
     "cash": "เงินสด",
     "card": "บัตร",
-    "transfer": "โอนผ่าน QR"
+    "transfer": "โอนผ่าน QR",
+    "invoice": "ใบแจ้งหนี้บริษัท"
   },
   "filters": {
     "saved": "ที่บันทึกไว้:",

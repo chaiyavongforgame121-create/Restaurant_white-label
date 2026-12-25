@@ -286,6 +286,9 @@ export interface SubmitClaim {
     organizer_name: string;
     contact_phone: string;
     notes: string | null;
+    /** The company that pays for the whole group; null or absent: its people do. */
+    corporate_account_id?: string | null;
+    corporate_department_id?: string | null;
   };
   lines: Array<{
     menu_item_id: string | null;
@@ -307,7 +310,8 @@ const recipientName = (name: string) => [...String(name ?? '').trim()].slice(0, 
  * phone), the round's time is the order's, dishes and combos split, every line tagged with its
  * person. The pickup person is not sent as customer_name (place-order would write it onto the
  * Organizer's record); the ticket shows it from the group. No promo, reward, gift card or tip.
- * A card claim (money §19.3) adds payment_plan 'split' and the group tip (place-order v12.3).
+ * A card claim (money §19.3) adds payment_plan 'split' and the group tip (place-order v12.3). A company's
+ * group adds `corporate` (v12.5), which is billed the whole total.
  */
 export function placeOrderBody(claim: SubmitClaim, split?: { tipPercent: number }): Record<string, unknown> {
   const g = claim.group;
@@ -342,7 +346,27 @@ export function placeOrderBody(claim: SubmitClaim, split?: { tipPercent: number 
     group_round_id: claim.round.id,
     acting_user_id: g.organizer_user_id,
     ...(split && claim.payment_method === 'card' ? { payment_plan: 'split', group_tip_percent: split.tipPercent } : {}),
+    ...(g.corporate_account_id
+      ? { corporate: { account_id: g.corporate_account_id, department_id: g.corporate_department_id ?? null, kind: 'group' } }
+      : {}),
   };
+}
+
+/** place-order's refusal as the round keeps it (submit_error): `code`, or `code:<dish or combo id>`. */
+export function submitCode(status: number, answer: Record<string, unknown>): string {
+  if (typeof answer.error !== 'string') return `http_${status}`;
+  // The company switch, turned off since the group was made: without its name it reads as group ordering being off.
+  if (answer.error === 'feature_not_entitled' && answer.feature === 'corporate') return 'corporate_off';
+  const target = answer.item_id ?? answer.combo_id;
+  return typeof target === 'string' ? `${answer.error}:${target}` : answer.error;
+}
+
+/**
+ * Why a placed order did not finish its round, from finish_group_round_submit's answer; null when the order
+ * stands: sent, already being cooked, or the call was lost (the next claim finds the order).
+ */
+export function finishFailure(state: string | null): string | null {
+  return state === null || state === 'submitted' || state === 'already_in_kitchen' ? null : state;
 }
 
 // ---------------------------------------------------------------------------------------------

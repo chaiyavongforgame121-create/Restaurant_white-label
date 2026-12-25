@@ -294,6 +294,28 @@ describe('planTooLarge', () => {
     expect(planTooLarge(plan(200))).toBe(false);
     expect(planTooLarge(plan(201))).toBe(true);
   });
+
+  it('keeps the keys of a POS draft, and one key is one group', () => {
+    const items = [
+      { key: 'sq:item:A', groups: [group('L1'), group('L1')] },
+      { key: 'sq:item:B', groups: [group('L1'), group('L2', { name: 'L1', options: group('L1').options.map((o) => ({ ...o, key: `${o.key}b` })) })] },
+      { key: 'sq:item:C', accepted: false, groups: [group('L3')] },
+    ];
+    const pos = buildImportPlan({ ...draftOf(items), keepKeys: true });
+    expect(pos.items.map((i) => [i.key, i.group_keys])).toEqual([
+      ['sq:item:A', ['L1']],
+      ['sq:item:B', ['L1', 'L2']],
+    ]);
+    // Alike today, but Square may change one of them tomorrow.
+    expect(pos.groups.map((g) => [g.key, g.options.map((o) => o.key)])).toEqual([
+      ['L1', ['L1o1', 'L1o2']],
+      ['L2', ['L1o1b', 'L1o2b']],
+    ]);
+
+    const ai = buildImportPlan(draftOf(items.slice(1, 2)));
+    expect(ai.groups.map((g) => g.key)).toEqual(['g1', 'g2']);
+    expect(ai.items[0]).not.toHaveProperty('key');
+  });
 });
 
 describe('dropBadRules', () => {

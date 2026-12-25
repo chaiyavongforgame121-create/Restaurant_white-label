@@ -1,6 +1,6 @@
 // Run with an isolated config (an in-repo deno run writes `workspaces` into package.json):
-//   deno test --config <scratch>/deno.json supabase/functions/catering/catering.test.ts
-// No permissions, no network: logic.ts is pure.
+//   deno test --allow-env --allow-read --config <scratch>/deno.json supabase/functions/catering/catering.test.ts
+// No network: logic.ts is pure, and the last tests run the real handler against a fake database.
 import { SCHEDULE_CONSENT_VERSION } from '../_shared/payment-policy.ts';
 import type { CoreGroup } from '../_shared/order-pricing.ts';
 import {
@@ -16,6 +16,7 @@ import {
   priceMenuLine,
   priceRequestLines,
   priceStaffLines,
+  readBillTo,
   readRequest,
   readSave,
   statusOf,
@@ -284,6 +285,21 @@ Deno.test('accept: a tip of 0 to 30% of the food, in cents', () => {
   for (const tip of [67.51, -1, 1.005, '20', null, Number.NaN, Infinity]) same(refusalOf(acceptPlan(ACCEPT, tip, true, NOW)), { error: 'bad_tip' }, String(tip));
 });
 
+Deno.test('accept: whom to bill', () => {
+  for (const none of [undefined, null]) same(readBillTo(none), { billTo: null });
+  same(readBillTo({ account_id: id(60) }), { billTo: { accountId: id(60), departmentId: null } });
+  same(readBillTo({ account_id: id(60), department_id: id(61), member_id: id(62) }), { billTo: { accountId: id(60), departmentId: id(61) } });
+  for (const raw of ['', false, id(60), [], {}, { account_id: 'x' }, { account_id: null }, { account_id: id(60), department_id: 'x' }]) {
+    same(refusalOf(readBillTo(raw)), { error: 'bad_request', field: 'bill_to' }, JSON.stringify(raw));
+  }
+});
+
+Deno.test('accept: a company is billed whole, with no policy to agree to, and its tip is still checked', () => {
+  const billed = (over: Partial<AcceptContext>, tip: unknown) => acceptPlan({ ...ACCEPT, ...over }, tip, undefined, NOW, true);
+  for (const over of [{}, { card_ready: false, cash_allowed: false }]) has(billed(over, 20), { tip: 20, installments: [] });
+  same(refusalOf(billed({}, 67.51)), { error: 'bad_tip' });
+});
+
 Deno.test('a pay link near the event', () => {
   const at = (hours: number) => NOW + hours * HOUR;
   for (const kind of ['deposit', 'charge']) {
@@ -309,4 +325,86 @@ Deno.test('database refusals and their status', () => {
   same(dbRefusal({ code: 'PGRST301', message: 'JWT expired' }), { error: 'not_signed_in' });
   same(dbRefusal({ code: '42501', message: 'permission denied for function catering_request_context' }), { error: 'not_signed_in' });
   same(dbRefusal({ code: '23505', message: 'duplicate key' }), { error: 'server_error' });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The handler, for what only index.ts decides: what an accept sends to the database.
+
+type Json = Record<string, unknown>;
+type Reply = { data: unknown } | { raise: string; details?: string };
+/** Each test runs an accept against these answers; a call with none fails it. */
+async function acceptWith(body: Json, answers: Record<string, Reply>) {
+  const calls: Record<string, Json> = {};
+  const { fetch, console: { error } } = globalThis;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const name = new URL(req.url).pathname.replace('/rest/v1/rpc/', '');
+    calls[name] = { as: req.headers.get('authorization'), ...(await req.json()) };
+    const a = answers[name];
+    if (!a) throw new Error(`unexpected call ${name}`);
+    const [status, out] = 'raise' in a ? [400, { code: 'P0001', message: a.raise, details: a.details ?? null, hint: null }] : [200, a.data];
+    return new Response(JSON.stringify(out), { status, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  console.error = () => {};
+  try {
+    const res = await (await handler())(new Request('http://fake.localhost/catering', {
+      method: 'POST', headers: { authorization: 'Bearer a.b.c' }, body: JSON.stringify({ action: 'accept', quote_id: id(40), version: 2, ...body }),
+    }));
+    return { answer: [res.status, await res.json()], calls };
+  } finally {
+    globalThis.fetch = fetch;
+    console.error = error;
+  }
+}
+let served: ((req: Request) => Promise<Response>) | undefined;
+async function handler() {
+  if (!served) {
+    Object.defineProperty(Deno, 'serve', { value: (h: typeof served) => void (served = h) });
+    Deno.env.set('SUPABASE_URL', 'http://fake.localhost');
+    Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
+    Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
+    await import('./index.ts');
+  }
+  return served!;
+}
+const BILL_TO = { account_id: id(60) };
+const COMPANY = { account: { id: id(60), name: 'Acme' }, member: { id: id(62) }, department: { id: id(61) }, credit_left: 1 };
+const BOOKED = { data: { order_id: id(70), order_number: '1042', installment_id: null } };
+const atEvent = { data: { ...ACCEPT, card_ready: false } };
+
+Deno.test('accept without bill_to: the same request as before companies', async () => {
+  const { answer, calls } = await acceptWith({ tip: 5 }, { catering_accept_context: atEvent, catering_accept: BOOKED });
+  same(answer, [200, { order_number: '1042', pay_path: null }]);
+  same(Object.keys(calls), ['catering_accept_context', 'catering_accept']);
+  has(calls.catering_accept!, { as: 'Bearer service-key', p_quote_id: id(40), p_user: id(3), p_tip: 5, p_head: { version: 2 }, p_lines: null, p_installments: [] });
+});
+
+Deno.test('accept with bill_to: the company the database confirmed is billed, for the day of the food', async () => {
+  // A branch that takes cards: without the company this quote would ask for a deposit.
+  const { answer, calls } = await acceptWith({ tip: 5, bill_to: BILL_TO }, {
+    catering_accept_context: { data: { ...ACCEPT, cash_allowed: false } }, corporate_order_context: { data: COMPANY }, catering_accept: BOOKED,
+  });
+  same(answer, [200, { order_number: '1042', pay_path: null }]);
+  same(calls.catering_accept_context!.as, 'Bearer a.b.c');
+  same(calls.corporate_order_context, {
+    as: 'Bearer service-key', p_user_id: id(3), p_branch_id: BRANCH, p_account_id: id(60), p_kind: 'catering', p_department_id: null, p_office_id: null,
+    p_service_at: ACCEPT.ready_at,
+  });
+  has(calls.catering_accept!, {
+    p_tip: 5, p_head: { version: 2, corporate: { account_id: id(60), department_id: id(61), member_id: id(62) } }, p_installments: [],
+  });
+});
+
+Deno.test('accept with bill_to: refused by the company, nothing is booked or charged another way', async () => {
+  const context = { catering_accept_context: { data: ACCEPT } };
+  for (const error of ['corporate_off', 'corporate_not_member', 'corporate_role', 'account_blocked', 'department_not_found']) {
+    const { answer, calls } = await acceptWith({ bill_to: BILL_TO }, { ...context, corporate_order_context: { data: { error } } });
+    same([answer, 'catering_accept' in calls], [[409, { error }], false]);
+  }
+  const over = await acceptWith({ bill_to: BILL_TO }, {
+    ...context, corporate_order_context: { data: COMPANY }, catering_accept: { raise: 'corporate_credit_limit', details: '{"left": 200}' },
+  });
+  same(over.answer, [409, { left: 200, error: 'corporate_credit_limit' }]);
+  const bad = await acceptWith({ bill_to: { account_id: 'x' }, agree: true }, {});
+  same([bad.answer, bad.calls], [[400, { error: 'bad_request', field: 'bill_to' }], {}]);
 });

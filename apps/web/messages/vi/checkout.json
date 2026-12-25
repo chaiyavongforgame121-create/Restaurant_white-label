@@ -145,7 +145,8 @@
     "distanceFeeEta": "Cách {distance} · phí giao {fee} · đến trong khoảng {minutes} phút",
     "outOfRangeMax": "Rất tiếc, địa chỉ này nằm ngoài khu vực giao hàng (tối đa {max}).",
     "notSold": "Chi nhánh này không giao hàng. Vui lòng chọn đến lấy.",
-    "pickSuggestion": "Hãy chọn địa chỉ từ gợi ý để xác nhận giao hàng và xem phí chính xác."
+    "pickSuggestion": "Hãy chọn địa chỉ từ gợi ý để xác nhận giao hàng và xem phí chính xác.",
+    "courierNoPrice": "Chưa lấy được phí giao hàng. Nhấn Đặt hàng, bạn sẽ thấy phí trước khi thanh toán."
   },
   "dropoff": {
     "title": "Để đơn hàng ở đâu?",

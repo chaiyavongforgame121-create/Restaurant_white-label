@@ -1,10 +1,16 @@
 // meal-plans: buying a meal plan or credit pack, and paying for it (docs/phase2/wave4-catering-meal-plans.md §7.2).
 //
 // Actions (POST JSON, `action` names one):
-//  - buy   {plan_id, members: [{name, note?}], address_id?, auto_renew?, consent_version?, agree: true}
+//  - buy   {plan_id, members: [{name, note?}], address_id?, auto_renew?, consent_version?, agree: true,
+//          bill_to?: {account_id, department_id?}, request_id?}
 //          201 {subscription_id, pay_path}. pay_path null: pay at the counter, or the link could not be made
 //          (the page then offers `pay`; the worker also sends the link when the payment falls due).
-//          The same purchase again while the first is unpaid: 200 with the first one's id, pay_path null.
+//          The same purchase again while the first is unpaid, or was billed to the company with this same
+//          request_id (a uuid) or in the last 2 minutes: 200 with the first one's id, pay_path null.
+//          With bill_to (wave5-corporate.md §4.3) the company is invoiced for the whole plan, which starts at
+//          once: pay_path null, never auto-renewed. Who may bill it (corporate_not_member, corporate_role,
+//          corporate_off, account_*, department_not_found) and what is left (corporate_department_budget,
+//          corporate_credit_limit, both {left}) refuse with a 409, and nothing is sold.
 //  - pay   {subscription_id}: a fresh link for the open payment. 200 {pay_path}; 409 nothing_due /
 //          card_unavailable, 429 too_many_links.
 //  - renew {subscription_id}: the next term by hand. 201 {pay_path | null}; 409 renewal_open /
@@ -29,12 +35,14 @@
 //    included: pay_context leaves it out), creates the schedule; {installment_id}.
 //  - Both service RPCs set the schedule's subject_id themselves.
 //  installment_mark_sent is 20261223120000_catering's.
+// 20261224120000_corporate_links: corporate_pay_installment(p_installment_id, p_ctx), service role, pays the
+//  installment by company invoice; corporate_order_context is 20261224100000_corporate's.
 //
 // Callers append FUNCTION_REGION_QUERY (@favornoms/database/env).
 // Deploy file list: index.ts, logic.ts, ../_shared/meal-plan-math.ts, ../_shared/order-pricing.ts,
 // ../_shared/payment-policy.ts, ../_shared/stripe-payments.ts, ../_shared/stripe-connect.ts,
-// ../_shared/stripe-stub.ts, ../_shared/entitlements.ts. With --no-verify-jwt (the context RPC judges the
-// JWT). After 20261223130000_meal_plans.
+// ../_shared/stripe-stub.ts, ../_shared/entitlements.ts, ../_shared/corporate-math.ts. With --no-verify-jwt
+// (the context RPC judges the JWT). After 20261224120000_corporate_links.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
@@ -47,9 +55,13 @@ import {
   autoRenewOk,
   type BuyPlan,
   checkMembers,
+  type CompanyContext,
+  companyRefusal,
   MAX_LINKS_PER_HOUR,
+  type Member,
   type PayContext,
   payRefusal,
+  readBillTo,
   type Refusal,
   renewRefusal,
   termInstallments,
@@ -132,6 +144,8 @@ interface Body {
   auto_renew?: unknown;
   consent_version?: unknown;
   agree?: unknown;
+  bill_to?: unknown;
+  request_id?: unknown;
   subscription_id?: unknown;
 }
 
@@ -254,6 +268,11 @@ async function buy(req: Request, body: Body, admin: SupabaseClient): Promise<Res
   if (!isUuid(body.plan_id)) return refuse({ error: 'bad_request', field: 'plan_id' });
   if (body.address_id != null && !isUuid(body.address_id)) return refuse({ error: 'bad_request', field: 'address_id' });
   if (body.agree !== true) return refuse({ error: 'policy_not_agreed' });
+  if (body.request_id != null && !isUuid(body.request_id)) return refuse({ error: 'bad_request', field: 'request_id' });
+  const requestId = (body.request_id as string | null | undefined) ?? null;
+  const bill = readBillTo(body.bill_to);
+  if ('refusal' in bill) return refuse(bill.refusal);
+  const { billTo } = bill;
 
   const { data, error } = await callerClient(req).rpc('meal_plan_buy_context', {
     p_plan_id: body.plan_id,
@@ -267,20 +286,33 @@ async function buy(req: Request, body: Body, admin: SupabaseClient): Promise<Res
   const people = checkMembers(body.members, plan);
   if (!people.ok) return refuse(people.refusal);
   const autoRenew = body.auto_renew === true;
-  if (autoRenew && !autoRenewOk({ plan, savedCards: ctx.saved_cards, cardReady: ctx.card_ready, consentVersion: body.consent_version })) {
+  // A renewal charges a card, and a company has none here.
+  if (autoRenew && (billTo || !autoRenewOk({ plan, savedCards: ctx.saved_cards, cardReady: ctx.card_ready, consentVersion: body.consent_version }))) {
     return refuse({ error: 'auto_renew_unavailable' });
   }
   const delivery = plan.kind !== 'credit_pack' && plan.channel === 'delivery';
   if (delivery && !ctx.address) return refuse({ error: 'address_required' });
 
   // The rate limit fails open, as place-order's: its outage must not stop a sale.
-  const [rate, quoted] = await Promise.all([
+  const [rate, quoted, companyRead] = await Promise.all([
     admin.rpc('check_rate_limit', { p_bucket_key: `meal_plan_buy:${ctx.user_id}`, p_max_count: 10, p_window_seconds: 3600 }),
     delivery
       ? admin.rpc('quote_delivery', { p_branch_id: ctx.branch_id, p_lat: ctx.address!.lat, p_lng: ctx.address!.lng })
       : Promise.resolve({ data: null, error: null }),
+    billTo
+      ? admin.rpc('corporate_order_context', {
+        p_user_id: ctx.user_id,
+        p_branch_id: ctx.branch_id,
+        p_account_id: billTo.accountId,
+        p_kind: 'meal_plan',
+        p_department_id: billTo.departmentId,
+      })
+      : Promise.resolve({ data: null, error: null }),
   ]);
   if ((rate.data as { allowed?: boolean } | null)?.allowed === false) return refuse({ error: 'too_many_requests', retry_after_seconds: 3600 });
+  if (companyRead.error) return refuse(dbRefusal(companyRead.error, 'corporate_order_context'));
+  const company = companyRead.data as CompanyContext | null;
+  if (company?.error !== undefined) return refuse({ error: company.error });
   let deliveryFee = 0;
   if (delivery) {
     if (quoted.error) return refuse(dbRefusal(quoted.error, 'quote_delivery'));
@@ -296,22 +328,51 @@ async function buy(req: Request, body: Body, admin: SupabaseClient): Promise<Res
   const term = termAmounts(plan, people.members.length, Number(ctx.tax_rate ?? 0), deliveryFee);
   const lengthMs = plan.kind === 'credit_pack' ? null : termLengthMs(plan, term.days, ctx.today, ctx.timezone, nowMs);
   if (plan.kind !== 'credit_pack' && lengthMs === null) return refuse({ error: 'plan_unavailable' });
+  const address = delivery ? ctx.address : null;
+  const repeat = async () =>
+    company &&
+    (await billedBefore(admin, ctx.user_id, requestId) ??
+      await billedJustNow(admin, { company, planId: plan.id, total: term.total, members: people.members, address: address?.address ?? null }));
+  if (company) {
+    // Before the budgets: the first purchase may have used them up.
+    const billed = await repeat();
+    if (billed) return billed;
+    const refusal = companyRefusal(company, term.total);
+    if (refusal) return refuse(refusal);
+  }
 
   const created = await admin.rpc('meal_plan_create_subscription', {
     p_user: ctx.user_id,
     p_customer: ctx.customer_id,
     p_plan_id: plan.id,
     p_members: people.members,
-    p_address: delivery ? ctx.address : null,
+    p_address: address,
     p_delivery_fee: deliveryFee,
     p_term: term,
     p_auto_renew: autoRenew,
     p_consent: autoRenew ? body.consent_version : null,
-    p_schedule: scheduleOf(ctx.branch_id, ctx.user_id, nowMs),
-    p_installments: termInstallments({ total: term.total, cardReady: ctx.card_ready, renewAfterMs: autoRenew ? lengthMs : null, nowMs }),
+    p_schedule: scheduleOf(ctx.branch_id, ctx.user_id, nowMs, requestId),
+    // For a company due in 7 days, as at the counter: in an hour the worker would send this person the bill.
+    p_installments: termInstallments({ total: term.total, cardReady: ctx.card_ready && !company, renewAfterMs: autoRenew ? lengthMs : null, nowMs }),
   });
   if (created.error) return refuse(dbRefusal(created.error, 'meal_plan_create_subscription'));
   const { subscription_id, installment_id, existing } = created.data as { subscription_id: string; installment_id: string; existing: boolean };
+  if (billTo && company) {
+    // Two taps at once: the other's plan may have been billed after the first look. Create takes turns, so by now
+    // an identical plan it did not find unpaid shows its charge.
+    const billed = existing ? null : await repeat();
+    if (billed) {
+      await callOff(req, subscription_id);
+      return billed;
+    }
+    const refusal = await billCompany(req, admin, subscription_id, installment_id, existing, {
+      account_id: billTo.accountId,
+      branch_id: ctx.branch_id,
+      department_id: company.department.id,
+      member_id: company.member.id,
+    });
+    return refusal ? refuse(refusal) : json(existing ? 200 : 201, { subscription_id, pay_path: null });
+  }
   // No fresh link: it would cancel the one the customer may be paying on in another tab. Their plan's page has `pay`.
   if (existing) return json(200, { subscription_id, pay_path: null });
   const pay_path = await firstLink(admin, ctx.card_ready, {
@@ -323,13 +384,84 @@ async function buy(req: Request, body: Body, admin: SupabaseClient): Promise<Res
   return json(201, { subscription_id, pay_path });
 }
 
-function scheduleOf(branchId: string, userId: string, nowMs: number) {
+/**
+ * The answer when the company already pays for the plan this very request bought, or null. Its answer was lost on
+ * the way and the page sent it again: the plan is no longer unpaid, so meal_plan_create_subscription would sell,
+ * and bill, a second one.
+ */
+async function billedBefore(admin: SupabaseClient, userId: string, requestId: string | null): Promise<Response | null> {
+  if (!requestId) return null;
+  const { data, error } = await admin.from('payment_schedules')
+    .select('subject_id')
+    .eq('subject', 'meal_plan_subscription')
+    .eq('payer_user_id', userId)
+    .eq('status', 'completed')
+    .eq('policy->>request_id', requestId)
+    .limit(1);
+  if (error) return refuse(dbRefusal(error, 'earlier company purchase'));
+  return data[0] ? json(200, { subscription_id: data[0].subject_id, pay_path: null }) : null;
+}
+
+const REPEAT_MS = 120_000;
+
+/**
+ * As billedBefore, for the same purchase under another request id: the page was loaded again, or is open twice.
+ * shortcut: a second plan just like the first waits 2 minutes, and one sent from a new page after that is sold.
+ */
+async function billedJustNow(
+  admin: SupabaseClient,
+  i: { company: { member: { id: string }; department: { id: string } }; planId: string; total: number; members: Member[]; address: unknown },
+): Promise<Response | null> {
+  const { data, error } = await admin.from('corporate_charges')
+    .select('meal_plan_subscriptions!inner(id, delivery_address, meal_plan_members(name, note, position))')
+    .eq('kind', 'meal_plan')
+    .eq('member_id', i.company.member.id)
+    .eq('department_id', i.company.department.id)
+    .eq('amount', i.total)
+    .gte('created_at', new Date(Date.now() - REPEAT_MS).toISOString())
+    .eq('meal_plan_subscriptions.plan_id', i.planId)
+    .neq('meal_plan_subscriptions.status', 'cancelled');
+  if (error) return refuse(dbRefusal(error, 'recent company purchase'));
+  const rows = data as unknown as { meal_plan_subscriptions: { id: string; delivery_address: unknown; meal_plan_members: (Member & { position: number })[] } }[];
+  // Both addresses come out of a jsonb, so their keys are in one order.
+  const wanted = JSON.stringify([i.address, i.members.map((m) => [m.name, m.note])]);
+  const same = rows.map((r) => r.meal_plan_subscriptions).find((s) =>
+    JSON.stringify([s.delivery_address, s.meal_plan_members.sort((a, b) => a.position - b.position).map((m) => [m.name, m.note])]) === wanted
+  );
+  return same ? json(200, { subscription_id: same.id, pay_path: null }) : null;
+}
+
+/** Calls off a plan just created and never billed, or the person is left with a plan to pay for. */
+async function callOff(req: Request, subscriptionId: string): Promise<void> {
+  const { error } = await callerClient(req).rpc('meal_plan_cancel', { p_subscription_id: subscriptionId, p_mode: 'credit' });
+  // The tick calls it off after 7 days.
+  if (error) console.error('meal-plans: unbilled company purchase left open', subscriptionId, error.message);
+}
+
+/** Puts the plan on the company's next invoice, which starts it. Null when done. */
+async function billCompany(
+  req: Request,
+  admin: SupabaseClient,
+  subscriptionId: string,
+  installmentId: string,
+  existing: boolean,
+  company: { account_id: string; branch_id: string; department_id: string; member_id: string },
+): Promise<Refusal | null> {
+  const { error } = await admin.rpc('corporate_pay_installment', { p_installment_id: installmentId, p_ctx: company });
+  if (!error) return null;
+  // Refused, so nothing was billed. After any other failure it may have been, and cancelling would end a plan the
+  // company pays for.
+  if (error.code === 'P0001' && !existing) await callOff(req, subscriptionId);
+  return dbRefusal(error, 'corporate_pay_installment');
+}
+
+function scheduleOf(branchId: string, userId: string, nowMs: number, requestId: string | null = null) {
   return {
     branch_id: branchId,
     subject: 'meal_plan_subscription',
     feature: 'meal_plans',
     payer_user_id: userId,
-    policy: { disclosed_at: new Date(nowMs).toISOString() },
+    policy: { disclosed_at: new Date(nowMs).toISOString(), ...(requestId ? { request_id: requestId } : {}) },
   };
 }
 

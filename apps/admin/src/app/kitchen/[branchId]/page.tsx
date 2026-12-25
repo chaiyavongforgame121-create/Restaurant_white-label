@@ -1,5 +1,6 @@
 import { listBranchRiders, listKitchenStations } from '@favornoms/database/queries';
-import { hasFeature, parseDistanceUnit } from '@favornoms/shared';
+import { parseDistanceUnit } from '@favornoms/shared';
+import { productionOpen } from '@/app/b/[branchId]/production/_components/production-model';
 import { getBranchAccess } from '@/lib/capabilities';
 import { KitchenView } from './_components/kitchen-view';
 import {
@@ -30,7 +31,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
   const dashboardHref = can('backoffice.access') && can('dashboard.view') ? `/b/${branchId}/dashboard` : null;
   // The production page takes kitchen.access (which the board does) inside the back office.
   const productionHref =
-    can('backoffice.access') && hasFeature(subscription.entitlements, 'group_ordering') ? `/b/${branchId}/production` : null;
+    can('backoffice.access') && productionOpen(subscription.entitlements) ? `/b/${branchId}/production` : null;
 
   const [{ data: branchRow }, { data: orders, error: ordersError }, { data: menu }, { data: soldOut }, riders, menuRead, stationsRead] = await Promise.all([
     // The keys the kitchen lead is read from (kitchenLeadMin: prep time plus Busy extra) ride

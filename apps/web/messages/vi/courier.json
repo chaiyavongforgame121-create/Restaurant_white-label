@@ -1,0 +1,25 @@
+{
+  "checkout": {
+    "deliveredBy": "Giao bởi {provider}",
+    "fee": "Phí giao {fee} · khoảng {minutes} phút",
+    "feeOnly": "Phí giao {fee}",
+    "quoting": "Đang lấy giá giao hàng…",
+    "unavailable": "Hiện không có tài xế giao tới đây. Hãy chọn tự đến lấy hoặc địa chỉ khác.",
+    "cardOnly": "Giao bằng tài xế bên ngoài chỉ trả bằng thẻ.",
+    "priceChanged": "Phí giao đã đổi thành {fee}. Nhấn Đặt hàng để đồng ý.",
+    "phoneRequired": "Thêm số điện thoại để tài xế liên lạc với bạn."
+  },
+  "tracking": {
+    "deliveredBy": "Giao bởi {provider}",
+    "courier": "{name} · {vehicle}",
+    "searching": "Đang tìm tài xế cho đơn của bạn",
+    "openLive": "Mở theo dõi trực tiếp",
+    "support": "Mã hỗ trợ {ref}",
+    "proof": "Ảnh giao hàng"
+  },
+  "provider": {
+    "uber_direct": "Uber",
+    "doordash_drive": "DoorDash",
+    "partner": "đối tác giao hàng"
+  }
+}

@@ -82,7 +82,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
   const failedRead = canHandleDeliveries
     ? supabase
         .from('deliveries')
-        .select('id, order_id, failed_reason, failed_photo_url, orders!inner(order_number, customer_name, customer_phone)')
+        .select('id, order_id, failed_reason, failed_photo_url, courier_job_id, orders!inner(order_number, customer_name, customer_phone)')
         .eq('branch_id', branchId)
         .eq('status', 'failed')
         .limit(20)
@@ -315,6 +315,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       order_id: d.order_id,
       failed_reason: d.failed_reason,
       failed_photo_url: d.failed_photo_url,
+      courier: !!d.courier_job_id,
       order_number: o?.order_number ?? '—',
       customer_name: o?.customer_name ?? null,
       customer_phone: o?.customer_phone ?? null,
@@ -355,7 +356,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
 
       <div className="px-2 lg:px-0">
         <PaymentApprovals branchId={branchId} pending={pendingTransfers} />
-        <DeliveryIssues issues={issues} />
+        <DeliveryIssues branchId={branchId} issues={issues} />
       </div>
 
       <div className="mb-4 px-2 lg:px-0">

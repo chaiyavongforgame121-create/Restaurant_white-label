@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useTranslations } from 'next-intl';
-import { AlertTriangle, ChevronDown, FileText, Image as ImageIcon, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, FileText, Image as ImageIcon, Info, X } from 'lucide-react';
 import { formatMoney, type MenuCategory } from '@favornoms/shared';
 import { Badge, Button, cn, Sheet } from '@favornoms/ui';
 import { stationLabel, type BuiltInStationKey, type KitchenStation } from '@/lib/kitchen-stations';
@@ -43,12 +43,16 @@ function useWide(): boolean {
 /**
  * The review of an AI import (§3.11): edit, accept or reject before anything is written. Phone: one
  * column, a dish's source opens in a sheet. Tablet (md): the selected source stays on the left.
+ *
+ * `source` 'pos': a menu pulled from the store's till (wave5-couriers-pos.md §4.3), which no AI read and
+ * which has no file to show.
  */
 export function AiImportReview({
   draft,
   onChange,
-  units,
-  purged,
+  source = 'ai',
+  units = [],
+  purged = false,
   categories,
   stations,
   currency,
@@ -59,9 +63,10 @@ export function AiImportReview({
 }: {
   draft: ReviewDraft;
   onChange: (next: ReviewDraft) => void;
-  units: UnitRow[];
+  source?: 'ai' | 'pos';
+  units?: UnitRow[];
   /** The job's source files were removed by the sweep. */
-  purged: boolean;
+  purged?: boolean;
   categories: MenuCategory[];
   stations: KitchenStation[];
   /** The branch's currency, for prices on this screen. */
@@ -74,6 +79,8 @@ export function AiImportReview({
 }) {
   const t = useTranslations('menuImport');
   const tMenu = useTranslations('menu');
+  const tPos = useTranslations('pos.import');
+  const pos = source === 'pos';
   const [publish, setPublish] = React.useState(false);
   const [selected, setSelected] = React.useState<number | null>(() => draft.categories[0]?.items[0]?.sourceUnit ?? null);
   const [sheetUnit, setSheetUnit] = React.useState<number | null>(null);
@@ -121,18 +128,26 @@ export function AiImportReview({
           >
             {t('review.acceptAll')}
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-touch"
-            onClick={() => setAll((it) => (isUnsure(it) ? { ...it, accepted: false } : it))}
-          >
-            {t('review.rejectUnsure')}
-          </Button>
+          {!pos && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-touch"
+              onClick={() => setAll((it) => (isUnsure(it) ? { ...it, accepted: false } : it))}
+            >
+              {t('review.rejectUnsure')}
+            </Button>
+          )}
         </div>
+        {pos && (
+          <p className="flex items-start gap-2 rounded-xl bg-info/10 px-4 py-3 text-sm">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+            <span>{tPos('banner')}</span>
+          </p>
+        )}
         <p className="flex items-start gap-2 rounded-xl bg-info/10 px-4 py-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-          <span>{t('review.allergens')}</span>
+          <span>{pos ? tPos('allergens') : t('review.allergens')}</span>
         </p>
         {foreignCurrency(draft.currency) && (
           <p className="flex items-start gap-2 rounded-xl bg-warning/10 px-4 py-3 text-sm">
@@ -145,8 +160,8 @@ export function AiImportReview({
       {dishCount === 0 ? (
         <p className="rounded-xl bg-muted px-4 py-3 text-sm">{t('review.empty')}</p>
       ) : (
-        <div className="md:grid md:grid-cols-5 md:gap-6">
-          {wide && (
+        <div className={cn(!pos && 'md:grid md:grid-cols-5 md:gap-6')}>
+          {wide && !pos && (
             <aside className="md:col-span-2" aria-label={t('review.source')}>
               <div className="sticky top-4">
                 <SourceView unit={unitOf(selected)} purged={purged} inline />
@@ -166,7 +181,7 @@ export function AiImportReview({
                 onCategory={(patch) => setCategory(c.key, patch)}
                 onItem={(itemKey, patch) => setItem(c.key, itemKey, patch)}
                 onFocusItem={(it) => setSelected(it.sourceUnit)}
-                onSource={(it) => showSource(it.sourceUnit)}
+                onSource={pos ? undefined : (it) => showSource(it.sourceUnit)}
               />
             ))}
           </div>
@@ -297,7 +312,8 @@ function CategorySection({
   onCategory: (patch: Partial<DraftCategory>) => void;
   onItem: (itemKey: string, patch: Partial<DraftItem>) => void;
   onFocusItem: (it: DraftItem) => void;
-  onSource: (it: DraftItem) => void;
+  /** Left out when there is no file to look at. */
+  onSource?: (it: DraftItem) => void;
 }) {
   const t = useTranslations('menuImport');
   const headingId = React.useId();
@@ -358,7 +374,7 @@ function CategorySection({
               currency={currency}
               onChange={(patch) => onItem(it.key, patch)}
               onFocus={() => onFocusItem(it)}
-              onSource={() => onSource(it)}
+              onSource={onSource && (() => onSource(it))}
             />
           </li>
         ))}
@@ -388,7 +404,7 @@ function DishCard({
   currency: string;
   onChange: (patch: Partial<DraftItem>) => void;
   onFocus: () => void;
-  onSource: () => void;
+  onSource?: () => void;
 }) {
   const t = useTranslations('menuImport');
   const [price, setPrice] = React.useState(() => priceText(item.price));
@@ -495,14 +511,16 @@ function DishCard({
                 <ChevronDown className={cn('h-4 w-4 transition-transform', showGroups && 'rotate-180')} aria-hidden />
               </button>
             )}
-            <button
-              type="button"
-              onClick={onSource}
-              className="focus-ring inline-flex min-h-touch items-center gap-1 rounded-xl px-2 text-sm font-medium text-muted-foreground"
-            >
-              <ImageIcon className="h-4 w-4" aria-hidden />
-              {t('review.source')}
-            </button>
+            {onSource && (
+              <button
+                type="button"
+                onClick={onSource}
+                className="focus-ring inline-flex min-h-touch items-center gap-1 rounded-xl px-2 text-sm font-medium text-muted-foreground"
+              >
+                <ImageIcon className="h-4 w-4" aria-hidden />
+                {t('review.source')}
+              </button>
+            )}
           </div>
 
           {showGroups && (

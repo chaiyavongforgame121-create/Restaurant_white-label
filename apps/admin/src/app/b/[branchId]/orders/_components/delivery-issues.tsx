@@ -1,11 +1,12 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
-import { Button, Card } from '@favornoms/ui';
+import { Button, Card, buttonVariants } from '@favornoms/ui';
 import { formatPhone } from '@favornoms/shared';
 import { orderErrorKey } from './order-errors';
 
@@ -31,6 +32,8 @@ export interface DeliveryIssue {
   order_id: string;
   failed_reason: string | null;
   failed_photo_url: string | null;
+  /** An outside courier had it: requeue_failed_delivery refuses, Live deliveries books another or takes it back. */
+  courier: boolean;
   order_number: string;
   customer_name: string | null;
   customer_phone: string | null;
@@ -48,8 +51,10 @@ const REASON_LABEL_KEYS: Record<string, string> = {
   'Customer refused the order': 'customerRefused',
 };
 
-export function DeliveryIssues({ issues }: { issues: DeliveryIssue[] }) {
+export function DeliveryIssues({ branchId, issues }: { branchId: string; issues: DeliveryIssue[] }) {
   const t = useTranslations('orders');
+  const tNav = useTranslations('shell.nav');
+  const tCouriers = useTranslations('couriers');
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -124,7 +129,8 @@ export function DeliveryIssues({ issues }: { issues: DeliveryIssue[] }) {
                 {d.customer_phone ? ` · ${formatPhone(d.customer_phone)}` : ''}
               </p>
               <p className="text-xs text-danger">
-                {reasonText(d.failed_reason ?? reasons.get(d.id)?.end_reason)}
+                {/* A courier company's failure stores no reason, and an earlier rider's is not the courier's. */}
+                {d.courier ? tCouriers('board.failed') : reasonText(d.failed_reason ?? reasons.get(d.id)?.end_reason)}
                 {d.failed_photo_url && (
                   <>
                     {' · '}
@@ -140,15 +146,21 @@ export function DeliveryIssues({ issues }: { issues: DeliveryIssue[] }) {
                 )}
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => requeue(d.id)}
-              loading={busy === d.id}
-            >
-              {t('issues.redispatch')}
-            </Button>
+            {d.courier ? (
+              <Link href={`/b/${branchId}/deliveries`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {tNav('liveDeliveries')}
+              </Link>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => requeue(d.id)}
+                loading={busy === d.id}
+              >
+                {t('issues.redispatch')}
+              </Button>
+            )}
           </li>
         ))}
       </ul>

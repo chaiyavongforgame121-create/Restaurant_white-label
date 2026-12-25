@@ -40,7 +40,8 @@
       "depositUnpaid": "The payment to book this event didn’t arrive in time, so the order was cancelled.",
       "groupReopened": "The organizer reopened the group order for changes, so this order was cancelled.",
       "groupPayment": "The payments for this group order didn’t all go through, so it was cancelled.",
-      "groupCancelled": "This group order was cancelled before it went to the kitchen."
+      "groupCancelled": "This group order was cancelled before it went to the kitchen.",
+      "companyBillFailed": "The order couldn’t be put on the company’s account, so it was cancelled."
     }
   },
   "driver": {

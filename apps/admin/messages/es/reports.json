@@ -95,8 +95,10 @@
     "serviceFees": "Cargos por servicio (solo tarjeta)",
     "serviceCharges": "Cargos por servicio de catering",
     "tips": "Propinas",
+    "giftCards": "Pagado con tarjetas de regalo",
+    "mealCredits": "Pagado con crédito de comidas",
     "grossReceipts": "Total cobrado",
-    "breakdownCaption": "El total cobrado es todo el dinero que cambió de manos, con impuestos, cargos y propinas incluidos: la cifra que esta pantalla antes llamaba “Ingresos”."
+    "breakdownCaption": "El total cobrado es todo el dinero que cambió de manos, con impuestos, cargos y propinas incluidos y sin restar los reembolsos: la cifra que esta pantalla antes llamaba “Ingresos”."
   },
   "orders": {
     "title": "Pedidos",

@@ -24,9 +24,11 @@
     "inquiry": "Consulta",
     "quoted": "Cotizado",
     "accepted": "Depósito pendiente",
+    "payment_due": "Pago pendiente",
     "deposit_paid": "Depósito pagado",
     "balance_due": "Saldo pendiente",
     "paid": "Pagado",
+    "billed": "Confirmado (se factura a la empresa)",
     "confirmed": "Confirmado (pago en el evento)",
     "completed": "Completado",
     "cancelled": "Cancelado",
@@ -180,6 +182,10 @@
     "item": "Artículo"
   },
   "errors": {
+    "not_found": "Este evento ya no existe. Vuelve a la lista de eventos.",
+    "nothing_due": "No queda ningún reembolso por cerrar en este evento. Recarga la página.",
+    "not_signed_in": "Se cerró tu sesión. Inicia sesión de nuevo y repite la acción.",
+    "delivery_off": "Esta sucursal no hace entregas ahora. Cambia el evento a recogida o activa las entregas en los ajustes de la sucursal.",
     "not_open": "Este evento cambió y ya no se puede editar. Recarga la página.",
     "no_draft": "Guarda el borrador primero y luego envíalo.",
     "event_too_soon": "El evento es demasiado pronto para el aviso mínimo de la sucursal. Elige una hora más tarde.",

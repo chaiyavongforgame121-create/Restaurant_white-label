@@ -1,0 +1,121 @@
+{
+  "card": {
+    "title": "Outside couriers",
+    "hint": "Book Uber Direct or Nash couriers for delivery orders. Your own account pays them.",
+    "locked": "Outside couriers aren’t on for this restaurant."
+  },
+  "mode": {
+    "off": "Off",
+    "own_first": "Own riders first",
+    "own_firstHint": "If no rider accepts within {minutes} min, a courier is booked.",
+    "courier_only": "Couriers only",
+    "courier_onlyHint": "Customers pay the courier’s real price at checkout. Card only.",
+    "manual": "Staff book by hand",
+    "manualHint": "A Book courier button appears on Live deliveries."
+  },
+  "fallback": {
+    "label": "Wait for own riders (minutes)"
+  },
+  "fee": {
+    "adjustLabel": "Add to or take off the courier price ({symbol})",
+    "adjustHint": "Use a minus sign to pay part of the fee for the customer.",
+    "capLabel": "Most a customer pays ({symbol}, empty = no limit)",
+    "example": "Courier price {price} → customer pays {customer}, you pay {store}.",
+    "exampleKeep": "Courier price {price} → customer pays {customer}, you keep {store}."
+  },
+  "provider": {
+    "label": "Which courier",
+    "cheapest": "Cheapest that is on time",
+    "uber_direct": "Uber Direct",
+    "nash": "Nash",
+    "doordash_drive": "DoorDash Drive (demo)",
+    "stub": "Test courier"
+  },
+  "pickup": {
+    "phone": "Pickup phone for couriers",
+    "phoneHint": "With country code, e.g. +1 555 123 4567. Required.",
+    "notes": "Pickup notes for couriers"
+  },
+  "connections": {
+    "title": "Courier accounts",
+    "hint": "Shared by every branch of {restaurant}. Only the owner can connect one.",
+    "connect": "Connect",
+    "connected": "Connected · tested {when}",
+    "failing": "Not working: {error}",
+    "retest": "Test again",
+    "disconnect": "Disconnect",
+    "disconnectConfirm": "Disconnect {provider}?",
+    "notConnected": "Not connected",
+    "change": "Change details",
+    "disconnectBody": "Couriers can’t be booked with this account until you connect it again with all its details.",
+    "webhookHint": "Optional: updates then arrive at once, not about a minute later. After pasting, add the signing key with Change details.",
+    "loadFailed": "Couldn’t load the courier accounts. Reload the page."
+  },
+  "connect": {
+    "title": "Connect {provider}",
+    "customerId": "Customer ID",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret",
+    "apiKey": "API key",
+    "orgId": "Organization ID (optional)",
+    "webhookSecret": "Webhook signing key (optional)",
+    "webhookUrl": "Paste this webhook address in your {provider} dashboard:",
+    "copy": "Copy",
+    "terms": "I authorize FavorNoms to request deliveries with my {provider} account, and my account pays for them. (Placeholder terms)",
+    "testAndSave": "Test and save",
+    "testing": "Testing…",
+    "enterAll": "Enter every detail again, even those that stay the same.",
+    "secretNote": "We test these details now, store them encrypted and never show them again.",
+    "webhookLater": "Once the account is connected, it shows the webhook address for your {provider} dashboard. You can add the signing key then.",
+    "copied": "Copied",
+    "copyFailed": "Couldn’t copy. Select the address and copy it."
+  },
+  "errors": {
+    "credentials_rejected": "{provider} did not accept these details. Check them and try again.",
+    "provider_unreachable": "Couldn’t reach {provider}. Try again in a minute.",
+    "owner_only": "Only the restaurant owner can change courier accounts.",
+    "phone_required": "Add a pickup phone first.",
+    "no_connection": "Connect a courier account first.",
+    "courier_unavailable": "No courier can take this delivery right now.",
+    "rider_assigned": "A rider already has this delivery.",
+    "courier_active": "A courier is already booked for this delivery.",
+    "courier_jobs_active": "Couriers are still on deliveries for this account. Try again when they finish.",
+    "demo_off": "This test account is off or not set up on the server.",
+    "delivery_closed": "This delivery already changed. Check its status and try again.",
+    "courier_picked_up": "The courier already has the food, so this can’t be cancelled.",
+    "worker_not_configured": "Courier booking isn’t switched on for this platform yet."
+  },
+  "board": {
+    "searching": "Finding a {provider} courier",
+    "courier": "{name} · {vehicle}",
+    "pickupEta": "Pickup {time}",
+    "book": "Book courier",
+    "cancel": "Cancel courier",
+    "cancelConfirm": "Cancel the courier? {provider} may charge a cancel fee now that a courier is on the way.",
+    "rebook": "Book again",
+    "useOwn": "Use our riders",
+    "track": "Open tracking",
+    "ref": "Ref {ref}",
+    "failed": "The courier could not finish this delivery.",
+    "failedAfterPickup": "The food was picked up. Remake and send again, or refund the customer.",
+    "notCardPaid": "This order is not paid by card. The courier will not collect money.",
+    "cancelRequested": "Waiting for {provider} to confirm the cancellation"
+  },
+  "kitchen": {
+    "arriving": "{provider} courier in {minutes} min",
+    "searching": "Finding courier",
+    "here": "Courier is here"
+  },
+  "report": {
+    "title": "Couriers",
+    "deliveries": "Deliveries",
+    "customerPaid": "Customers paid",
+    "courierCost": "Courier cost",
+    "storeNet": "You paid (−) or kept (+)",
+    "tips": "Tips passed to couriers",
+    "cancelFees": "Cancel fees",
+    "failed": "Failed or returned",
+    "byProvider": "By company",
+    "avgMinutes": "Average minutes"
+  }
+}

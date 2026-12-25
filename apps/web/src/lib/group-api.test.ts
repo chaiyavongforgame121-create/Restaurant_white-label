@@ -1,7 +1,9 @@
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import type { MenuCategory, MenuItem } from '@favornoms/shared';
+import { submitErrorKey, UI_LOCALES, type MenuCategory, type MenuItem } from '@favornoms/shared';
+import { messagesFor } from '@/i18n/messages';
 import { fitsRound } from '../../../../supabase/functions/group-orders/group-rules';
-import { reopenCutoff, roundMenu } from './group-api';
+import { groupErrorText, reopenCutoff, roundMenu } from './group-api';
 
 const cat = (id: string, menuScope: MenuCategory['menuScope']) => ({ id, name: id, menuScope }) as MenuCategory;
 const dish = (id: string, over: Partial<MenuItem> = {}) => ({ id, name: id, categoryId: 'food', minQty: 1, leadHours: 0, ...over }) as MenuItem;
@@ -69,5 +71,16 @@ describe('reopenCutoff', () => {
     // Under 5 minutes to the latest cutoff the pick allows: the database refuses it as past.
     expect(at('2026-12-20T08:56:00Z', 24)).toEqual({ at: hourAhead, fits: false });
     expect(at('2026-12-20T08:55:00Z', 24).fits).toBe(true);
+  });
+});
+
+describe('groupErrorText', () => {
+  it.each(UI_LOCALES)('names the dish that stops a round, in %s', (locale) => {
+    const messages = messagesFor(locale);
+    const t = createTranslator({ locale, messages, onError: (e) => { throw e; } }) as unknown as Parameters<typeof groupErrorText>[0];
+    const text = (code: string) => groupErrorText(t, { code: submitErrorKey(code), detail: { item_id: 'cake' } }, { itemName: () => 'Cake' });
+    const said = [text('below_min_qty:cake'), text('needs_lead_time:cake'), text('something_new:cake')];
+    expect(said.map((s) => s.includes('Cake'))).toEqual([true, true, false]);
+    expect(new Set(said).size).toBe(3);
   });
 });

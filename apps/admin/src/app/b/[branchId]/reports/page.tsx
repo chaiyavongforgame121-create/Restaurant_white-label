@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { branchFeatureOn } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { resolveDeliveryGate } from '@/lib/delivery-gate';
 import { AccessDenied } from '@/components/access-denied';
@@ -46,7 +47,8 @@ export default async function ReportsPage({ params, searchParams }: Props) {
   // the branch's own answer now, and the section says so, and why, rather than disappearing
   // without a word (a merchant whose other branches deliver would read that as a bug).
   const gate = await resolveDeliveryGate(supabase, branchId, subscription.entitlements);
-  const sections = await getReportSections(supabase, branchId, range, gate.delivers);
+  const couriersOn = branchFeatureOn(subscription.entitlements, settings, 'courier_delivery');
+  const sections = await getReportSections(supabase, branchId, range, gate.delivers, couriersOn);
 
   return (
     <ReportsView

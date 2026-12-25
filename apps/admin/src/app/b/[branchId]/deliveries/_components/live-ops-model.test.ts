@@ -6,6 +6,9 @@ import {
   boardCounts,
   canAssign,
   canCancelDelivery,
+  courierActions,
+  courierProvider,
+  moneyLeftToCollect,
   describeDelivery,
   describeDispatchFailure,
   detailQuote,
@@ -492,6 +495,126 @@ describe('action gates', () => {
   });
 });
 
+describe('courierActions', () => {
+  const job = (over: Partial<LiveDelivery> = {}) => delivery({ courier_job_id: 'j1', ...over });
+  const none = { actions: [], mayCostFee: false };
+
+  it('never offers anything without couriers, whatever the delivery', () => {
+    for (const status of ['pending', 'dispatching', 'assigned', 'picked_up', 'in_transit', 'failed'] as const) {
+      expect(courierActions(delivery({ status, dispatch_state: 'no_rider_found' }), 'off')).toEqual(none);
+    }
+  });
+
+  it('books by hand in manual mode, and in courier_only for the order it does not book by itself', () => {
+    const book = { actions: ['book'], mayCostFee: false };
+    for (const mode of ['manual', 'courier_only'] as const) {
+      expect(courierActions(delivery(), mode)).toEqual(book);
+      expect(courierActions(ready({ status: 'dispatching', dispatch_state: 'searching' }), mode)).toEqual(book);
+      expect(courierActions(delivery({ status: 'assigned' }), mode)).toEqual(book);
+    }
+  });
+
+  it('own_first: only once the store’s own round found nobody, or the delivery failed', () => {
+    expect(courierActions(delivery(), 'own_first')).toEqual(none);
+    expect(courierActions(ready({ status: 'dispatching', dispatch_state: 'waiting' }), 'own_first')).toEqual(none);
+    expect(courierActions(ready({ status: 'dispatching', dispatch_state: 'no_rider_found' }), 'own_first').actions).toEqual(['book']);
+    expect(courierActions(ready({ status: 'failed' }), 'own_first').actions).toEqual(['book']);
+  });
+
+  it('never books over a rider, or food that has left the shop', () => {
+    expect(courierActions(delivery({ status: 'assigned', driver_id: 'r1' }), 'manual')).toEqual(none);
+    expect(courierActions(delivery({ status: 'failed', driver_id: 'r1' }), 'manual')).toEqual(none);
+    // The store's own staff are carrying it.
+    expect(courierActions(delivery({ status: 'picked_up' }), 'manual')).toEqual(none);
+  });
+
+  it('ends a job until the food is picked up, warning of a fee once a courier is on the way', () => {
+    // 'off': the job outlives the switch.
+    for (const mode of ['off', 'manual'] as const) {
+      expect(courierActions(job({ status: 'dispatching' }), mode)).toEqual({ actions: ['cancel', 'use_own'], mayCostFee: false });
+      expect(courierActions(job({ status: 'assigned' }), mode)).toEqual({ actions: ['cancel', 'use_own'], mayCostFee: true });
+      expect(courierActions(job({ status: 'picked_up' }), mode)).toEqual(none);
+      expect(courierActions(job({ status: 'in_transit' }), mode)).toEqual(none);
+    }
+  });
+
+  it('a failed job can be booked again or handed back, before and after pickup', () => {
+    for (const picked_up_at of [null, minsAgo(9)]) {
+      const failed = job({ status: 'failed', picked_up_at });
+      expect(courierActions(failed, 'courier_only')).toEqual({ actions: ['rebook', 'use_own'], mayCostFee: false });
+      expect(courierActions(failed, 'off')).toEqual({ actions: ['use_own'], mayCostFee: false });
+    }
+  });
+});
+
+describe('moneyLeftToCollect', () => {
+  const pay = (method: string, status: string, amount: number, total = 100.1) => ({ method, status, amount, orders: { total } });
+
+  it('is quiet for an order paid in full with a card in it or by a company, and for a reader who sees no payments', () => {
+    expect(moneyLeftToCollect([pay('card', 'completed', 100.1)])).toBe(false);
+    expect(moneyLeftToCollect([pay('card', 'failed', 100.1), pay('card', 'completed', 70.05), pay('invoice', 'completed', 30.05)])).toBe(false);
+    expect(moneyLeftToCollect([pay('invoice', 'completed', 100.1)])).toBe(false);
+    expect(moneyLeftToCollect([])).toBe(false);
+  });
+
+  it('speaks for cash, a card that never went through, and a balance after a deposit', () => {
+    expect(moneyLeftToCollect([pay('cash', 'pending', 100.1)])).toBe(true);
+    expect(moneyLeftToCollect([pay('transfer', 'completed', 100.1)])).toBe(true);
+    expect(moneyLeftToCollect([pay('card', 'pending', 100.1)])).toBe(true);
+    expect(moneyLeftToCollect([pay('card', 'completed', 50.05)])).toBe(true);
+    expect(moneyLeftToCollect([pay('invoice', 'completed', 50.05), pay('cash', 'pending', 50.05)])).toBe(true);
+  });
+});
+
+describe('a delivery with an outside courier', () => {
+  const at = (over: Partial<LiveDelivery>) => ready({ courier_job_id: 'j1', courier_provider: 'uber_direct', ...over });
+
+  it('has no rider buttons in any state', () => {
+    for (const status of ['pending', 'dispatching', 'assigned', 'failed'] as const) {
+      const d = at({ status });
+      expect(canAssign(d, false)).toBe(false);
+      expect(findRiderFor(d, false, liveDispatchLine(d, NOW))).toBeNull();
+    }
+  });
+
+  it('reads as found once a courier has it, with no rider and no accepted_at', () => {
+    const assigned = at({ status: 'assigned', created_at: new Date(NOW - 40 * 864e5).toISOString() });
+    expect(describeDelivery(assigned, NOW, false)).toMatchObject({ label: { key: 'riderAccepted' }, overdue: false });
+    expect(describeDelivery(assigned, NOW, true)).toMatchObject({ label: { key: 'riderAccepted' }, overdue: false });
+    expect(isStale(assigned, NOW)).toBe(false);
+    expect(boardCounts([assigned])).toMatchObject({ accepted: 1, findingRider: 0, offered: 0 });
+  });
+
+  it('is being looked for while the food still cooks', () => {
+    const booked = delivery({ courier_job_id: 'j1', status: 'dispatching' });
+    expect(describeDelivery(booked, NOW, false)).toMatchObject({ label: { key: 'findingRider' }, detail: { key: 'none' } });
+    expect(boardCounts([booked])).toMatchObject({ findingRider: 1, waitingKitchen: 0 });
+  });
+
+  it('is not a leftover while a courier is being found for an order placed days ago', () => {
+    const daysAgo = new Date(NOW - 3 * 864e5).toISOString();
+    const searching = at({ status: 'dispatching', created_at: daysAgo });
+    expect(isStale(searching, NOW)).toBe(false);
+    expect(describeDelivery(searching, NOW, false).overdue).toBe(true);
+    expect(describeDelivery(delivery({ courier_job_id: 'j1', status: 'dispatching', created_at: daysAgo }), NOW, false).overdue).toBe(false);
+    expect(isStale(at({ status: 'failed', created_at: daysAgo }), NOW)).toBe(true);
+    expect(isStale(at({ status: 'dispatching', created_at: daysAgo, courier_job_id: null }), NOW)).toBe(true);
+  });
+
+  it('is on the map by the company’s position, and never waits for a rider’s GPS', () => {
+    const moving = at({ status: 'in_transit', driver_lat: 30.1, driver_lng: -95.4 });
+    expect(riderPosition(moving)).toEqual({ lat: 30.1, lng: -95.4 });
+    expect(describeDelivery(moving, NOW, false).detail).toEqual({ key: 'none' });
+    expect(describeDelivery({ ...moving, courier_job_id: null, driver_id: 'r1' }, NOW, false).detail).toEqual({ key: 'etaUnknown' });
+  });
+
+  it('knows its companies by name, and nothing else', () => {
+    expect(courierProvider('nash')).toBe('nash');
+    expect(courierProvider('someone_new')).toBeNull();
+    expect(courierProvider(null)).toBeNull();
+  });
+});
+
 describe('staleness', () => {
   it('parks a row nobody has touched since June', () => {
     expect(isStale(delivery({ created_at: new Date(NOW - 40 * 864e5).toISOString() }), NOW)).toBe(
@@ -653,6 +776,7 @@ describe('rpcErrorKey', () => {
   it('turns a bare postgres exception into the rule it stands for', () => {
     expect(rpcErrorKey('already_accepted')).toBe('alreadyAccepted');
     expect(rpcErrorKey('driver_busy')).toBe('driverBusy');
+    expect(rpcErrorKey('courier_active')).toBe('courierActive');
   });
 
   it('finds the code inside a wrapped message', () => {

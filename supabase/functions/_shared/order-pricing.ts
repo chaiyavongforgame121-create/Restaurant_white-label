@@ -736,6 +736,60 @@ export function orderMoneyCents(i: {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Orders billed to a company (place-order v12.5, docs/phase2/wave5-corporate.md section 8). The
+// split itself is companyShare() in ./corporate-math.ts. Pinned by CORPORATE_PLAN_CASES.
+
+/** What a company order never carries: the till's fields, a table's, other credits, a group's card holds. */
+const CORPORATE_REFUSED_FIELDS = [
+  'reward_id',
+  'gift_card_code',
+  'use_meal_credit',
+  'table_id',
+  'table_number',
+  'session_id',
+  'payment_plan',
+] as const;
+
+export interface CorporatePlan {
+  kind: 'order' | 'group';
+  accountId: string;
+  /** null: the member's own department. */
+  departmentId: string | null;
+  /** Where a delivery goes; null on a pickup, which goes nowhere. */
+  officeId: string | null;
+}
+
+/**
+ * The company a body bills. `plan: null` when it names none: every payload before v12.5, which takes
+ * the old path. A group order is billed as `kind: 'group'`, and only internal group mode may say so.
+ * `refused` is the field a 400 corporate_field_refused names.
+ */
+export function corporatePlanOf(
+  body: { corporate?: unknown; source?: unknown; channel?: unknown } & { [K in (typeof CORPORATE_REFUSED_FIELDS)[number]]?: unknown },
+  internal: boolean,
+): { plan: CorporatePlan | null } | { refused: string } {
+  if (body.corporate == null) return { plan: null };
+  if (typeof body.corporate !== 'object') return { refused: 'corporate' };
+  const { account_id, department_id = null, office_id = null, kind = null } = body.corporate as Record<string, unknown>;
+  if (!isUuid(account_id)) return { refused: 'account_id' };
+  if (department_id !== null && !isUuid(department_id)) return { refused: 'department_id' };
+  if (office_id !== null && !isUuid(office_id)) return { refused: 'office_id' };
+  if (kind !== (internal ? 'group' : null)) return { refused: 'kind' };
+  if (body.source === 'counter' || body.source === 'pos') return { refused: 'source' };
+  if (body.channel !== 'pickup' && body.channel !== 'delivery') return { refused: 'channel' };
+  const refused = CORPORATE_REFUSED_FIELDS.find((k) => body[k] != null);
+  if (refused) return { refused };
+  return {
+    plan: {
+      kind: internal ? 'group' : 'order',
+      accountId: account_id,
+      departmentId: department_id,
+      officeId: body.channel === 'delivery' ? office_id : null,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Catering rules on a dish (place-order v12.4, docs/phase2/wave4-catering-meal-plans.md 3.3).
 // menu_items.min_qty and lead_hours apply wherever the dish is sold.
 

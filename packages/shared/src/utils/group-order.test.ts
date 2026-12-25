@@ -98,6 +98,8 @@ describe('submitErrorKey', () => {
     ['out_of_stock', 'item_unavailable'],
     ['combo_unavailable', 'item_unavailable'],
     ['modifier_selection_invalid:7f1c', 'modifier_selection_invalid'],
+    ['below_min_qty:7f1c', 'below_min_qty'],
+    ['needs_lead_time:7f1c', 'needs_lead_time'],
     ['below_minimum', 'below_minimum'],
     ['empty', 'empty'],
     ['payment', 'generic'],

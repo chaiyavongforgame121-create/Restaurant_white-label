@@ -5,6 +5,110 @@ the bulk of the file; every deploy had to carry it. The history is the valuable 
 so it lives here rather than being deleted.
 
 ```
+// place-order v12.6 — a branch that delivers only with outside couriers charges the courier's price
+//   v12.6 (2026-12-xx): area B (couriers) of docs/PHASE-2-ANALYSIS-2026-12-16.md, the owner's Q17 of
+//        docs/PHASE-2-DECISIONS-2026-12-16.md. Spec: docs/phase2/wave5-couriers-pos.md section 2.8
+//        (the lane's slot LANE-CR). SQL half: 20261224110000_couriers (courier_quotes,
+//        deliveries.courier_quote_id, courier_due, courier_claim).
+//        - Which orders: a diner's delivery, at a restaurant with courier_delivery and a branch whose
+//          settings.courier_mode is 'courier_only'. No other order reads, asks or writes anything
+//          about couriers, whatever fields it sends.
+//        - New optional fields courier_quote_id and courier_fee_shown (dollars): the courier-quote
+//          answer on the checkout's screen. While that quote is good (this branch, this address, a
+//          minute left, pickup within 10 minutes of this order's) its customer price is the delivery
+//          fee: one read by primary key, beside quote_delivery. The spec does not have the pickup
+//          check; courier-quote has it, and without it a price for now could pay for tonight.
+//        - Otherwise courier-quote is asked again, with the service-role key, for the order's own
+//          address and time. Lower than shown: the diner pays the lower one. Up to $1 more: they pay
+//          what they saw and the store the rest. More, or nothing shown: 409 courier_price_changed.
+//        - quote_delivery still decides the radius and the distance; its fee and surge are not used
+//          and its ETA gives way to the courier's. A free-delivery code or reward still frees it.
+//        - New answers, nothing written yet:
+//            400 { error: 'courier_needs_card' }    cash or transfer: a courier collects no money
+//            400 { error: 'courier_needs_phone' }   under 7 digits, or the walk-in placeholder (no
+//                                                   phone at all is still customer_phone_required)
+//            409 { error: 'courier_unavailable' }   no map pin, no courier takes the trip, or
+//                                                   courier-quote did not answer in 20 s
+//            409 { error: 'courier_price_changed', delivery_fee, courier_quote_id, eta_min }
+//          To a checkout that sends no courier_quote_id (one from before v12.6) each carries hint
+//          'stale_client_refresh_required', which it can explain.
+//        - Company orders (v12.5): courier_needs_card is not asked, corporate_overage_card_only is, of
+//          the diner's part. One the company pays whole has no card payment, so courier_due leaves it
+//          for staff to book.
+//        - Group rounds keep the branch's own fee, which the spec does not say: with its steps every
+//          delivered round at such a branch would fail at its cutoff (cash: courier_needs_card; split:
+//          no price was shown, so courier_price_changed). Staff sales keep it too, as the spec says.
+//        - deliveries.courier_quote_id is named only when a courier's price was charged.
+//        - v11 and v12.0 to v12.5 payloads price, hold, store and answer as before at every other
+//          branch, and staff and group ones at this one. Pinned by ./index.test.ts; when it was
+//          written, 5840 generated bodies, failures included, made the same requests and answers on
+//          v12.5 and v12.6. An older checkout's delivery at a courier_only branch is refused, never
+//          charged a fee it did not show.
+//        - DEPLOY ORDER: 20261224110000_couriers and courier-quote FIRST, then this function, then the
+//          checkout that sends the two fields (CK-3), then a branch may be set to courier_only.
+//          Management API / MCP deploy passes v12.5's files plus ../_shared/courier-core.ts.
+//          verify_jwt stays off.
+// place-order v12.5 — orders billed to a company, whole or up to its limits
+//   v12.5 (2026-12-xx): request A9 (corporate accounts) of docs/PHASE-2-ANALYSIS-2026-12-16.md, the
+//        owner's Q12 of docs/PHASE-2-DECISIONS-2026-12-16.md. Spec: docs/phase2/wave5-corporate.md
+//        section 8 (the lane's slot LANE-CO). SQL half: 20261224100000_corporate
+//        (orders.corporate_account_id and corporate_amount, payments.method 'invoice',
+//        corporate_order_context, corporate_bill_order, the void when an order is cancelled).
+//        - New optional field corporate { account_id, department_id?, office_id?, kind? }, read by
+//          corporatePlanOf() (../_shared/order-pricing.ts) before any database read. kind 'group' is
+//          required in internal group mode and refused outside it. A promo code may go with it. New
+//          answers, nothing written yet:
+//            400 { error: 'corporate_field_refused', field }  the till's sources, a channel other than
+//                                                   pickup or delivery, reward_id, gift_card_code,
+//                                                   use_meal_credit, table_id, table_number,
+//                                                   session_id, payment_plan, a wrong kind, a bad id
+//            401 { error: 'corporate_sign_in_required' }
+//            403 feature_not_entitled, feature 'corporate'    the key, or the branch's corporate_enabled
+//            403 { error: 'corporate_not_member' | 'corporate_role' }
+//            409 { error }                          corporate_order_context's other codes
+//                                                   (corporate_off, account_closed, account_paused,
+//                                                   account_blocked, department_not_found,
+//                                                   office_not_found)
+//            409 { error: 'office_time_invalid' }   the office has drop times and this is not one
+//            409 { error: 'corporate_nothing_left', limited_by }  the company can pay none of it
+//            409 { error: 'corporate_department_budget' | 'corporate_credit_limit' }  a group order the
+//                                                   company cannot pay whole
+//            409 { error: 'corporate_overage_card_only' }  the diner owes part, and not by card
+//            500 { error: 'corporate_lookup_failed', detail }
+//        - The context is read beside the entitlement read, not in the first batch as the spec says:
+//          the caller's id is not known there. No round trip is added.
+//        - A delivery to an office goes to the office's stored address and drop point; of the body
+//          only delivery_address.notes is read, and saved_address_id is ignored. The usual hours,
+//          distance and fee checks run on that address.
+//        - Money: companyShare() (../_shared/corporate-math.ts) splits the total in cents: the
+//          company pays up to the smallest of allowance, department budget and credit, and never
+//          leaves a card part under $0.50. No card service fee, whoever pays the rest. The card
+//          checks (package, Stripe account, the branch's payment matrix) are asked once the split is
+//          known, and only for a diner's part. A total of 0 bills nobody.
+//        - corporate_bill_order runs right after the credits are reserved, under the company's lock.
+//          Refused: the order is undone,
+//            409 { error: 'corporate_budget_changed', reason }  another order spent it in between
+//            500 { error: 'corporate_bill_failed', detail }     anything else
+//        - Payments: the diner's card row (their part, pending) and the company's row (method
+//          'invoice', completed, gateway null, gateway_metadata { corporate_account_id, charge_id }),
+//          in one insert. awaiting_payment follows the diner's part alone. If the insert fails the
+//          order is cancelled, which voids the charge.
+//        - The 201 answer gains corporate_amount and amount_due (dollars), only when corporate was sent.
+//        - stripe-create-payment-intent charges orders.total less orders.corporate_amount (pinned by its
+//          own index.test.ts).
+//        - v11 and v12.0 to v12.4 payloads carry no corporate: the new branches are not entered, and
+//          rows, requests and answers are v12.4's. Pinned by CORPORATE_PLAN_CASES and ./index.test.ts;
+//          when it was written, 6000 generated bodies, failures included, made the same requests and
+//          answers on v12.4 and v12.5.
+//        - ALSO UPDATE private.insert_order_from_lines (20261223120000_catering), the second writer
+//          of order rows (accepted catering quotes, meal-plan days), whenever this insert gains a
+//          column or a side table. For the two columns of v12.5 it needs no change: a catering order
+//          on a company's bill gets them from private.corporate_charge.
+//        - DEPLOY ORDER: 20261224100000_corporate applied FIRST, then this function and
+//          stripe-create-payment-intent (its order read names corporate_amount: without the column no
+//          card can be charged), then the checkout that sends corporate (CK-2).
+//          Management API / MCP deploy passes v12.4's files plus ../_shared/corporate-math.ts.
+//          verify_jwt stays off.
 // place-order v12.4 — catering minimums and lead times on every diner order; meal credit at checkout
 //   v12.4 (2026-12-xx): requests A6 (catering) and A8 (meal plans) of
 //        docs/PHASE-2-ANALYSIS-2026-12-16.md, the owner's Q11 and Q15 ★ of

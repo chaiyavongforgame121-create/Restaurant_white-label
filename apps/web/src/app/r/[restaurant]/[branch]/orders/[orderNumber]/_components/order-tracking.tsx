@@ -21,6 +21,7 @@ import { Badge, Button, Card, IconButton, useUiLocale } from '@favornoms/ui';
 import { CARD_PAYMENT_TIME_TO_PAY_MINUTES } from '@/lib/card-payment';
 import { bookedTimeLabel } from '@/lib/schedule-slots';
 import { cancellationReasonKey } from '@/lib/cancellation-reason';
+import { CourierStatusCard, type CourierDelivery } from './courier-status-card';
 import { DeliveryChat } from './delivery-chat';
 import { OrderActions, type ExistingRating } from './order-actions';
 import { OrderCardPayment } from './order-card-payment';
@@ -67,6 +68,8 @@ type OrderRow = {
    *  UPDATE, so the line under the time goes when the kitchen starts. */
   held?: boolean | null;
   total: number | string;
+  /** What the diner's company pays of `total`; their card owes the rest. */
+  corporate_amount?: number | string | null;
   customer_name?: string | null;
   customer_phone?: string | null;
   created_at: string;
@@ -78,9 +81,8 @@ type OrderRow = {
     proof_image_url?: string | null;
     gateway_metadata?: Record<string, unknown> | null;
   }>;
-  deliveries: Array<{
+  deliveries: Array<CourierDelivery & {
     id: string;
-    status: string;
     driver_id: string | null;
     distance_km: number | null;
     estimated_duration_min: number | null;
@@ -171,6 +173,13 @@ const TRACKED_DELIVERY_FIELDS = [
   'dropoff_lat',
   'dropoff_lng',
   'batch_seq',
+  'courier_provider',
+  'courier_fleet',
+  'courier_name',
+  'courier_vehicle',
+  'courier_tracking_url',
+  'courier_ref',
+  'pod_photo_url',
 ] as const;
 
 function pickTrackedFields(row: Record<string, unknown>): Partial<DeliveryRow> {
@@ -185,6 +194,7 @@ export function OrderTracking({
   initialOrder, branchId, branchLocation, qrTransfer, branchTimeZone, distanceUnit = 'mi',
 }: Props) {
   const t = useTranslations('tracking');
+  const tCompany = useTranslations('corporate.order');
   const locale = useUiLocale();
   const router = useRouter();
   const pathname = usePathname();
@@ -221,7 +231,7 @@ export function OrderTracking({
     const { data } = await supabase
       .from('orders')
       .select(
-        'id, status, awaiting_payment, held, deliveries(id, status, driver_id, distance_km, estimated_duration_min, assigned_at, accepted_at, picked_up_at, delivered_at, driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq)',
+        'id, status, awaiting_payment, held, deliveries(id, status, driver_id, distance_km, estimated_duration_min, assigned_at, accepted_at, picked_up_at, delivered_at, driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq, courier_provider, courier_fleet, courier_name, courier_vehicle, courier_tracking_url, courier_ref, pod_photo_url)',
       )
       .eq('id', order.id)
       .maybeSingle();
@@ -399,6 +409,13 @@ export function OrderTracking({
   const Icon = closed ? XCircle : (steps[statusIndex]?.icon ?? CheckCircle2);
   const delivery = order.deliveries[0];
   const cardPayment = order.payments?.find((p) => p.method === 'card') ?? null;
+  const companyPaid = Number(order.corporate_amount ?? 0);
+  // A cancelled order's company is no longer billed, nor a refunded one's, except where the food was
+  // already under way and only the diner's card was given back: its invoice row then stays completed.
+  const companyBilled =
+    companyPaid > 0 &&
+    order.status !== 'cancelled' &&
+    (order.status !== 'refunded' || !!order.payments?.some((p) => p.method === 'invoice' && p.status === 'completed'));
   // Why the order closed, in the diner's language when the reason is one a machine or a preset
   // wrote (see cancellation-reason.ts); anything a person typed is shown exactly as written.
   const reasonKey = cancellationReasonKey(order.cancellation_reason);
@@ -406,11 +423,15 @@ export function OrderTracking({
     ? t(`closed.reasons.${reasonKey}`, { minutes: CARD_PAYMENT_TIME_TO_PAY_MINUTES })
     : order.cancellation_reason || t('closed.contactRestaurant');
 
-  // Live map only once the driver has actually taken the job and while in flight.
+  // An outside courier brings it: its own card (CourierStatusCard) takes the rider's place, with no chat
+  // and no call through us.
+  const byCourier = !!delivery?.courier_provider;
+  // Live map only once the driver has actually taken the job and while in flight. A courier's
+  // 'assigned' is already taken; it has no accepted_at.
   const liveDelivery =
     order.channel === 'delivery' &&
     delivery &&
-    ((delivery.status === 'assigned' && delivery.accepted_at) ||
+    ((delivery.status === 'assigned' && (delivery.accepted_at || byCourier)) ||
       delivery.status === 'picked_up' ||
       delivery.status === 'in_transit')
       ? delivery
@@ -462,16 +483,25 @@ export function OrderTracking({
           {formatCurrency(Number(order.total))}
         </Badge>
       </header>
+      {companyBilled && (
+        <p className="-mt-3 mb-5 text-right text-sm text-muted-foreground">
+          {tCompany('paidByCompany')} {formatCurrency(companyPaid)}
+        </p>
+      )}
 
       <Card className="overflow-hidden p-0">
         {showMap && liveDelivery && branchLocation ? (
-          <TrackingMap
-            branch={branchLocation}
-            delivery={liveDelivery}
-            arriving={arriving}
-            stale={fixStale}
-            fixAge={fixAge}
-          />
+          <div className={byCourier ? 'md:grid md:grid-cols-2 md:items-center' : undefined}>
+            <TrackingMap
+              branch={branchLocation}
+              delivery={liveDelivery}
+              arriving={arriving}
+              stale={fixStale}
+              fixAge={fixAge}
+            />
+            {/* Beside the map on a tablet; under the steps on a phone (below). One of the two shows. */}
+            {byCourier && <CourierStatusCard delivery={liveDelivery} className="m-4 hidden md:block" />}
+          </div>
         ) : (
           <div className="relative bg-gradient-warm p-6 text-white">
             <div className="absolute inset-0 bg-noise opacity-30" />
@@ -598,7 +628,7 @@ export function OrderTracking({
               orderStatus={order.status}
               awaitingPayment={order.awaiting_payment === true}
               createdAt={order.created_at}
-              total={Number(order.total)}
+              total={Number(order.total) - companyPaid}
               payment={cardPayment}
               onPaid={onCardPaid}
             />
@@ -622,11 +652,13 @@ export function OrderTracking({
               />
             ))}
 
+          {byCourier && <CourierStatusCard delivery={delivery} className={showMap ? 'mt-6 md:hidden' : 'mt-6'} />}
+
           {/* Gated on the same condition as the map, not on driver_id alone. Dispatch sets
               driver_id the moment it OFFERS the job, so this card used to appear — with Chat
               and Call — for a rider who had not accepted, and vanish again when they
               declined, blinking once per offer. accepted_at is the acceptance. */}
-          {liveDelivery && (
+          {liveDelivery && !byCourier && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -761,7 +793,9 @@ function TrackingMap({
   // driver_id gates the coordinates because the columns outlive the rider: until the
   // reassignment trigger existed, a delivery sent back out for dispatch kept the previous
   // rider's position, and this drew their pin for a job they had already dropped.
-  const hasDriver = delivery.driver_id != null;
+  //
+  // A courier has no driver_id; the database clears the position when one takes over or gives it back.
+  const hasDriver = delivery.driver_id != null || !!delivery.courier_provider;
   const driverLat = hasDriver ? (delivery.driver_lat ?? null) : null;
   const driverLng = hasDriver ? (delivery.driver_lng ?? null) : null;
   const driver = React.useMemo(

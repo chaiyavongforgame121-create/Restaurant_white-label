@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
+import type { CorporateUnusable } from '@favornoms/database/queries';
 import { cutoffChoices, formatMoney, isUiLocale, nextOfficeLunch, type MenuCategory, type MenuItem } from '@favornoms/shared';
 import { Button, cn, Segmented } from '@favornoms/ui';
 import { bookingWindowsFor, slotWindowsFor } from '@/lib/order-timing';
 import { bookedTimeLabel, buildScheduleDays, type ClosurePeriod, type OpeningWindow } from '@/lib/schedule-slots';
 import { createGroup, groupErrorText, roundMenu, type GroupError, type GroupPayMode, type GroupSetup } from '@/lib/group-api';
 import type { ComboRow } from '../../../_components/combo-sheet';
+import { companyErrorKey } from '../../../checkout/_components/company-bill-card';
 import { Field } from '../../../g/[token]/_components/invite-view';
 
 interface Scheduling {
@@ -24,6 +26,19 @@ interface Scheduling {
   pickupWindows: OpeningWindow[] | null;
   policy: unknown;
 }
+
+/** A company this Organizer may bill the whole group to. */
+export interface GroupCompany {
+  id: string;
+  name: string;
+  /** Why it cannot be billed here now. */
+  unusable: CorporateUnusable | null;
+  /** The Organizer's own. */
+  departmentId: string;
+  /** An account manager's choice; `limit` is the most a person's budget can be. */
+  departments: Array<{ id: string; name: string; limit: number | null }>;
+}
+type CompanyChoice = { companyId: string; departmentId: string };
 
 interface RoundDraft {
   key: number;
@@ -76,6 +91,7 @@ const INPUT_FIELD: Record<string, string> = {
   'pay.mode': 'pay',
   'pay.tip_percent': 'pay',
   'pay.host_covers_shared': 'pay',
+  corporate: 'company',
 };
 
 /** The group tip choices (money §19.6); create_group_order takes 0-30. */
@@ -93,6 +109,7 @@ export function SetupView({
   addresses,
   defaultName,
   defaultPhone,
+  companies,
 }: {
   base: string;
   branchId: string;
@@ -103,6 +120,7 @@ export function SetupView({
   addresses: Array<{ id: string; label: string }>;
   defaultName: string;
   defaultPhone: string;
+  companies: GroupCompany[];
 }) {
   const t = useTranslations('group');
   const tAll = useTranslations();
@@ -131,6 +149,7 @@ export function SetupView({
   const [payMode, setPayMode] = React.useState<GroupPayMode>(setup.pay_at_pickup || !setup.card_pay ? 'pay_at_pickup' : 'each_pays');
   const [tipPercent, setTipPercent] = React.useState<number>(0);
   const [hostShared, setHostShared] = React.useState(false);
+  const [bill, setBill] = React.useState<CompanyChoice | null>(null);
 
   // Slots are read off the clock, so only after mount: the server render and the first client
   // render show none and agree. Refreshed each minute so a past slot leaves the list.
@@ -190,7 +209,16 @@ export function SetupView({
     if (at) setRounds((rs) => rs.map((r, i) => (i === 0 ? { ...r, serviceAt: at, cutoffMinutes: null } : r)));
   }, [preset, clock, channel, days, tz, rounds]);
 
+  const company = companies.find((c) => c.id === bill?.companyId && !c.unusable) ?? null;
+  const department = company?.departments.find((d) => d.id === bill?.departmentId) ?? null;
+  const overAllowance = (limit: unknown) => tAll('corporate.errors.over_allowance', { limit: formatMoney(Number(limit ?? 0)) });
+
   const showError = (error: GroupError) => {
+    const companyKey = companyErrorKey(error.code);
+    if (companyKey) {
+      setErrors(error.code === 'over_allowance' ? { budget: overAllowance(error.detail.limit) } : { company: tAll(companyKey) });
+      return;
+    }
     const field = typeof error.detail.field === 'string' ? error.detail.field : '';
     const roundIndex = /^rounds\[(\d+)\]/.exec(field);
     if (roundIndex) setActive(Number(roundIndex[1]));
@@ -202,7 +230,8 @@ export function SetupView({
   };
 
   // Card pay is for one-round groups (group_orders_card_pay_single_round): a party pays at pickup.
-  const cardChoices = setup.card_pay && rounds.length === 1;
+  // A company pays the whole bill on its invoice, so nobody is asked how they will.
+  const cardChoices = setup.card_pay && rounds.length === 1 && !company;
   const mode: GroupPayMode = cardChoices ? payMode : 'pay_at_pickup';
 
   const submit = async (e: React.FormEvent) => {
@@ -219,6 +248,10 @@ export function SetupView({
       setErrors({ pay: groupErrorText(tAll, { code: 'budget_required', detail: {} }) });
       return;
     }
+    if (department?.limit != null && Number(budgetPP) > department.limit) {
+      setErrors({ budget: overAllowance(department.limit) });
+      return;
+    }
     setBusy(true);
     const res = await createGroup(branchId, {
       kind: rounds.length > 1 ? 'party' : 'group',
@@ -233,6 +266,7 @@ export function SetupView({
       ...(budgetPP ? { budget_per_person: Number(budgetPP) } : {}),
       ...(budgetTotal ? { budget_total: Number(budgetTotal) } : {}),
       ...(note.trim() ? { notes: note.trim() } : {}),
+      ...(company ? { corporate: { account_id: company.id, department_id: department?.id ?? null } } : {}),
       pay:
         mode === 'pay_at_pickup'
           ? { mode }
@@ -262,7 +296,7 @@ export function SetupView({
     ) : null;
   const choices = choicesFor(round);
   const chosenCutoff = choices.find((c) => c.minutes === round.cutoffMinutes) ?? choices.find((c) => c.isDefault);
-  const payBlocked = mode === 'pay_at_pickup' && !setup.pay_at_pickup;
+  const payBlocked = !company && mode === 'pay_at_pickup' && !setup.pay_at_pickup;
   const budgetInput = (id: string, required = false) => (
     <input
       id={id}
@@ -452,18 +486,20 @@ export function SetupView({
       </div>
 
       <div className="space-y-4 rounded-2xl border border-border bg-card p-4 md:p-6">
+        {companies.length > 0 && <CompanyPays companies={companies} company={company} department={department} onChange={setBill} />}
+        {err('company')}
         <div className="grid gap-4 md:grid-cols-2">
           {/* The cap mode asks for the per-person budget beside its choice instead. */}
           {mode !== 'host_covers_per_person' && (
-            <Field id="setup-budget-pp" label={`${t('setup.budgetPerPerson')} (${t('setup.optional')})`}>
-              {budgetInput('setup-budget-pp')}
+            <Field id="setup-budget-pp" label={company ? t('setup.budgetPerPerson') : `${t('setup.budgetPerPerson')} (${t('setup.optional')})`}>
+              {budgetInput('setup-budget-pp', !!company)}
             </Field>
           )}
           <Field id="setup-budget-total" label={`${t('setup.budgetTotal')} (${t('setup.optional')})`}>
             <input id="setup-budget-total" type="number" inputMode="decimal" min="0.01" step="0.01" value={budgetTotal} onChange={(e) => setBudgetTotal(e.target.value)} className={inputClass} />
           </Field>
         </div>
-        {err('budget')}
+        {err('budget') ?? (department?.limit != null && <p className="text-sm text-muted-foreground">{overAllowance(department.limit)}</p>)}
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t('setup.pickupPerson')}</legend>
@@ -514,7 +550,7 @@ export function SetupView({
             onHostShared={setHostShared}
           />
         ) : (
-          <p className="text-sm font-medium">{channel === 'delivery' ? t('setup.payOnDelivery') : t('setup.payAtPickup')}</p>
+          !company && <p className="text-sm font-medium">{channel === 'delivery' ? t('setup.payOnDelivery') : t('setup.payAtPickup')}</p>
         )}
         {payBlocked && (
           <p className="text-sm text-destructive" role="alert">
@@ -537,6 +573,84 @@ export function SetupView({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** "Bill to my company", as at checkout: which one, and for an account manager which department. */
+function CompanyPays({
+  companies,
+  company,
+  department,
+  onChange,
+}: {
+  companies: GroupCompany[];
+  company: GroupCompany | null;
+  department: GroupCompany['departments'][number] | null;
+  onChange: (choice: CompanyChoice | null) => void;
+}) {
+  const t = useTranslations('corporate.checkout');
+  const usable = companies.filter((c) => !c.unusable);
+  const choose = (c: GroupCompany | undefined) => onChange(c ? { companyId: c.id, departmentId: c.departmentId } : null);
+  return (
+    <div className="space-y-3">
+      <label className={cn('flex min-h-touch items-center gap-3 text-sm font-medium', usable.length > 0 ? 'cursor-pointer' : 'text-muted-foreground')}>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={!!company}
+          disabled={usable.length === 0}
+          aria-describedby={usable.length === 0 ? 'setup-company-why' : undefined}
+          onChange={(e) => choose(e.target.checked ? usable[0] : undefined)}
+          className="focus-ring h-5 w-5 shrink-0 accent-primary"
+        />
+        {t('billTo')}
+      </label>
+      {usable.length === 0 && (
+        <ul id="setup-company-why" className="space-y-1 text-sm text-muted-foreground">
+          {companies.map((c) => (
+            <li key={c.id}>
+              {companies.length > 1 && `${c.name}: `}
+              {t(`unavailable.${c.unusable!}`)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {company && department && (
+        <div className="grid gap-4 text-sm md:grid-cols-2">
+          {companies.length > 1 ? (
+            <Field id="setup-company" label={t('company')}>
+              <select id="setup-company" value={company.id} onChange={(e) => choose(companies.find((c) => c.id === e.target.value))} className={inputClass}>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id} disabled={!!c.unusable}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <p className="break-words font-semibold">{company.name}</p>
+          )}
+          {company.departments.length > 1 ? (
+            <Field id="setup-department" label={t('department', { name: department.name })}>
+              <select
+                id="setup-department"
+                value={department.id}
+                onChange={(e) => onChange({ companyId: company.id, departmentId: e.target.value })}
+                className={inputClass}
+              >
+                {company.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <p className="break-words">{t('department', { name: department.name })}</p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

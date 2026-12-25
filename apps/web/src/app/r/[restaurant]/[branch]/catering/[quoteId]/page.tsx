@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { getCorporateCheckoutContext } from '@favornoms/database/queries';
 import { getServerClient } from '@favornoms/database/server';
 import { storefrontBase } from '@favornoms/database/storefront-path';
 import { resolveStorefrontStatus, resolveTenant, storefrontNames } from '@/lib/tenant';
@@ -35,10 +36,15 @@ export default async function CateringQuotePage({ params, searchParams }: Props)
     if ((await resolveStorefrontStatus(tenant.branch.id)).features?.catering !== true) notFound();
     redirect(signIn);
   }
-  const { data, error } = await supabase.rpc('get_my_catering_quote', {
-    p_quote_id: quoteId,
-    p_version: typeof v === 'string' && /^\d{1,2}$/.test(v) ? Number(v) : undefined,
-  });
+  const [{ data, error }, company] = await Promise.all([
+    supabase.rpc('get_my_catering_quote', {
+      p_quote_id: quoteId,
+      p_version: typeof v === 'string' && /^\d{1,2}$/.test(v) ? Number(v) : undefined,
+    }),
+    resolveStorefrontStatus(tenant.branch.id).then(({ features }) =>
+      features?.corporate === true ? getCorporateCheckoutContext(supabase, tenant.branch.id) : null,
+    ),
+  ]);
   if (error) {
     if (error.message === 'auth_required') redirect(signIn);
     if (error.message === 'not_found' || error.message === 'feature_off') notFound();
@@ -52,6 +58,8 @@ export default async function CateringQuotePage({ params, searchParams }: Props)
       base={base}
       quote={quote}
       restaurant={{ name: storefrontNames(tenant).full, address: tenant.branch.address, logoUrl: tenant.logoUrl ?? null }}
+      // An employee bills only their own orders; a failed read offers no company.
+      companies={(company?.data?.accounts ?? []).filter((a) => a.role !== 'employee')}
     />
   );
 }

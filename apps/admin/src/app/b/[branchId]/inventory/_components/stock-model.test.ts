@@ -118,6 +118,13 @@ describe('formatSoldOutUntil', () => {
     expect(formatSoldOutUntil('2026-09-18T05:00:00Z', 'America/Chicago', 'en', NOW)).toBe('Fri 12:00 AM');
   });
 
+  it('names no time when no end was given', () => {
+    const noEnd = (locale: string) => formatSoldOutUntil('2099-12-31T00:00:00.000Z', 'America/Chicago', locale, NOW);
+    expect(['en', 'es', 'vi', 'th'].map(noEnd)).toEqual([
+      'further notice', 'nuevo aviso', 'khi có thông báo mới', 'วันที่เปิดขายอีกครั้ง',
+    ]);
+  });
+
   it('falls back to UTC for a zone the runtime does not know', () => {
     expect(formatSoldOutUntil('2026-09-18T05:00:00Z', 'Not/AZone', 'en', NOW)).toBe('5:00 AM');
   });

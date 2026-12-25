@@ -32,11 +32,14 @@ export interface PayLinkView {
   save: 'none' | 'required';
   requires_sign_in: boolean;
   card: { publishable_key: string; stripe_account: string } | null;
+  /** What an installment pays for, when it has a page of its own. */
+  subject: { feature: 'catering' | 'meal_plans' | 'corporate'; id: string } | null;
 }
 
 const STATUSES = new Set(['open', 'paid', 'expired', 'cancelled']);
 const PURPOSES = new Set(['installment', 'host_settlement', 'participant_hold']);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The server's answer, or null when it is not one (the page then says "not found"). */
 export function parsePayLinkView(raw: unknown): PayLinkView | null {
@@ -47,6 +50,7 @@ export function parsePayLinkView(raw: unknown): PayLinkView | null {
   const sf = (r.storefront ?? {}) as Record<string, unknown>;
   const card = r.card as Record<string, unknown> | null | undefined;
   const policy = r.policy as Record<string, unknown> | null | undefined;
+  const subject = r.subject as Record<string, unknown> | null | undefined;
   const tiers = Array.isArray(policy?.refund_tiers)
     ? (policy.refund_tiers as unknown[]).flatMap((t) => {
         const o = (t ?? {}) as Record<string, unknown>;
@@ -74,7 +78,28 @@ export function parsePayLinkView(raw: unknown): PayLinkView | null {
       card && typeof card.publishable_key === 'string' && typeof card.stripe_account === 'string'
         ? { publishable_key: card.publishable_key, stripe_account: card.stripe_account }
         : null,
+    subject:
+      subject && typeof subject.id === 'string' &&
+      (((subject.feature === 'catering' || subject.feature === 'meal_plans') && UUID.test(subject.id)) ||
+        // The invoice's link token.
+        (subject.feature === 'corporate' && /^[0-9a-f]{64}$/.test(subject.id)))
+        ? { feature: subject.feature, id: subject.id }
+        : null,
   };
+}
+
+/** The page of what was just paid for, or null: its feature is off here, and the page would not open. A company's invoice always opens. */
+export function subjectLink(
+  view: PayLinkView,
+  base: string,
+  features: { catering?: boolean; meal_plans?: boolean },
+): { href: string; label: 'seeEvent' | 'seePlan' | 'seeInvoice' } | null {
+  const s = view.subject;
+  if (s?.feature === 'corporate') return { href: `${base}/invoice/${s.id}`, label: 'seeInvoice' };
+  if (!s || features[s.feature] !== true) return null;
+  return s.feature === 'catering'
+    ? { href: `${base}/catering/${s.id}`, label: 'seeEvent' }
+    : { href: `${base}/account/meal-plans/${s.id}`, label: 'seePlan' };
 }
 
 /** What the page shows before any tap. */

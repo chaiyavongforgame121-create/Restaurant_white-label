@@ -53,7 +53,7 @@ interface Props {
   /** null when the read failed. */
   slides: SignageSlide[] | null;
   /** Every category of the branch, inactive ones included. */
-  categories: Array<{ id: string; name: string; is_active: boolean }>;
+  categories: Array<{ id: string; name: string; is_active: boolean; menu_scope: string }>;
   promos: PromoOption[];
   imageCount: number;
   timeZone: string;

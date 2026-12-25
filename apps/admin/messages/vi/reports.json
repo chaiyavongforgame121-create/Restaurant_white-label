@@ -95,8 +95,10 @@
     "serviceFees": "Phí dịch vụ (chỉ thẻ)",
     "serviceCharges": "Phí dịch vụ đặt tiệc",
     "tips": "Tiền tip",
+    "giftCards": "Trả bằng thẻ quà tặng",
+    "mealCredits": "Trả bằng tín dụng bữa ăn",
     "grossReceipts": "Tổng thu",
-    "breakdownCaption": "Tổng thu là toàn bộ số tiền đã giao dịch, gồm thuế, phí và tiền tip — con số mà màn hình này trước đây gọi là “Doanh thu”."
+    "breakdownCaption": "Tổng thu là toàn bộ số tiền đã giao dịch, gồm thuế, phí và tiền tip, chưa trừ tiền hoàn lại — con số mà màn hình này trước đây gọi là “Doanh thu”."
   },
   "orders": {
     "title": "Đơn hàng",

@@ -11,6 +11,7 @@
 import {
   CATERING_LINE_CASES,
   CONSOLIDATION_CASES,
+  CORPORATE_PLAN_CASES,
   GROUP_CONSOLIDATION_CASES,
   GROUP_FOOD_CASES,
   LINE_TOTAL_CASES,
@@ -31,6 +32,7 @@ import {
   consolidateLines,
   type CoreGroup,
   coreGroupsOf,
+  corporatePlanOf,
   type DishGroupRow,
   foodCentsByParticipant,
   giftCardCreditOf,
@@ -452,7 +454,8 @@ Deno.test('v11 parity: 3000 generated v11 orders price, fold and store exactly a
         'folded line',
       );
       eq(a.lineSubtotal, b.lineSubtotal, `line subtotal ${JSON.stringify(b.line)}`);
-      eq(a.modifier_total, b.modifier_total, 'modifier_total');
+      // By value: compiled code is not consistent about r2's -0 and 0, and JSON writes both as 0.
+      eq(a.modifier_total === b.modifier_total, true, `modifier_total ${b.modifier_total} / ${a.modifier_total}`);
       // The four keys every reader uses, the same entries (stored in group order now, not sent order).
       const key = (x: { option_id: string }) => x.option_id;
       same(
@@ -581,6 +584,13 @@ for (const c of SPLIT_PLAN_CASES) {
   Deno.test(`splitPlanOf: ${c.name}`, () => {
     same(splitPlanOf(c.body as Parameters<typeof splitPlanOf>[0], c.internal), c.expect);
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// v12.5 orders billed to a company.
+
+for (const c of CORPORATE_PLAN_CASES) {
+  Deno.test(`corporatePlanOf: ${c.name}`, () => same(corporatePlanOf(c.body, c.internal), c.expect));
 }
 
 const total = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);

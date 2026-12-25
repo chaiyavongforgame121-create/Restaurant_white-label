@@ -35,7 +35,8 @@
   "paymentMethod": {
     "cash": "Tiền mặt",
     "card": "Thẻ",
-    "transfer": "Chuyển khoản QR"
+    "transfer": "Chuyển khoản QR",
+    "invoice": "Hóa đơn công ty"
   },
   "filters": {
     "saved": "Đã lưu:",

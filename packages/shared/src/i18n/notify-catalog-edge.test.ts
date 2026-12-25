@@ -163,7 +163,8 @@ describe('notifyLink', () => {
     const PAGES: Array<[RegExp, string]> = [
       [/^low_stock$/, 'inventory'], [/^insights_/, 'insights'], [/^catering_/, 'catering'], [/^meal_plan_/, 'meal-plans'],
     ];
-    for (const template of STAFF) {
+    // These two bring their own page (admin_path): see the courier and POS case below.
+    for (const template of STAFF.filter((k) => k !== 'courier_failed' && k !== 'pos_sync_failed')) {
       const link = notifyLink(template, { order_path: '/r/x/orders/1' }, BRANCH);
       expect(link.app).toBe('admin');
       expect(link.path.split('?')[0], template).toBe(`/b/${BRANCH}/${PAGES.find(([re]) => re.test(template))?.[1] ?? 'orders'}`);
@@ -258,6 +259,58 @@ describe('notifyLink', () => {
       link: { app: 'web', path: `/r/g/account/meal-plans/${id}` },
     });
     expect(notifyLink('meal_plan_order_failed', vars, BRANCH)).toEqual({ app: 'admin', path: `/b/${BRANCH}/meal-plans?tab=days` });
+  });
+
+  it('company account messages render and open the invite or the invoice', () => {
+    const token = 'ab'.repeat(32);
+    const vars = { storefront_path: '/r/g', storefront: 'Grill', company: 'Acme', number: 'CI-000001', total: '$12.50', due_date: 'Feb 16, 2027' };
+    expect(renderNotification('corporate_invite', { ...vars, invite_token: token }, 'th', BRANCH)).toEqual({
+      title: 'คุณได้รับเชิญเข้าบัญชีของ Acme',
+      body: 'สั่งอาหารที่ Grill และเรียกเก็บค่าอาหารกับ Acme',
+      cta: 'เปิด',
+      link: { app: 'web', path: `/r/g/account/company?invite=${token}` },
+    });
+    expect(renderNotification('corporate_invoice_ready', { ...vars, invoice_token: token }, 'en', BRANCH)).toEqual({
+      title: 'Invoice CI-000001 from Grill',
+      body: '$12.50 is due on Feb 16, 2027. Open it to print or pay.',
+      cta: 'Pay now',
+      link: { app: 'web', path: `/r/g/invoice/${token}` },
+    });
+    for (const template of ['corporate_invoice_ready', 'corporate_invoice_reminder', 'corporate_invoice_overdue', 'corporate_invoice_paid']) {
+      expect(CATALOG[template], template).toBeDefined();
+      expect(notifyLink(template, { ...vars, invoice_token: token }, BRANCH).path, template).toBe(`/r/g/invoice/${token}`);
+      expect(notifyLink(template, { ...vars, invoice_token: 'short' }, BRANCH), template).toEqual({ app: 'web', path: '/r/g' });
+    }
+  });
+
+  it('courier and POS messages render and open the order, the delivery board or the POS page', () => {
+    const vars = { order_number: 'A1', courier_name: 'Ana P.', provider: 'Uber Direct', order_path: '/r/g/orders/A1', storefront_path: '/r/g' };
+    expect(renderNotification('courier_assigned', vars, 'th', BRANCH)).toEqual({
+      title: 'ไรเดอร์กำลังมา',
+      body: 'Ana P. จาก Uber Direct กำลังไปรับออเดอร์ A1',
+      cta: 'ดูคำสั่งซื้อ',
+      link: { app: 'web', path: '/r/g/orders/A1' },
+    });
+    expect(notifyLink('courier_assigned', { storefront_path: '/r/g' }, BRANCH)).toEqual({ app: 'web', path: '/r/g' });
+    // The paths courier-adapters.ts and pos-square.ts queue.
+    expect(renderNotification('courier_failed', { ...vars, admin_path: `/b/${BRANCH}/deliveries` }, 'en', BRANCH)).toEqual({
+      title: 'Courier problem',
+      body: 'Order A1 needs a look on Live deliveries.',
+      cta: 'Open Orders',
+      link: { app: 'admin', path: `/b/${BRANCH}/deliveries` },
+    });
+    expect(renderNotification('pos_sync_failed', { provider: 'Square', admin_path: `/b/${BRANCH}/pos` }, 'es', BRANCH)).toEqual({
+      title: 'Problema de sincronización del POS',
+      body: 'Square necesita revisión en la página POS.',
+      cta: 'Abrir FavorNoms',
+      link: { app: 'admin', path: `/b/${BRANCH}/pos` },
+    });
+    for (const template of ['courier_failed', 'pos_sync_failed']) {
+      for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', 7, undefined]) {
+        expect(notifyLink(template, { ...vars, admin_path: bad }, BRANCH), `${template} ${bad}`).toEqual({ app: 'admin', path: '/' });
+      }
+    }
+    expect(notifyLink('pos_order_cancelled', vars, BRANCH)).toEqual({ app: 'admin', path: `/b/${BRANCH}/orders` });
   });
 
   it('a meal plan cancelled with no money back does not speak of a refund', () => {

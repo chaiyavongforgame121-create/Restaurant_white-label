@@ -127,6 +127,8 @@
     "over_budget": "Vượt ngân sách {budget} mỗi người.",
     "over_group_budget": "Ngân sách nhóm đã hết.",
     "not_on_group_menu": "{item} không có trong thực đơn của nhóm.",
+    "below_min_qty": "{item} nay có số lượng tối thiểu nên không đặt được trong đơn nhóm. Hãy bỏ món này rồi gửi lại.",
+    "needs_lead_time": "{item} cần đặt trước lâu hơn thời gian còn lại. Hãy bỏ món này rồi gửi lại.",
     "item_unavailable": "{item} hiện không có.",
     "modifier_selection_invalid": "Hãy kiểm tra lựa chọn của {item}.",
     "too_many_lines": "Quá nhiều món cho một đơn.",

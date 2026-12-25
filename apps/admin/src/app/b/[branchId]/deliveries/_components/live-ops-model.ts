@@ -1,4 +1,5 @@
 import type { BranchRider, LiveDelivery } from '@favornoms/database/queries';
+import type { CourierMode, CourierProvider } from '../../branch/_components/courier-settings-model';
 import {
   dispatchLine,
   findRiderAction,
@@ -181,8 +182,10 @@ export function formatCountdown(ms: number): string {
  * have a rider position by definition; drawing those put a scooter on the map that
  * nobody was riding.
  */
-export function riderPosition(d: Pick<LiveDelivery, 'driver_id' | 'driver_lat' | 'driver_lng' | 'status'>): { lat: number; lng: number } | null {
-  if (!d.driver_id) return null;
+export function riderPosition(
+  d: Pick<LiveDelivery, 'driver_id' | 'driver_lat' | 'driver_lng' | 'status' | 'courier_job_id'>,
+): { lat: number; lng: number } | null {
+  if (!d.driver_id && !d.courier_job_id) return null;
   if (d.status !== 'assigned' && d.status !== 'picked_up' && d.status !== 'in_transit') return null;
   const { driver_lat: lat, driver_lng: lng } = d;
   if (lat == null || lng == null) return null;
@@ -241,9 +244,11 @@ function offersOf(assignments: readonly DeliveryAssignmentRef[]): OfferRef[] {
 /**
  * A delivery still waiting for a rider whose order the kitchen has not marked ready (or has taken
  * back from the pass). No rider should be on their way to it yet, so it is the kitchen's, whatever
- * dispatch state an older round left on the row. Unknown when the order was not read.
+ * dispatch state an older round left on the row. Unknown when the order was not read. An outside
+ * courier is booked while the food still cooks, so with one the search is real.
  */
-export function kitchenNotReady(d: Pick<LiveDelivery, 'status' | 'order'>): boolean {
+export function kitchenNotReady(d: Pick<LiveDelivery, 'status' | 'order' | 'courier_job_id'>): boolean {
+  if (d.courier_job_id) return false;
   if (d.status !== 'pending' && d.status !== 'dispatching') return false;
   const kitchen = d.order?.status;
   return kitchen === 'pending' || kitchen === 'confirmed' || kitchen === 'preparing';
@@ -273,6 +278,25 @@ export function describeDelivery(
 ): DeliveryDescription {
   const age = msSince(d.created_at, nowMs) ?? 0;
   const kitchen = d.order?.status;
+
+  if (d.courier_job_id) {
+    // No round, no offer and no rider to accept. The card's courier line says who and when.
+    const detail: DeliveryDetail = { key: 'none' };
+    switch (d.status) {
+      case 'dispatching':
+        // Booked while the food cooks, often for an order placed days ahead: late only once food is waiting for it.
+        return {
+          label: { key: 'findingRider' },
+          variant: 'warning',
+          detail,
+          overdue: kitchen === 'ready' && age > OVERDUE_AFTER_MS,
+        };
+      case 'assigned':
+        return { label: { key: 'riderAccepted' }, variant: 'info', detail, overdue: false };
+      case 'failed':
+        return { label: { key: 'failed' }, variant: 'danger', detail, overdue: true };
+    }
+  }
 
   switch (d.status) {
     case 'pending': {
@@ -383,7 +407,8 @@ export function describeDelivery(
       return {
         label: { key: 'onTheWay' },
         variant: 'default',
-        detail: eta != null ? { key: 'eta', minutes: eta } : { key: 'etaUnknown' },
+        // etaUnknown waits for a rider's GPS; a courier company may never send one.
+        detail: eta != null ? { key: 'eta', minutes: eta } : { key: d.courier_job_id ? 'none' : 'etaUnknown' },
         overdue: false,
       };
     }
@@ -418,12 +443,15 @@ export function isStale(d: LiveDelivery, nowMs: number): boolean {
   if (age == null || age < STALE_AFTER_MS) return false;
   if (d.status === 'picked_up' || d.status === 'in_transit') return false;
   if (d.status === 'assigned' && d.accepted_at) return false;
+  // Nor one a courier is booked for: an order placed days ahead is hours old when its search starts, and the server
+  // ends a job nobody answers for.
+  if (d.courier_job_id && d.status !== 'failed') return false;
   return true;
 }
 
 /** Manual offer to a specific rider. staff_assign_driver refuses once the rider accepted. */
 export function canAssign(d: LiveDelivery, selfDelivery: boolean): boolean {
-  if (selfDelivery) return false;
+  if (selfDelivery || d.courier_job_id) return false;
   if (d.status !== 'pending' && d.status !== 'dispatching' && d.status !== 'assigned') return false;
   return !d.accepted_at;
 }
@@ -437,10 +465,69 @@ export function canAssign(d: LiveDelivery, selfDelivery: boolean): boolean {
  * search on top of it is how one rider used to be offered the same order three times.
  */
 export function findRiderFor(d: LiveDelivery, selfDelivery: boolean, line: DispatchLine): FindRiderAction {
-  if (selfDelivery) return null;
+  if (selfDelivery || d.courier_job_id) return null;
   if (d.status !== 'pending' && d.status !== 'dispatching') return null;
   if (d.order?.status !== 'ready') return null;
   return findRiderAction(line);
+}
+
+const COURIER_PROVIDERS: readonly CourierProvider[] = ['uber_direct', 'nash', 'doordash_drive'];
+
+/** The company as a key under couriers.provider. Null while none has taken the job. */
+export function courierProvider(value: string | null | undefined): CourierProvider | null {
+  return COURIER_PROVIDERS.find((p) => p === value) ?? null;
+}
+
+export type CourierAction = 'book' | 'rebook' | 'cancel' | 'use_own';
+
+export interface CourierActions {
+  actions: CourierAction[];
+  /** A courier is on the way: ending the job may cost a cancel fee. */
+  mayCostFee: boolean;
+}
+
+/**
+ * What staff can do about an outside courier. `mode` is 'off' unless couriers are on for the branch: then nothing
+ * can be booked (courier_claim refuses it), but a job that is already running can still be ended.
+ */
+export function courierActions(d: LiveDelivery, mode: CourierMode): CourierActions {
+  if (d.courier_job_id) {
+    switch (d.status) {
+      case 'dispatching':
+      case 'assigned':
+        return { actions: ['cancel', 'use_own'], mayCostFee: d.status === 'assigned' };
+      case 'failed':
+        return { actions: mode === 'off' ? ['use_own'] : ['rebook', 'use_own'], mayCostFee: false };
+      default:
+        return { actions: [], mayCostFee: false };
+    }
+  }
+  // courier_claim's rule: never over a rider who holds the job, or food that has left the shop.
+  const free = !d.driver_id && !d.accepted_at && d.status !== 'picked_up' && d.status !== 'in_transit';
+  // courier_only books by itself, except an order paid neither by card nor by a company: that one is the staff's to book.
+  const theirs =
+    mode === 'manual' || mode === 'courier_only' || d.status === 'failed' || d.dispatch_state === 'no_rider_found';
+  return { actions: mode !== 'off' && free && theirs ? ['book'] : [], mayCostFee: false };
+}
+
+/** A payments row as the booking question reads it: dollars, and the order's total beside it. */
+export interface OrderPayment {
+  method: string;
+  status: string;
+  amount: number;
+  orders: { total: number } | null;
+}
+
+const cents = (dollars: number) => Math.round(Number(dollars) * 100);
+
+/**
+ * courier_due's rule for booking without being asked, turned round: nothing by card or on a company's bill, or part of the total still owed
+ * (a catering deposit). A courier collects no money. No rows says nothing: a reader without payments.view gets none.
+ */
+export function moneyLeftToCollect(payments: readonly OrderPayment[]): boolean {
+  const done = payments.filter((p) => p.status === 'completed');
+  const paid = done.reduce((sum, p) => sum + cents(p.amount), 0);
+  return payments.length > 0 && (!done.some((p) => p.method === 'card' || p.method === 'invoice') || paid < cents(payments[0]?.orders?.total ?? 0));
 }
 
 /** Cancelling from here is only offered while the food is still in the shop. */
@@ -525,7 +612,8 @@ export function boardCounts(ds: readonly LiveDelivery[]): BoardCounts {
         else c.findingRider += 1;
         break;
       case 'assigned':
-        if (!d.driver_id) c.findingRider += 1;
+        if (d.courier_job_id) c.accepted += 1;
+        else if (!d.driver_id) c.findingRider += 1;
         else if (d.accepted_at) c.accepted += 1;
         else c.offered += 1;
         break;
@@ -574,6 +662,7 @@ export const RPC_ERRORS = {
   not_failed: 'notFailed',
   not_self_delivery: 'notSelfDelivery',
   bad_transition: 'badTransition',
+  courier_active: 'courierActive',
   // advance_self_delivery and cancel_order name the same situations in their own words.
   delivery_not_found: 'notFound',
   order_not_found: 'orderNotFound',

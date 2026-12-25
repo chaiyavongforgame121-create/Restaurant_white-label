@@ -4,6 +4,8 @@ import { Card } from '@favornoms/ui';
 import { getServerClient } from '@favornoms/database/server';
 import {
   formatSavedAddress,
+  getCorporateCheckoutContext,
+  getCorporatePortal,
   isPlaceholderCustomerName,
   listActiveCombos,
   listCategories,
@@ -14,12 +16,35 @@ import { sortItemsInMenuOrder } from '@favornoms/shared';
 import type { GroupSetup } from '@/lib/group-api';
 import { resolveScheduleDelivery } from '@/lib/schedule-delivery';
 import { resolveStorefrontStatus, resolveTenant } from '@/lib/tenant';
-import { SetupView } from './_components/setup-view';
+import { SetupView, type GroupCompany } from './_components/setup-view';
 
 export const dynamic = 'force-dynamic';
 
 interface Props {
   params: Promise<{ restaurant: string; branch: string }>;
+}
+
+/** The companies the caller may bill a whole group to, as Organizer or account manager; none when a read failed. */
+async function groupCompanies(supabase: Awaited<ReturnType<typeof getServerClient>>, branchId: string): Promise<GroupCompany[]> {
+  const { data } = await getCorporateCheckoutContext(supabase, branchId);
+  return Promise.all(
+    (data?.accounts ?? [])
+      .filter((a) => a.role !== 'employee')
+      .map(async (a) => {
+        // Only an account manager bills another department: the portal lists them.
+        const all = a.role === 'account_manager' ? (await getCorporatePortal(supabase, a.account_id, null)).data?.departments : null;
+        return {
+          id: a.account_id,
+          name: a.account_name,
+          unusable: a.unusable,
+          departmentId: a.department.id,
+          departments: all?.map((d) => ({ id: d.id, name: d.name, limit: d.daily_allowance })) ?? [
+            // `allowance` is their own, which may differ from the department's that caps a group: the refusal names that one.
+            { ...a.department, limit: null },
+          ],
+        };
+      }),
+  );
 }
 
 /** Start a group order (wave2-group-ordering.md §9.2). Signed in only: the Organizer is an account. */
@@ -35,7 +60,7 @@ export default async function GroupSetupPage({ params }: Props) {
   } = await supabase.auth.getSession();
   const sessionUserId = session?.user.id ?? null;
   const status = await resolveStorefrontStatus(branchId);
-  const [{ data: auth }, setupRes, scheduleDelivery, categories, items, combos, customer, t] = await Promise.all([
+  const [{ data: auth }, setupRes, scheduleDelivery, categories, items, combos, customer, companies, t] = await Promise.all([
     supabase.auth.getUser(),
     supabase.rpc('group_order_setup', { p_branch_id: branchId }),
     resolveScheduleDelivery(supabase, branchId, status),
@@ -50,6 +75,7 @@ export default async function GroupSetupPage({ params }: Props) {
           .eq('branch_id', branchId)
           .maybeSingle()
       : null,
+    sessionUserId && status.features?.corporate === true ? groupCompanies(supabase, branchId) : [],
     getTranslations('group'),
   ]);
   if (!auth.user) redirect(`${base}/sign-in?next=${encodeURIComponent(`${base}/group/new`)}`);
@@ -92,6 +118,7 @@ export default async function GroupSetupPage({ params }: Props) {
       addresses={addresses}
       defaultName={isPlaceholderCustomerName(row?.full_name) ? '' : (row?.full_name ?? '').trim()}
       defaultPhone={row?.phone ?? ''}
+      companies={companies}
     />
   );
 }

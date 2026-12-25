@@ -1,0 +1,213 @@
+{
+  "accountRow": "Tài khoản công ty",
+  "checkout": {
+    "billTo": "Tính cho công ty tôi",
+    "company": "Công ty",
+    "department": "Phòng ban: {name}",
+    "allowanceLeft": "Hạn mức công ty còn lại ngày {date}: {amount}",
+    "companyPays": "Công ty trả",
+    "youPay": "Bạn trả",
+    "restByCard": "Phần còn lại được tính vào thẻ của bạn.",
+    "office": "Giao đến văn phòng",
+    "dropPoint": "Điểm nhận: {place}",
+    "dropTime": "Giờ giao tại văn phòng",
+    "noDropTimes": "Tuần này văn phòng không còn giờ giao.",
+    "unavailable": {
+      "account_blocked": "Tài khoản công ty đang bị tạm giữ. Hãy hỏi người quản lý tài khoản.",
+      "account_paused": "Tài khoản công ty đang tạm dừng.",
+      "account_closed": "Tài khoản công ty đã đóng.",
+      "corporate_off": "Chi nhánh này không hỗ trợ tính tiền cho công ty.",
+      "allowance": "Hạn mức công ty cho ngày đó đã hết.",
+      "department": "Ngân sách tháng của phòng ban đã hết.",
+      "credit": "Công ty đã đạt hạn mức tín dụng."
+    },
+    "otherAddress": "Địa chỉ khác",
+    "restNoCard": "Công ty trả {amount} cho đơn này, nhưng chi nhánh không nhận thẻ cho phần còn lại. Hãy bớt món để dùng tài khoản công ty."
+  },
+  "errors": {
+    "corporate_budget_changed": "Ngân sách công ty vừa thay đổi. Kiểm tra số tiền và thử lại.",
+    "corporate_overage_card_only": "Hãy trả phần còn lại bằng thẻ.",
+    "office_time_invalid": "Hãy chọn một giờ giao của văn phòng.",
+    "corporate_not_member": "Bạn không thuộc tài khoản công ty này.",
+    "corporate_role": "Chỉ người tổ chức và người quản lý tài khoản mới được tính khoản này cho công ty.",
+    "over_allowance": "Ngân sách mỗi người tối đa {limit}.",
+    "generic": "Đã có lỗi. Hãy thử lại."
+  },
+  "order": {
+    "paidByCompany": "Công ty bạn đã trả"
+  },
+  "portal": {
+    "title": "Tài khoản công ty",
+    "none": "Bạn chưa thuộc tài khoản công ty nào tại {store}.",
+    "tabs": {
+      "overview": "Tổng quan",
+      "orders": "Đơn hàng",
+      "invoices": "Hóa đơn",
+      "people": "Thành viên"
+    },
+    "allowanceToday": "Hạn mức hôm nay",
+    "leftOf": "Còn {left} trên {total}",
+    "noAllowance": "Không có hạn mức ngày",
+    "departmentMonth": "{department} tháng này",
+    "spentOf": "{spent} trên {budget}",
+    "creditLimit": "Hạn mức tín dụng",
+    "openBalance": "Số dư chưa thanh toán",
+    "creditLeft": "Tín dụng còn lại",
+    "onHold": "Việc đặt món tính vào tài khoản bị tạm giữ cho đến khi thanh toán hóa đơn quá hạn.",
+    "byDepartment": "Chi tiêu theo phòng ban",
+    "byOffice": "Chi tiêu theo văn phòng",
+    "byStore": "Chi tiêu theo chi nhánh",
+    "recentOrders": "Đơn công ty gần đây",
+    "col": {
+      "date": "Ngày",
+      "person": "Người",
+      "department": "Phòng ban",
+      "office": "Văn phòng",
+      "store": "Chi nhánh",
+      "total": "Tổng",
+      "company": "Phần công ty",
+      "number": "Số",
+      "period": "Kỳ",
+      "due": "Hạn",
+      "paid": "Đã trả",
+      "status": "Trạng thái"
+    },
+    "statement": "Sao kê",
+    "print": "In",
+    "signIn": "Đăng nhập để xem tài khoản công ty của bạn.",
+    "menu": "Đến thực đơn",
+    "retry": "Thử lại",
+    "month": "Tháng",
+    "noOrders": "Chưa có đơn nào tính cho công ty.",
+    "noOrdersMonth": "Không có đơn công ty nào trong tháng này.",
+    "latestOnly": "Chỉ hiển thị {count} mục gần nhất.",
+    "cancelled": "Đã hủy",
+    "refunded": "Đã hoàn tiền",
+    "holdByStore": "Việc đặt món tính vào tài khoản đang bị tạm giữ. Hãy liên hệ {store}.",
+    "noInvoices": "Chưa có hóa đơn.",
+    "openInvoices": "Hóa đơn cần thanh toán",
+    "allPaid": "Không có khoản nào phải trả.",
+    "noPayments": "Chưa có khoản thanh toán nào.",
+    "asOf": "Tính đến {date}"
+  },
+  "status": {
+    "open": "Chưa thanh toán",
+    "paid": "Đã thanh toán",
+    "overdue": "Quá hạn",
+    "void": "Đã hủy",
+    "written_off": "Đã xóa nợ"
+  },
+  "aging": {
+    "current": "Chưa đến hạn",
+    "d1_30": "Trễ 1-30 ngày",
+    "d31_60": "Trễ 31-60 ngày",
+    "d61_90": "Trễ 61-90 ngày",
+    "d90_plus": "Trễ trên 90 ngày"
+  },
+  "people": {
+    "invite": "Mời thành viên",
+    "emails": "Email, mỗi dòng một địa chỉ",
+    "send": "Gửi lời mời",
+    "copyLink": "Sao chép liên kết mời",
+    "copied": "Đã sao chép",
+    "linkOnce": "Liên kết mời chỉ hiện lúc này. Hãy sao chép nếu email chưa bật.",
+    "resend": "Liên kết mời mới",
+    "remove": "Xóa",
+    "role": {
+      "employee": "Nhân viên",
+      "organizer": "Người tổ chức",
+      "account_manager": "Người quản lý tài khoản"
+    },
+    "status": {
+      "invited": "Đã mời",
+      "active": "Đang hoạt động"
+    },
+    "allowance": "Hạn mức ngày",
+    "departmentDefault": "Theo phòng ban",
+    "edit": "Sửa",
+    "saved": "Đã lưu.",
+    "roleLabel": "Vai trò",
+    "roleHint": {
+      "employee": "Đặt món bằng hạn mức ngày.",
+      "organizer": "Có thể tính cả đơn nhóm và tiệc cho công ty.",
+      "account_manager": "Có thể mời thêm người, đổi hạn mức và xem hóa đơn."
+    },
+    "expired": "Lời mời đã hết hạn",
+    "linksTitle": "Liên kết mời",
+    "copyFailed": "Không sao chép được. Hãy chọn liên kết rồi sao chép.",
+    "noneNew": "Tất cả đã ở trong công ty này. Dùng “Liên kết mời mới” ở từng người để mời lại.",
+    "confirmRemove": "Người này không tính đơn cho công ty được nữa. Các đơn trước đây vẫn nằm trong hóa đơn.",
+    "confirmResend": "Liên kết cũ sẽ ngừng hoạt động."
+  },
+  "departments": {
+    "title": "Phòng ban",
+    "add": "Thêm phòng ban",
+    "name": "Tên",
+    "monthlyBudget": "Ngân sách tháng",
+    "noLimit": "Không giới hạn",
+    "archive": "Lưu trữ",
+    "default": "Mặc định",
+    "left": "Tháng này còn {amount}",
+    "allowance": "Hạn mức ngày mỗi người",
+    "allowanceHint": "Để trống: công ty không trả gì cho đơn cá nhân.",
+    "monthlyHint": "Để trống: không giới hạn.",
+    "confirmArchive": "Không chọn được phòng ban này cho đơn mới nữa. Đơn và hóa đơn cũ vẫn giữ tên."
+  },
+  "offices": {
+    "title": "Văn phòng",
+    "hint": "{store} thiết lập văn phòng và giờ giao. Hãy liên hệ để thêm hoặc đổi.",
+    "none": "Chưa có văn phòng.",
+    "inactive": "Không dùng",
+    "noTimes": "Không có giờ giao cố định"
+  },
+  "save": "Lưu",
+  "cancel": "Hủy",
+  "manageErrors": {
+    "last_manager": "Công ty cần ít nhất một người quản lý tài khoản.",
+    "department_in_use": "Hãy chuyển thành viên khỏi phòng ban này trước.",
+    "default_department": "Không thể lưu trữ phòng ban mặc định.",
+    "name_taken": "Tên này đã được dùng.",
+    "rate_limited": "Quá nhiều lần thử. Hãy đợi một chút.",
+    "stale": "Mục này vừa thay đổi. Hãy tải lại trang và kiểm tra.",
+    "name": "Hãy nhập tên.",
+    "email": "Email không hợp lệ: {value}",
+    "emails": "Hãy nhập từ 1 đến {max} email.",
+    "allowance": "Hãy nhập hạn mức ngày từ 0 đến {max, number} hoặc để trống.",
+    "amount": "Hãy nhập số tiền, ví dụ 25 hoặc 25.50, hoặc để trống."
+  },
+  "invite": {
+    "signIn": "Đăng nhập để tham gia",
+    "joined": "Bạn đã tham gia {company}.",
+    "invalid": "Liên kết mời đã hết hạn hoặc đã được dùng.",
+    "prompt": "Một công ty mời bạn đặt món bằng tài khoản của họ tại {store}."
+  },
+  "invoice": {
+    "title": "Hóa đơn {number}",
+    "billTo": "Gửi đến",
+    "from": "Từ",
+    "issued": "Ngày lập",
+    "due": "Hạn thanh toán",
+    "period": "Kỳ",
+    "taxId": "Mã số thuế: {id}",
+    "colDescription": "Mô tả",
+    "colAmount": "Số tiền",
+    "total": "Tổng cộng",
+    "paid": "Đã trả",
+    "balance": "Số tiền còn nợ",
+    "payments": "Thanh toán",
+    "method": {
+      "card": "Thẻ",
+      "check": "Séc",
+      "transfer": "Chuyển khoản",
+      "cash": "Tiền mặt"
+    },
+    "taxNote": "Thuế bán hàng đã gồm trong tổng mỗi đơn.",
+    "terms": "[BẢN NHÁP] Thanh toán trong vòng {days} ngày. Tài khoản có hóa đơn quá hạn có thể bị tạm giữ. Nhà hàng thay văn bản này trước khi dùng.",
+    "payCard": "Thanh toán bằng thẻ",
+    "print": "In / Lưu PDF",
+    "payOther": "Để trả bằng séc hoặc chuyển khoản, hãy liên hệ {store}.",
+    "contact": "Có thắc mắc? Liên hệ {store}.",
+    "payError": "Không thể bắt đầu thanh toán thẻ. Hãy thử lại sau.",
+    "payInProgress": "Một khoản thanh toán thẻ cho hóa đơn này đang được xử lý. Hãy kiểm tra lại sau vài phút."
+  }
+}

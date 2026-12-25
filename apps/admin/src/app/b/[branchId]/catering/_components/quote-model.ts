@@ -76,11 +76,11 @@ export interface RefundSuggestion {
 }
 
 export type BoardStatus =
-  | 'inquiry' | 'quoted' | 'accepted' | 'deposit_paid' | 'balance_due' | 'paid' | 'confirmed' | 'completed' | 'cancelled' | 'closed';
+  | 'inquiry' | 'quoted' | 'accepted' | 'payment_due' | 'deposit_paid' | 'balance_due' | 'paid' | 'billed' | 'confirmed' | 'completed' | 'cancelled' | 'closed';
 
 /** In the order an event goes through them, as the board's tabs show them. */
 export const BOARD_STATUSES: readonly BoardStatus[] = [
-  'inquiry', 'quoted', 'accepted', 'deposit_paid', 'balance_due', 'paid', 'confirmed', 'completed', 'cancelled', 'closed',
+  'inquiry', 'quoted', 'accepted', 'payment_due', 'deposit_paid', 'balance_due', 'paid', 'billed', 'confirmed', 'completed', 'cancelled', 'closed',
 ];
 
 /** get_catering_board reads at most this many days after the first. */

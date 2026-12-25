@@ -10,6 +10,7 @@ import {
   budgetRefusal,
   type ComboRow,
   estimateOwedCents,
+  finishFailure,
   fitsRound,
   type GroupLineIn,
   groupMaxPeople,
@@ -28,6 +29,7 @@ import {
   settlementHolds,
   settlementOwed,
   type SettlementRow,
+  submitCode,
   type SubmitClaim,
 } from './group-rules.ts';
 
@@ -312,6 +314,29 @@ Deno.test('placeOrderBody: a card claim goes as the split plan with the group ti
   same([body.payment_method, body.payment_plan, body.group_tip_percent], ['card', 'split', 15]);
   same('payment_plan' in placeOrderBody(claim(), { tipPercent: 15 }), false, 'cash');
   same('payment_plan' in placeOrderBody(card), false, 'no split context');
+});
+
+Deno.test('placeOrderBody: a company pays for the whole group; no company, no key', () => {
+  same(placeOrderBody(claim({ corporate_account_id: id(90), corporate_department_id: id(91) })), {
+    ...placeOrderBody(claim()),
+    corporate: { account_id: id(90), department_id: id(91), kind: 'group' },
+  });
+  same(placeOrderBody(claim({ corporate_account_id: id(90) })).corporate, { account_id: id(90), department_id: null, kind: 'group' });
+  same('corporate' in placeOrderBody(claim({ corporate_account_id: null, corporate_department_id: null })), false);
+});
+
+Deno.test('submitCode: the reason a round keeps, with the dish it is about, and which feature is off when it is not groups', () => {
+  same(submitCode(409, { error: 'item_unavailable', item_id: id(1) }), `item_unavailable:${id(1)}`);
+  same(submitCode(409, { error: 'combo_unavailable', combo_id: id(2) }), `combo_unavailable:${id(2)}`);
+  same(submitCode(409, { error: 'corporate_department_budget' }), 'corporate_department_budget');
+  same(submitCode(403, { error: 'feature_not_entitled', feature: 'group_ordering' }), 'feature_not_entitled');
+  same(submitCode(403, { error: 'feature_not_entitled', feature: 'corporate' }), 'corporate_off');
+  same(submitCode(409, {}), 'http_409');
+});
+
+Deno.test('finishFailure: an order that stands is sent, also when the finish was lost; any other answer is why not', () => {
+  for (const state of [null, 'submitted', 'already_in_kitchen']) same(finishFailure(state), null, String(state));
+  for (const state of ['reopened', 'cancelled', 'order_cancelled', 'payment_failed', 'unsettled', 'not_found']) same(finishFailure(state), state);
 });
 
 // ---------------------------------------------------------------------------------------------

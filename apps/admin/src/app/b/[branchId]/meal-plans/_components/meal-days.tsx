@@ -9,7 +9,7 @@ import { formatCurrency } from '@favornoms/shared';
 import { Badge, Button, Card, EmptyState, Sheet, useAlert, useConfirm, usePrompt } from '@favornoms/ui';
 import { INPUT_CLS, Labeled } from '../../catering/_components/quote-lines';
 import { useMealAction } from './meal-client';
-import { fitDays } from './meal-plan-model';
+import { fitDays, startPicks, type MealMenu } from './meal-plan-model';
 import { Done, Problem } from './meal-plans-view';
 
 /** One person's meal on one date, its time and amount already written by the server. */
@@ -18,7 +18,11 @@ export interface MealRow {
   person: string;
   customer: string;
   plan: string;
+  /** Its entry in `menus`. */
+  menu: string;
   dishes: string;
+  /** The dishes' ids. */
+  items: string[];
   note: string | null;
   time: string;
   channel: 'pickup' | 'delivery';
@@ -31,7 +35,7 @@ export interface MealRow {
   error: string | null;
   orderNumber: string | null;
   /** What staff may still do with it; all false once the order exists. */
-  can: { move: boolean; skip: boolean; card: boolean };
+  can: { pick: boolean; move: boolean; skip: boolean; card: boolean };
 }
 
 export interface MealDay {
@@ -51,6 +55,8 @@ interface Props {
   range: { from: string; to: string };
   /** Null when the read failed: an empty list would read as "nothing to cook". */
   days: MealDay[] | null;
+  /** What a meal can be changed to, by plan name; every row with `can.pick` has its plan here. */
+  menus: Record<string, MealMenu>;
   canChange: boolean;
   /** The viewer may open the production page. */
   production: boolean;
@@ -63,7 +69,7 @@ const REASONS = [
   'service_date_passed', 'no_active_dish', 'branch_closed_at_scheduled_time', 'delivery_not_available_at_that_time', 'outside_scheduling_window',
 ] as const;
 
-export function MealDays({ branchId, basePath, currency, range, days, canChange, production }: Props) {
+export function MealDays({ branchId, basePath, currency, range, days, menus, canChange, production }: Props) {
   const t = useTranslations('mealPlans');
   const tRange = useTranslations('reports.range');
   const router = useRouter();
@@ -141,7 +147,7 @@ export function MealDays({ branchId, basePath, currency, range, days, canChange,
                             <p className="text-muted-foreground">{r.customer}</p>
                             {r.error && (
                               <p className="mt-1 font-semibold text-danger">
-                                {t(r.can.move ? 'days.orderFailed' : 'days.orderFailedSkip')} ({reason(r.error)})
+                                {t(r.can.move ? 'days.orderFailed' : r.can.pick ? 'days.orderFailedPick' : 'days.orderFailedSkip')} ({reason(r.error)})
                               </p>
                             )}
                           </div>
@@ -153,7 +159,7 @@ export function MealDays({ branchId, basePath, currency, range, days, canChange,
                               {t('days.order', { number: r.orderNumber })}
                             </Link>
                           ) : (
-                            canChange && (r.can.move || r.can.skip) && (
+                            canChange && (r.can.pick || r.can.move || r.can.skip) && (
                               <Button
                                 variant="soft"
                                 size="sm"
@@ -178,6 +184,7 @@ export function MealDays({ branchId, basePath, currency, range, days, canChange,
       {open && (
         <MealDaySheet
           row={open.row}
+          menu={menus[open.row.menu]}
           label={open.label}
           reason={open.row.error && reason(open.row.error)}
           currency={currency}
@@ -189,8 +196,9 @@ export function MealDays({ branchId, basePath, currency, range, days, canChange,
   );
 }
 
-function MealDaySheet({ row, label, reason, currency, onClose, onDone }: {
+function MealDaySheet({ row, menu, label, reason, currency, onClose, onDone }: {
   row: MealRow;
+  menu: MealMenu | undefined;
   label: string;
   reason: string | null;
   currency: string;
@@ -203,7 +211,11 @@ function MealDaySheet({ row, label, reason, currency, onClose, onDone }: {
   const notify = useAlert();
   const { run, busy, error } = useMealAction();
   const [date, setDate] = React.useState('');
-  const act = (action: string, args: Record<string, string>) =>
+  const [picks, setPicks] = React.useState(() => (menu ? startPicks(row.items, menu) : []));
+  // The place of a dish that left the menu must get another, or the meal would lose one the customer paid for.
+  const needed = Math.max(1, row.items.length);
+  const chosen = picks.filter(Boolean);
+  const act = (action: string, args: Record<string, string | string[]>) =>
     run('staff_meal_day_action', { p_day_id: row.id, p_action: action, p_args: args });
   const skip = async (mode: 'credit' | 'refund' | 'cash') => {
     const button = t(`days.skip_${mode}`);
@@ -222,6 +234,9 @@ function MealDaySheet({ row, label, reason, currency, onClose, onDone }: {
     onDone(t('days.doneSkipped', { name: row.person, amount }));
     if (mode === 'cash' && amount !== row.amount) await notify({ title: t('subs.cashDue', { amount }), body: t('subs.cashChanged') });
   };
+  const pick = async () => {
+    if (await act('pick', { items: chosen })) onDone(t('days.donePicked', { name: row.person }));
+  };
   const move = async () => {
     if (await act('move', { date })) onDone(t('days.doneMoved', { name: row.person }));
   };
@@ -235,6 +250,25 @@ function MealDaySheet({ row, label, reason, currency, onClose, onDone }: {
           {reason && <span className="mt-1 block font-semibold text-danger">{reason}</span>}
         </p>
         {error && <Problem>{error}</Problem>}
+        {row.can.pick && menu && (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (chosen.length > 0 && !busy) void pick();
+            }}
+          >
+            {picks.map((value, i) => (
+              <Labeled key={i} label={t('days.pickDish', { n: i + 1 })}>
+                <select required={i < needed} className={INPUT_CLS} value={value} onChange={(e) => setPicks((all) => all.map((p, n) => (n === i ? e.target.value : p)))}>
+                  <option value="">{t(i < needed ? 'editor.chooseDish' : 'editor.noDish')}</option>
+                  {menu.dishes.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </Labeled>
+            ))}
+            <Button type="submit" fullWidth disabled={busy || chosen.length === 0}>{t('days.pick')}</Button>
+          </form>
+        )}
         {row.can.move && (
           <form
             className="space-y-3"

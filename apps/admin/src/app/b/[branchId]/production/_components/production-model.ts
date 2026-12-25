@@ -1,8 +1,14 @@
 /* Pure rules of the production page (group spec §10.2): what the kitchen makes on a day, by
    station, and the sheets printed from it. No React and no database, so they can be unit-tested. */
 
+import { hasFeature, type Entitlements } from '@favornoms/shared';
 import { NO_STATION } from '@/lib/kitchen-stations';
 import { parseComboContents } from '@/app/kitchen/[branchId]/_components/kitchen-model';
+
+/** The page is for restaurants that cook group orders or catering events; every link to it asks this too. */
+export function productionOpen(entitlements: Entitlements): boolean {
+  return hasFeature(entitlements, 'group_ordering') || hasFeature(entitlements, 'catering');
+}
 
 /** One line of get_branch_production: a booked order's line, or a group pick not yet sent. */
 export interface ProductionLine {
@@ -58,8 +64,10 @@ function compareNullable(a: string | null, b: string | null): number {
 /**
  * get_branch_production's answer, read defensively. A group pick whose round already has its live
  * order is dropped: between place-order and the round's finish both are returned for a moment.
+ * Without `groups` (the restaurant has no group ordering) no unsent pick is kept: nothing will send it.
+ * A booked order always is, whatever is switched on now: it still has to be cooked.
  */
-export function parseProduction(raw: unknown): ProductionData {
+export function parseProduction(raw: unknown, groups = true): ProductionData {
   const o = (raw && typeof raw === 'object' ? raw : {}) as { lines?: unknown; stock?: unknown };
   const lines: ProductionLine[] = [];
   for (const entry of Array.isArray(o.lines) ? o.lines : []) {
@@ -102,7 +110,7 @@ export function parseProduction(raw: unknown): ProductionData {
     const qty = x.stock_quantity == null ? null : Number(x.stock_quantity);
     stock.push({ menu_item_id: id, name: text(x.name) ?? '', stock_quantity: qty !== null && Number.isFinite(qty) ? qty : null });
   }
-  return { lines: lines.filter((l) => l.source === 'order' || !sent.has(l.round_id)), stock };
+  return { lines: lines.filter((l) => l.source === 'order' || (groups && !sent.has(l.round_id))), stock };
 }
 
 /** The ?event= value of a line: its order, or the round of a group pick not yet sent. */

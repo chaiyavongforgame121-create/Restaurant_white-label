@@ -6,6 +6,7 @@
   "nav": {
     "dashboard": "แดชบอร์ด",
     "orders": "ออร์เดอร์",
+    "companies": "บัญชีบริษัท",
     "liveDeliveries": "การจัดส่งที่กำลังดำเนินการ",
     "liveDeliveriesHint": "ตำแหน่งปัจจุบันของคนขับและออร์เดอร์ที่กำลังจัดส่ง",
     "menu": "เมนู",
@@ -29,6 +30,7 @@
     "loyaltyRewards": "รางวัลแต้มสะสม",
     "activityLog": "บันทึกกิจกรรม",
     "branchSettings": "ตั้งค่าสาขา",
+    "pos": "ระบบ POS",
     "brandAndBranches": "แบรนด์และสาขา",
     "franchise": "แฟรนไชส์",
     "planBilling": "แพ็กเกจและการชำระเงิน",

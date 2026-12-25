@@ -2,7 +2,24 @@
 // Server-side recalculation never trusts client totals.
 //
 // Version history: see ./CHANGELOG.md (moved out of this file 2026-08-28).
-// Current: v12.4 — catering minimums and lead times on every diner order, and meal credit at checkout
+// Current: v12.6 — a branch that delivers only with outside couriers (docs/phase2/wave5-couriers-pos.md
+// section 2.8: the courier_delivery feature and settings.courier_mode 'courier_only') charges a diner's
+// delivery the courier's price, not the branch's own fee. `courier_quote_id` is the quote the checkout
+// showed (one read by id); expired, or for another address or time, courier-quote is asked again, and
+// `courier_fee_shown` says what the diner saw: a rise of up to $1 is the store's, a bigger one is
+// refused 409 courier_price_changed with the new price. Card only, and a phone the courier can call.
+// Staff and group orders keep the branch's own fee. Every other branch, and every older payload there:
+// v12.5's requests, rows and answers. DEPLOY: after 20261224110000_couriers and courier-quote; the file
+// list gains ../_shared/courier-core.ts.
+// v12.5 — an order billed to a company (docs/phase2/wave5-corporate.md section 8). `corporate`
+// ({ account_id, department_id?, office_id?, kind: 'group' in internal group mode only }) bills a
+// pickup or delivery to the diner's company: up to their allowance, the department's budget and the
+// company's credit (companyShare), the rest on the diner's card; a group order whole or not at all.
+// corporate_bill_order is the word on the budgets; the company's part is an `invoice` payments row,
+// already completed. No card service fee, and an office's address and drop times are the server's
+// own. Without `corporate` (every older payload) the requests, rows and answers are v12.4's.
+// DEPLOY: after 20261224100000_corporate; the file list gains ../_shared/corporate-math.ts.
+// v12.4 — catering minimums and lead times on every diner order, and meal credit at checkout
 // (docs/phase2/wave4-catering-meal-plans.md section 7.3). A diner's dish line under its dish's min_qty
 // or inside its lead_hours is refused 409 (below_min_qty, needs_lead_time), and one whose category is
 // Catering-only 400 item_inactive (reason catering_only); staff are exempt. A group round's lead time
@@ -116,7 +133,7 @@ import {
 // When a booking reaches the kitchen (its own prep time, else Prep time plus busy mode): the same
 // rule as private.order_lead_min() in SQL and the shared orderLeadMin(), pinned by
 // ./kitchen-lead.test.ts and from packages/shared/src/utils/kitchen-lead.test.ts.
-import { groupPrepMinutes, orderLeadMin } from './kitchen-lead.ts';
+import { groupPrepMinutes, kitchenLeadMin, orderLeadMin } from './kitchen-lead.ts';
 // "Accept ASAP delivery orders": the same rule as the storefront's and the admin card's
 // asapDeliveryEnabled(), pinned from packages/shared/src/utils/asap-delivery.test.ts.
 import { asapDeliveryEnabled } from './asap-delivery.ts';
@@ -139,6 +156,7 @@ import {
   checkSelection,
   consolidateLines,
   coreGroupsOf,
+  corporatePlanOf,
   type DishGroupRow,
   foodCentsByParticipant,
   giftCardCreditOf,
@@ -154,6 +172,7 @@ import {
   picksOf,
   priceSelection,
   r2,
+  roundHalfUp,
   selectionDelta,
   splitPlanOf,
   staffDiscountOf,
@@ -164,6 +183,12 @@ import {
 // The group tip of a split order (v12.3): the same sum group-orders splits it by, pinned with the
 // split by ../_shared/order-pricing.test.ts.
 import { groupTipCents } from '../_shared/money-split.ts';
+// What a company pays of an order, and its offices' drop times (v12.5): the checkout's own split,
+// pinned by ../_shared/corporate-math.test.ts.
+import { companyShare, type DropTimes, isDropTime, wholeBillRefusal } from '../_shared/corporate-math.ts';
+// The branch's courier settings, and whether a courier's quote may still be charged (v12.6): courier-quote's
+// own rules, pinned by ../_shared/courier-core.test.ts.
+import { courierPickupAt, courierSettings, dropoffKey, quoteUsable, requoteOutcome } from '../_shared/courier-core.ts';
 
 interface PlaceOrderRequest {
   branch_id: string;
@@ -211,9 +236,29 @@ interface PlaceOrderRequest {
   payment_plan?: 'split';
   /** With payment_plan 'split': the group tip, a whole percent 0..30 of each person's food (absent = 0). */
   group_tip_percent?: number;
+  /** Bill the order to the diner's company (v12.5); `kind: 'group'` in internal group mode only. */
+  corporate?: { account_id: string; department_id?: string | null; office_id?: string | null; kind?: 'group' };
+  /** The courier quote the checkout showed, and its fee in dollars (v12.6). Read only at a courier_only branch. */
+  courier_quote_id?: string;
+  courier_fee_shown?: number;
   /** Lines may name their person (group_participant_id, recipient_name): internal group mode only. */
   items: OrderItemLine[];
   combos?: OrderComboLine[];
+}
+
+/** corporate_order_context's answer (v12.5), in dollars; `error` alone when the order may not be billed. */
+interface CorporateContext {
+  error?: string;
+  member: { id: string };
+  department: { id: string };
+  service_date: string;
+  /** Null for a group: only a person's own order uses an allowance. */
+  allowance_left: number | null;
+  /** Null: no monthly budget. */
+  dept_left: number | null;
+  credit_left: number;
+  office: { address: Record<string, unknown>; drop_point: string | null; drop_times: DropTimes } | null;
+  timezone: string;
 }
 
 // What a group order never carries (v12.2): the diner's own credits, the till's and a table's.
@@ -320,6 +365,51 @@ async function readMarketingClick(admin: SupabaseClient, clickId: unknown): Prom
   }
 }
 
+/** What place-order needs of a courier_quotes row; courier-quote's answer has the first three. */
+interface CourierPrice {
+  id: string;
+  customer_fee_cents: number;
+  eta_min: number | null;
+}
+interface CourierQuoteRow extends CourierPrice {
+  branch_id: string;
+  dropoff_key: string;
+  pickup_at: string;
+  expires_at: string;
+}
+
+/** The quote the checkout showed (v12.6). One read by primary key; never throws: any failure is "no quote", asked again. */
+async function readCourierQuote(admin: SupabaseClient, quoteId: unknown): Promise<CourierQuoteRow | null> {
+  if (!isUuid(quoteId)) return null;
+  const { data, error } = await admin.from('courier_quotes')
+    .select('id, branch_id, dropoff_key, pickup_at, customer_fee_cents, eta_min, expires_at')
+    .eq('id', quoteId)
+    .maybeSingle();
+  if (error) console.error('courier_quote_unreadable', error.message);
+  return (data as CourierQuoteRow | null) ?? null;
+}
+
+/** Today's courier price for a trip (v12.6), or null: no courier takes it, or courier-quote did not answer. */
+async function askCourierQuote(url: string, serviceKey: string, trip: Record<string, unknown>): Promise<CourierPrice | null> {
+  try {
+    const res = await fetch(`${url}/functions/v1/courier-quote?forceFunctionRegion=us-east-1`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(trip),
+      // It asks every courier company at once, 6 seconds a call.
+      signal: AbortSignal.timeout(20_000),
+    });
+    const a = await res.json() as { error?: string; courier_quote_id?: string; delivery_fee?: number; eta_min?: number | null };
+    if (res.ok && isUuid(a.courier_quote_id) && typeof a.delivery_fee === 'number') {
+      return { id: a.courier_quote_id, customer_fee_cents: roundHalfUp(a.delivery_fee * 100), eta_min: a.eta_min ?? null };
+    }
+    if (a.error !== 'courier_unavailable') console.error('courier_quote_failed', res.status, a.error);
+  } catch (e) {
+    console.error('courier_quote_failed', e instanceof Error ? e.message : String(e));
+  }
+  return null;
+}
+
 // What reserve_order_credits refuses with, and the status each is answered with. Anything else it
 // raises is this function's own fault and stays a 500.
 const CREDIT_REFUSALS: Array<[string, number]> = [
@@ -363,7 +453,7 @@ Deno.serve(async (req: Request) => {
   if (!hasItems && !hasCombos) return json(400, { error: 'empty_order' });
   if (!Array.isArray(payload.items)) payload.items = [];
   if (!Array.isArray(payload.combos)) payload.combos = [];
-  if (payload.channel === 'delivery' && !payload.delivery_address?.line1 && !payload.saved_address_id) return json(400, { error: 'delivery_address_required' });
+  if (payload.channel === 'delivery' && !payload.delivery_address?.line1 && !payload.saved_address_id && !payload.corporate?.office_id) return json(400, { error: 'delivery_address_required' });
   if (!payload.customer_phone) return json(400, { error: 'customer_phone_required' });
   // Dine-in ordered by the diner has to say which table, or the food has nowhere
   // to go. Staff surfaces legitimately ring up walk-in dine-in with no table, so
@@ -388,6 +478,10 @@ Deno.serve(async (req: Request) => {
   const splitCheck = splitPlanOf(payload, internal);
   if ('refused' in splitCheck) return json(400, { error: 'bad_request', field: splitCheck.refused });
   const split = splitCheck.plan;
+  // BILLED TO A COMPANY (v12.5). A body with no `corporate` (every older one) gets null: old path.
+  const corporateCheck = corporatePlanOf(payload, internal);
+  if ('refused' in corporateCheck) return json(400, { error: 'corporate_field_refused', field: corporateCheck.refused });
+  const corporate = corporateCheck.plan;
   if (internal) {
     if (!isUuid(payload.group_order_id) || !isUuid(payload.group_round_id) || !isUuid(payload.acting_user_id)) {
       return json(400, { error: 'internal_needs_group' });
@@ -572,6 +666,7 @@ Deno.serve(async (req: Request) => {
       authedUserId = user?.id ?? null;
     }
   }
+  if (corporate && !authedUserId) return json(401, { error: 'corporate_sign_in_required' });
 
   // STAFF OR DINER, decided before anything else reads either. A counter or POS sale is staff-placed
   // only when the caller may ring up at THIS branch: the same rule as
@@ -634,8 +729,9 @@ Deno.serve(async (req: Request) => {
   // sale, and a group order (v12.2: it sends only the Organizer's saved address), defaults to
   // 'hand_to_me' (the rider phones the customer). The whitelisted object is merged into
   // delivery_address later so it survives a saved-address rebuild.
+  // A company's office brings its own (v12.5, below).
   let dropoff: { dropoff_pref: (typeof DROPOFF_PREFS)[number]; dropoff_other?: string; gate_code?: string; room?: string } | null = null;
-  if (payload.channel === 'delivery') {
+  if (payload.channel === 'delivery' && !corporate?.officeId) {
     const pref = payload.delivery_address?.dropoff_pref ?? (staffPlaced || internal ? 'hand_to_me' : undefined);
     if (!pref || !DROPOFF_PREFS.includes(pref)) return json(400, { error: 'dropoff_required' });
     const dropoffOther = clip(payload.delivery_address?.dropoff_other, 120);
@@ -754,11 +850,26 @@ Deno.serve(async (req: Request) => {
   // branch that does not deliver has to be refused here rather than by
   // orders_billing_gate mid-handler. The restaurant id is passed as well because it
   // is already in hand — it saves the branch lookup.
-  const ent = await loadEntitlements(
-    admin,
-    { restaurantId: branch.restaurant_id, branchId: payload.branch_id },
-    { delivery: true },
-  );
+  //
+  // Beside it (v12.5), so no round trip is added: may this diner bill the company, and what is left.
+  const [ent, companyRead] = await Promise.all([
+    loadEntitlements(
+      admin,
+      { restaurantId: branch.restaurant_id, branchId: payload.branch_id },
+      { delivery: true },
+    ),
+    corporate
+      ? admin.rpc('corporate_order_context', {
+        p_user_id: authedUserId,
+        p_branch_id: branch.id,
+        p_account_id: corporate.accountId,
+        p_kind: corporate.kind,
+        p_department_id: corporate.departmentId,
+        p_office_id: corporate.officeId,
+        p_service_at: openAt,
+      })
+      : null,
+  ]);
   if (!ent.entitled) return json(402, billingInactiveBody('orders'));
   if (payload.channel === 'delivery' && !edgeHasFeature(ent, 'delivery')) {
     return json(403, featureNotEntitledBody('delivery'));
@@ -767,6 +878,31 @@ Deno.serve(async (req: Request) => {
   // has not switched it off (v12.2): the same answer the storefront and the group RPCs read.
   if (internal && !(edgeHasFeature(ent, 'group_ordering') && edgeBranchSwitchOn(branch.settings, 'group_ordering'))) {
     return json(403, featureNotEntitledBody('group_ordering'));
+  }
+  let company: CorporateContext | null = null;
+  if (companyRead) {
+    if (!(edgeHasFeature(ent, 'corporate') && edgeBranchSwitchOn(branch.settings, 'corporate'))) {
+      return json(403, featureNotEntitledBody('corporate'));
+    }
+    if (companyRead.error || !companyRead.data) {
+      return json(500, { error: 'corporate_lookup_failed', detail: companyRead.error?.message });
+    }
+    company = companyRead.data as CorporateContext;
+    if (company.error) {
+      return json(company.error === 'corporate_not_member' || company.error === 'corporate_role' ? 403 : 409, company);
+    }
+    // An office is delivered to at its own times, when it has any, and at its drop point.
+    if (company.office) {
+      const times = company.office.drop_times;
+      if (
+        Object.values(times).some((t) => t.length > 0) &&
+        !(scheduledFor && isDropTime(times, Date.parse(scheduledFor), company.timezone))
+      ) {
+        return json(409, { error: 'office_time_invalid' });
+      }
+      const dropPoint = clip(company.office.drop_point, 120);
+      dropoff = dropPoint ? { dropoff_pref: 'other', dropoff_other: dropPoint } : { dropoff_pref: 'hand_to_me' };
+    }
   }
 
   // Quantities first: every check below sums them. A combo line is held to the same rule as a
@@ -1131,50 +1267,60 @@ Deno.serve(async (req: Request) => {
   // Entitlement gate on card. Unlike the merchant's own matrix below, this one is
   // NOT staff-exempt: if card_payment was never paid for, the counter cannot take
   // a card either. Checked before the matrix so the reason returned is the true one.
-  if (payload.payment_method === 'card' && !edgeHasFeature(ent, 'card_payment')) {
-    return json(403, featureNotEntitledBody('card_payment'));
-  }
-
-  // A diner's card is charged on the branch's own Stripe account (Connect, direct charges:
-  // docs/PAYMENTS-STRIPE-CONNECT-2026-09-24.md), so a storefront card order needs a connected
-  // account that Stripe lets take charges — private.branch_card_ready(), read here as the row
-  // itself because the account id is also recorded on the payment below. Without one the diner
-  // would be handed an order nobody can take their card for, so it is refused before anything is
-  // written. Fail closed: an unreadable row is not a ready account.
   //
-  // Staff are exempt, and on purpose. A counter or POS card sale is taken on the shop's own
-  // terminal and only recorded here (record_counter_payment); it never touches Stripe, so it
-  // needs no connected account and is not held for one.
+  // Asked here, before anything is priced. A company order (v12.5) is asked once its total is known,
+  // and only when the diner owes part of it: what the company pays needs no payment method.
   const webCard = isStorefrontCard(payload.payment_method, staffPlaced);
   let stripeAccount: string | null = null;
-  if (webCard) {
-    const { data: acct, error: acctErr } = await admin
-      .from('branch_payment_accounts')
-      .select('stripe_account_id, charges_enabled')
-      .eq('branch_id', branch.id)
-      .maybeSingle();
-    if (acctErr) console.error('branch_payment_account_read_failed', { branch_id: branch.id, detail: acctErr.message });
-    stripeAccount = readyStripeAccount(acct as { stripe_account_id?: string | null; charges_enabled?: boolean | null } | null);
-    if (!stripeAccount) return json(400, { error: 'card_not_configured' });
-  }
+  const paymentRefusal = async (): Promise<Response | null> => {
+    if (payload.payment_method === 'card' && !edgeHasFeature(ent, 'card_payment')) {
+      return json(403, featureNotEntitledBody('card_payment'));
+    }
 
-  // A branch that has not uploaded its QR cannot accept transfers, whatever the matrix
-  // says — the diner would reach a payment step with nothing to scan. The counter's QR sale
-  // passes here and is settled straight after by record_counter_transfer.
-  if (payload.payment_method === 'transfer') {
-    const qr = settings.qr_transfer as { image_url?: string } | undefined;
-    if (!qr?.image_url) return json(400, { error: 'transfer_not_configured' });
-  }
+    // A diner's card is charged on the branch's own Stripe account (Connect, direct charges:
+    // docs/PAYMENTS-STRIPE-CONNECT-2026-09-24.md), so a storefront card order needs a connected
+    // account that Stripe lets take charges — private.branch_card_ready(), read here as the row
+    // itself because the account id is also recorded on the payment below. Without one the diner
+    // would be handed an order nobody can take their card for, so it is refused before anything is
+    // written. Fail closed: an unreadable row is not a ready account.
+    //
+    // Staff are exempt, and on purpose. A counter or POS card sale is taken on the shop's own
+    // terminal and only recorded here (record_counter_payment); it never touches Stripe, so it
+    // needs no connected account and is not held for one.
+    if (webCard) {
+      const { data: acct, error: acctErr } = await admin
+        .from('branch_payment_accounts')
+        .select('stripe_account_id, charges_enabled')
+        .eq('branch_id', branch.id)
+        .maybeSingle();
+      if (acctErr) console.error('branch_payment_account_read_failed', { branch_id: branch.id, detail: acctErr.message });
+      stripeAccount = readyStripeAccount(acct as { stripe_account_id?: string | null; charges_enabled?: boolean | null } | null);
+      if (!stripeAccount) return json(400, { error: 'card_not_configured' });
+    }
 
-  const paymentMethods = settings.payment_methods as Record<string, Record<string, boolean>> | undefined;
-  // scheduledFor is set exactly when scheduled_for was, or (group mode) from the round.
-  const orderMode = scheduledFor ? 'scheduled' : 'asap';
-  // Dine-in never shows the diner a payment step — they settle at the restaurant,
-  // and the checkout sends 'cash' purely because payments.method is NOT NULL.
-  // Running that through the matrix would let a branch which turned asap.cash off
-  // (a perfectly reasonable delivery/pickup policy) kill every dine-in order.
-  if (payload.channel !== 'dine_in' && paymentMethods?.[orderMode]?.[payload.payment_method] === false) {
-    if (!staffPlaced) return json(400, { error: 'payment_method_not_accepted' });
+    // A branch that has not uploaded its QR cannot accept transfers, whatever the matrix
+    // says — the diner would reach a payment step with nothing to scan. The counter's QR sale
+    // passes here and is settled straight after by record_counter_transfer.
+    if (payload.payment_method === 'transfer') {
+      const qr = settings.qr_transfer as { image_url?: string } | undefined;
+      if (!qr?.image_url) return json(400, { error: 'transfer_not_configured' });
+    }
+
+    const paymentMethods = settings.payment_methods as Record<string, Record<string, boolean>> | undefined;
+    // scheduledFor is set exactly when scheduled_for was, or (group mode) from the round.
+    const orderMode = scheduledFor ? 'scheduled' : 'asap';
+    // Dine-in never shows the diner a payment step — they settle at the restaurant,
+    // and the checkout sends 'cash' purely because payments.method is NOT NULL.
+    // Running that through the matrix would let a branch which turned asap.cash off
+    // (a perfectly reasonable delivery/pickup policy) kill every dine-in order.
+    if (payload.channel !== 'dine_in' && paymentMethods?.[orderMode]?.[payload.payment_method] === false) {
+      if (!staffPlaced) return json(400, { error: 'payment_method_not_accepted' });
+    }
+    return null;
+  };
+  if (!corporate) {
+    const refusal = await paymentRefusal();
+    if (refusal) return refusal;
   }
 
   // WHOSE ORDER. Customers are one row per (branch, user): each branch keeps its own diners, points
@@ -1261,10 +1407,14 @@ Deno.serve(async (req: Request) => {
   // Capped at SERVICE_FEE_MAX_PERCENT (3, in ./card.ts): a branch saved at 5% under the old 25%
   // ceiling is charged 3% on the next order, without anyone re-saving it.
   const serviceFeePercent = serviceFeePercentOf(settings);
-  const serviceFee = cardServiceFeeOf(subtotal, staffDiscount, serviceFeePercent, payload.payment_method === 'card');
+  // A company order pays none, whoever pays the rest (v12.5, the owner's Q12).
+  const serviceFee = cardServiceFeeOf(subtotal, staffDiscount, serviceFeePercent, payload.payment_method === 'card' && !corporate);
 
-  let deliveryAddress = payload.delivery_address ?? null;
-  if (payload.saved_address_id && customerId) {
+  const office = company?.office ?? null;
+  let deliveryAddress = office
+    ? { ...office.address, notes: clip(payload.delivery_address?.notes, 300) || undefined } as never
+    : payload.delivery_address ?? null;
+  if (payload.saved_address_id && customerId && !office) {
     const { data: a } = await admin.from('customer_addresses').select('*').eq('id', payload.saved_address_id).eq('customer_id', customerId).maybeSingle();
     // The checkout sends both delivery_address and saved_address_id — a
     // freshly-typed "Delivery instructions" note beats the saved row's stale
@@ -1281,6 +1431,14 @@ Deno.serve(async (req: Request) => {
     const { dropoff_pref: _p, dropoff_other: _o, gate_code: _g, room: _r, ...rest } = (deliveryAddress ?? {}) as Record<string, unknown>;
     deliveryAddress = { ...rest, ...dropoff } as never;
   }
+
+  // OUTSIDE COURIERS ONLY (v12.6). A staff sale keeps the branch's own fee, and its courier is booked from
+  // the board. So does a group's round: it may pay cash, and nobody is there to accept a price when it is sent.
+  const courierOnly = payload.channel === 'delivery' && !staffPlaced && !internal &&
+    edgeHasFeature(ent, 'courier_delivery') && courierSettings(settings).mode === 'courier_only';
+  // Started now, awaited after quote_delivery, so it adds no round trip. It never rejects.
+  const courierQuoteP = courierOnly ? readCourierQuote(admin, payload.courier_quote_id) : null;
+  let courierQuoteId: string | null = null;
 
   // Distance-based delivery quote (server-authoritative — same RPC the checkout
   // UI previews with). Without coordinates the branch's flat settings.delivery_fee
@@ -1319,6 +1477,49 @@ Deno.serve(async (req: Request) => {
     } else {
       console.warn('delivery_no_coords:flat_fee', { branch_id: payload.branch_id, staff: staffPlaced });
     }
+  }
+
+  // v12.6: the courier's price takes the place of the branch's fee; the radius above still holds.
+  if (courierOnly) {
+    // A checkout from before v12.6 sends no quote and knows none of these codes: tell it to refresh.
+    const hint = payload.courier_quote_id == null ? { hint: STALE_CREDIT_HINT } : {};
+    // Of a company order only the diner's own part must be by card, asked once the split is known.
+    if (!corporate && payload.payment_method !== 'card') return json(400, { error: 'courier_needs_card', ...hint });
+    if (!realPhone(payload.customer_phone)) return json(400, { error: 'courier_needs_phone', ...hint });
+    // No map pin (or no answer about the radius): no trip a courier can be asked for.
+    if (dropoffLat == null || dropoffLng == null) return json(409, { error: 'courier_unavailable', ...hint });
+
+    const addr = deliveryAddress as unknown as { line1: string; city?: string | null; state?: string | null; postal_code?: string | null };
+    const now = Date.now();
+    // The same trip at another hour has another price: courier-quote's own 10 minutes.
+    const pickupAt = courierPickupAt({ scheduledFor, createdAt: new Date(now).toISOString(), now, leadMin: kitchenLeadMin(settings) });
+    const seen = await courierQuoteP;
+    const usable = seen != null &&
+      quoteUsable(seen, { branchId: branch.id, dropoffKey: dropoffKey(dropoffLat, dropoffLng, addr.line1), now }) &&
+      Math.abs(Date.parse(seen.pickup_at) - Date.parse(pickupAt)) <= 10 * 60_000;
+    const quote = usable ? seen : await askCourierQuote(url, serviceKey, {
+      branch_id: branch.id,
+      lat: dropoffLat,
+      lng: dropoffLng,
+      address_line: addr.line1,
+      city: addr.city,
+      state: addr.state,
+      postal_code: addr.postal_code,
+      ...(scheduledFor ? { scheduled_for: scheduledFor } : {}),
+    });
+    if (!quote) return json(409, { error: 'courier_unavailable', ...hint });
+
+    const shownCents = usable
+      ? quote.customer_fee_cents
+      : typeof payload.courier_fee_shown === 'number' ? roundHalfUp(payload.courier_fee_shown * 100) : null;
+    const price = requoteOutcome(shownCents, quote.customer_fee_cents);
+    if (price.kind === 'changed') {
+      return json(409, { error: 'courier_price_changed', delivery_fee: price.chargeCents / 100, courier_quote_id: quote.id, eta_min: quote.eta_min, ...hint });
+    }
+    deliveryFee = price.chargeCents / 100;
+    tripEtaMin = quote.eta_min ?? tripEtaMin;
+    tripSurge = null; // the branch's surge is not in the courier's price
+    courierQuoteId = quote.id;
   }
 
   // Promo. Checked against this diner's record at this branch (p_customer_id: this function runs as
@@ -1489,10 +1690,37 @@ Deno.serve(async (req: Request) => {
 
   const total = orderTotalOf({ taxableBase, deliveryFee, serviceFee, tip: tipAmount, tax: taxAmount, giftCardCredit, mealCredit });
 
+  // What the company pays (v12.5): of a person's order up to the smallest limit, of a group's all or
+  // nothing. A total of 0 bills nobody. corporate_bill_order asks the limits again, under a lock.
+  let companyCents = 0;
+  if (corporate && company && total > 0) {
+    const cents = (dollars: number) => roundHalfUp(Number(dollars) * 100);
+    const totalCents = cents(total);
+    const deptLeftCents = company.dept_left === null ? null : cents(company.dept_left);
+    const creditLeftCents = cents(company.credit_left);
+    if (corporate.kind === 'group') {
+      const refusal = wholeBillRefusal(totalCents, deptLeftCents, creditLeftCents);
+      if (refusal) return json(409, { error: refusal });
+      companyCents = totalCents;
+    } else {
+      const share = companyShare({ totalCents, allowanceLeftCents: cents(company.allowance_left ?? 0), deptLeftCents, creditLeftCents });
+      if (share.companyCents === 0) return json(409, { error: 'corporate_nothing_left', limited_by: share.limitedBy });
+      companyCents = share.companyCents;
+    }
+  }
+  const corporateAmount = companyCents / 100;
+  // What is left for the diner to pay: the whole total of every other order.
+  const amountDue = r2(total - corporateAmount);
+  if (corporate && amountDue > 0) {
+    if (payload.payment_method !== 'card') return json(409, { error: 'corporate_overage_card_only' });
+    const refusal = await paymentRefusal();
+    if (refusal) return refusal;
+  }
+
   // A storefront card order under Stripe's 50-cent minimum could never be charged: refused here,
   // before anything is taken, so the diner picks another method instead of meeting a payment form
   // that cannot work. Nothing to pay at all is fine — there is no payment to take.
-  if (cardTotalTooSmall(webCard, total)) {
+  if (cardTotalTooSmall(webCard, amountDue)) {
     return json(400, { error: 'card_amount_too_small', minimum: CARD_MIN_CHARGE });
   }
 
@@ -1544,6 +1772,7 @@ Deno.serve(async (req: Request) => {
     // And the plan (v12.3): order_payment_outstanding then counts the people's holds against the total.
     ...(split ? { payment_plan: 'split' } : {}),
     ...(mealCredit > 0 ? { meal_credit_amount: mealCredit } : {}),
+    ...(corporate && companyCents > 0 ? { corporate_account_id: corporate.accountId, corporate_amount: corporateAmount } : {}),
     scheduled_for: scheduledFor,
     held,
     // Set here as well as by the payments trigger. The order row is inserted BEFORE the
@@ -1559,7 +1788,7 @@ Deno.serve(async (req: Request) => {
     // taken on the terminal and is recorded straight after.
     // A split order (v12.3) waits for its people's holds: payments_lock_split, called by
     // group-orders right after this answer, attaches them and re-reads the flag.
-    awaiting_payment: split ? true : orderAwaitsPayment(payload.payment_method, staffPlaced, total),
+    awaiting_payment: split ? true : orderAwaitsPayment(payload.payment_method, staffPlaced, amountDue),
     status_history: [{ status: 'pending', at: new Date().toISOString(), scheduled_for: scheduledFor, held }],
   }).select('id, order_number, customer_id').single();
 
@@ -1606,7 +1835,7 @@ Deno.serve(async (req: Request) => {
   // The customer is the order's own (the insert's triggers have the last word on it).
   const reserveCredits = pointsSpent > 0 || promoId != null || giftCardCode != null;
   // An order that cannot be finished is deleted, giving back first what reserve_order_credits took.
-  // Its meal credit needs no call: the ledger's redeem row goes with the order (on delete cascade).
+  // Its meal credit and its company charge need no call: their rows go with the order (on delete cascade).
   const undoOrder = async (release: boolean) => {
     if (release) {
       const { error: relErr } = await admin.rpc('release_order_credits', { p_order_id: order.id, p_promo_id: promoId });
@@ -1652,6 +1881,32 @@ Deno.serve(async (req: Request) => {
       if (detail.includes('meal_credit_changed')) return json(409, { error: 'meal_credit_changed', hint: STALE_CREDIT_HINT });
       return json(500, { error: 'credit_reservation_failed', detail });
     }
+  }
+  // The company's part, billed under the company's lock (v12.5): of two orders spending the same
+  // allowance, budget or credit the second is refused.
+  let chargeId: string | null = null;
+  if (corporate && company && companyCents > 0) {
+    const { data: charge, error: billErr } = await admin.rpc('corporate_bill_order', {
+      p_order_id: order.id,
+      p_ctx: {
+        kind: corporate.kind,
+        account_id: corporate.accountId,
+        branch_id: branch.id,
+        department_id: company.department.id,
+        member_id: company.member.id,
+        office_id: corporate.officeId,
+        amount: corporateAmount,
+        service_date: company.service_date,
+      },
+    });
+    if (billErr) {
+      await undoOrder(reserveCredits);
+      // P0001 is a refusal, its code the message; anything else is a fault, not the budget's.
+      return billErr.code === 'P0001'
+        ? json(409, { error: 'corporate_budget_changed', reason: billErr.message })
+        : json(500, { error: 'corporate_bill_failed', detail: billErr.message });
+    }
+    chargeId = charge as string;
   }
 
   // Whose line it is (v12.2, group mode only; validated and trimmed above). Named only when set, so
@@ -1721,27 +1976,51 @@ Deno.serve(async (req: Request) => {
   // sale with no gateway (it used to be labelled 'stripe' too, which it never was).
   //
   // A split order (v12.3) has no row of its own: its people's card holds are its payments.
-  const { data: payment, error: payErr } = total > 0 && !split
-    ? await admin.from('payments').insert({
+  const ownRow = amountDue > 0 && !split
+    ? {
       order_id: order.id,
       branch_id: payload.branch_id,
-      amount: total,
+      amount: amountDue,
       method: payload.payment_method,
       status: 'pending',
       ...pendingPaymentGateway(webCard, stripeAccount),
-    }).select('id').single()
-    : { data: null, error: null };
+    }
+    : null;
+  let payment: { id: string } | null = null;
+  let payErr: { message: string } | null = null;
+  if (corporate && companyCents > 0) {
+    // The company's part beside the diner's (v12.5), in one statement: both rows or neither. It is
+    // on the company's next invoice, so nothing waits for it.
+    const { data, error } = await admin.from('payments').insert([
+      ...(ownRow ? [ownRow] : []),
+      {
+        order_id: order.id,
+        branch_id: payload.branch_id,
+        amount: corporateAmount,
+        method: 'invoice',
+        status: 'completed',
+        paid_at: new Date().toISOString(),
+        gateway: null,
+        gateway_metadata: { corporate_account_id: corporate.accountId, charge_id: chargeId },
+      },
+    ]).select('id, method');
+    payment = data?.find((p) => p.method !== 'invoice') ?? null;
+    payErr = error;
+  } else if (ownRow) {
+    ({ data: payment, error: payErr } = await admin.from('payments').insert(ownRow).select('id').single());
+  }
   // A storefront card order is paid against this row and nothing else; without it the order would
   // sit "awaiting payment" with nothing the diner could pay. Call it off rather than strand it,
   // the way every other path cancels (the 30-minute expiry included): a status update, after
   // which the orders cancel triggers put back the stock its lines took and the points, promo, gift
-  // card and meal credit it reserved, and orders_status_history_trigger records the step.
-  if (webCard && total > 0 && !split && (payErr || !payment)) {
+  // card and meal credit it reserved, and orders_status_history_trigger records the step. A company
+  // order whose rows failed goes the same way, and orders_corporate_release voids its charge (v12.5).
+  if ((webCard && ownRow && (payErr || !payment)) || (companyCents > 0 && payErr)) {
     console.error('card_payment_insert_failed', { order_id: order.id, detail: payErr?.message ?? null });
     const { error: cancelErr } = await admin.from('orders').update({
       status: 'cancelled',
       awaiting_payment: false,
-      cancellation_reason: 'The card payment could not be set up.',
+      cancellation_reason: ownRow ? 'The card payment could not be set up.' : 'The company bill could not be recorded.',
     }).eq('id', order.id).eq('status', 'pending');
     if (cancelErr) console.error('card_order_cancel_failed', { order_id: order.id, detail: cancelErr.message });
     return json(500, { error: 'payment_insert_failed' });
@@ -1765,6 +2044,8 @@ Deno.serve(async (req: Request) => {
       ...(tripDistanceKm != null ? { distance_km: tripDistanceKm } : {}),
       ...(tripEtaMin != null ? { estimated_duration_min: tripEtaMin } : {}),
       ...(tripSurge != null ? { surge_multiplier: tripSurge } : {}),
+      // The quote the diner paid by (v12.6): what the courier is booked with while it is good.
+      ...(courierQuoteId ? { courier_quote_id: courierQuoteId } : {}),
     });
   }
 
@@ -1774,6 +2055,8 @@ Deno.serve(async (req: Request) => {
     // Only when the till looked a number up: whether it found this branch's customer, so the
     // cashier can tell a walk-in sale from one filed under a regular.
     ...(staffPlaced && lookupPhone ? { customer_matched: order.customer_id != null } : {}),
+    // A company order (v12.5): what the company pays, and what the diner's card still owes.
+    ...(corporate ? { corporate_amount: corporateAmount, amount_due: amountDue } : {}),
     // A split order (v12.3): each person's food and the row's money in cents, so group-orders
     // splits it without reading the order back.
     ...(split

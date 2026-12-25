@@ -137,7 +137,9 @@
       "title": "Interruptores de funciones",
       "description": "Activa o desactiva funciones de la plataforma para todos.",
       "combos": "Combos",
-      "giftCards": "Tarjetas de regalo"
+      "giftCards": "Tarjetas de regalo",
+      "posOrderPush": "Enviar pedidos al POS (Square)",
+      "doordashDrive": "Demo de DoorDash Drive (sandbox)"
     },
     "save": "Guardar configuración",
     "saved": "Guardado ✓",

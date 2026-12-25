@@ -1,0 +1,25 @@
+{
+  "checkout": {
+    "deliveredBy": "จัดส่งโดย {provider}",
+    "fee": "ค่าส่ง {fee} · ประมาณ {minutes} นาที",
+    "feeOnly": "ค่าส่ง {fee}",
+    "quoting": "กำลังเช็กราคาค่าส่ง…",
+    "unavailable": "ตอนนี้ไม่มีไรเดอร์ส่งถึงที่นี่ ลองรับเองหรือใช้ที่อยู่อื่น",
+    "cardOnly": "การจัดส่งโดยไรเดอร์ภายนอกชำระด้วยบัตรเท่านั้น",
+    "priceChanged": "ค่าส่งเปลี่ยนเป็น {fee} แตะสั่งอาหารเพื่อยืนยัน",
+    "phoneRequired": "ใส่เบอร์โทรเพื่อให้ไรเดอร์ติดต่อคุณได้"
+  },
+  "tracking": {
+    "deliveredBy": "จัดส่งโดย {provider}",
+    "courier": "{name} · {vehicle}",
+    "searching": "กำลังหาไรเดอร์ให้ออเดอร์ของคุณ",
+    "openLive": "เปิดติดตามสด",
+    "support": "รหัสอ้างอิงสำหรับติดต่อ {ref}",
+    "proof": "รูปยืนยันการส่ง"
+  },
+  "provider": {
+    "uber_direct": "Uber",
+    "doordash_drive": "DoorDash",
+    "partner": "พาร์ทเนอร์จัดส่ง"
+  }
+}

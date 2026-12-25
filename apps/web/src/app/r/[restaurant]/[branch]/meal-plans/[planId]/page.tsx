@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import { formatSavedAddress, quoteDelivery } from '@favornoms/database/queries';
+import { formatSavedAddress, getCorporateCheckoutContext, quoteDelivery } from '@favornoms/database/queries';
 import { getServerClient } from '@favornoms/database/server';
 import { storefrontBase } from '@favornoms/database/storefront-path';
 import { firstStartDate } from '@favornoms/shared';
@@ -37,7 +37,7 @@ export default async function MealPlanPage({ params }: Props) {
   } = await supabase.auth.getSession();
   if (!session) redirect(`${base}/sign-in?next=${encodeURIComponent(`${base}/meal-plans/${planId}`)}`);
 
-  const [setupRes, tax, customer] = await Promise.all([
+  const [setupRes, tax, customer, company] = await Promise.all([
     supabase.rpc('meal_plans_setup', { p_branch_id: branchId }),
     supabase.from('branches').select('sales_tax_rate').eq('id', branchId).maybeSingle(),
     supabase
@@ -46,6 +46,7 @@ export default async function MealPlanPage({ params }: Props) {
       .eq('user_id', session.user.id)
       .eq('branch_id', branchId)
       .maybeSingle(),
+    status.features?.corporate === true ? getCorporateCheckoutContext(supabase, branchId) : null,
   ]);
   // Without any one of these the page would quote a wrong total.
   const failed = setupRes.error ?? tax.error ?? customer.error;
@@ -85,6 +86,8 @@ export default async function MealPlanPage({ params }: Props) {
       cardReady={setup.card_ready}
       canAutoRenew={plan.kind !== 'credit_pack' && plan.auto_renew_allowed && setup.saved_cards && setup.card_ready}
       addresses={addresses}
+      // An employee bills only their own orders; a failed read offers no company.
+      companies={(company?.data?.accounts ?? []).filter((a) => a.role !== 'employee')}
       firstMeal={plan.kind === 'credit_pack' ? null : firstStartDate(todayIn(status.timezone, now), plan, status.timezone, now)}
     />
   );

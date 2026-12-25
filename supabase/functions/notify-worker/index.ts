@@ -85,6 +85,7 @@ import {
 import { groupTimeVars } from '../_shared/notify-catalog-group.ts';
 import { eventTimeVars } from '../_shared/notify-catalog-catering.ts';
 import { mealPlanVars } from '../_shared/notify-catalog-meal-plans.ts';
+import { corporateDateVars } from '../_shared/notify-catalog-corporate.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -195,13 +196,13 @@ const MONEY_VARS = ['earnings', 'subtotal', 'total'] as const;
  */
 interface RecipientProfile {
   userId: string | null;
-  /** customers.email or drivers.email. Staff mail is looked up by userId when it is sent. */
+  /** The row's own address. Staff mail is looked up by userId when it is sent. */
   email: string | null;
   /** customers.phone / drivers.phone. */
   phone: string | null;
   /** customers.branch_id (the abandoned-cart address check). */
   branchId: string | null;
-  /** The row's preferred_language when it is one of the four, else English. */
+  /** The row's own language (a company's, for its people) when it is one of the four, else English. */
   language: NotifyLocale;
   /** drivers.distance_unit; null for customers and staff (they follow the branch). */
   unit: DistanceUnit | null;
@@ -489,6 +490,8 @@ async function dispatch(
   row: OutboxRow,
   lookups: Lookups,
 ) {
+  // A company and its people are only ever emailed: no phone, and no device registers as them.
+  if (row.channel !== 'email' && row.recipient_type.startsWith('corporate_')) throw new SkipError('channel_unsupported');
   // Nothing is delivered for in_app (staff and drivers read the outbox themselves), so there is
   // nothing to render and no reason to look anything up for it.
   if (row.channel === 'in_app') return;
@@ -525,6 +528,7 @@ async function dispatch(
     // The event and charge times and the refund word, in this reader's language.
     Object.assign(row.variables, eventTimeVars(row.variables, locale), mealPlanVars(row.variables, locale));
   }
+  if (row.template.startsWith('corporate_')) Object.assign(row.variables, corporateDateVars(row.variables, locale));
   if (!Object.hasOwn(CATALOG, row.template) && !warnedTemplates.has(row.template)) {
     warnedTemplates.add(row.template);
     console.warn('notify-worker: no catalog entry, sending English fallback', row.template);
@@ -573,6 +577,9 @@ const RECIPIENT_SOURCE: Record<string, { table: string; columns: string }> = {
   staff: { table: 'staff_members', columns: 'user_id, preferred_language' },
   // A Group Order Participant: no login; the language they joined in.
   group_participant: { table: 'group_participants', columns: 'email, language, status' },
+  // Someone invited to, or in, a company account; and the company's billing contact.
+  corporate_member: { table: 'corporate_members', columns: 'email, status, ...corporate_accounts(language)' },
+  corporate_account: { table: 'corporate_accounts', columns: 'email:billing_email, language' },
 };
 
 /** One recipient's profile, or null for a row that is gone or a type with no table. */
@@ -593,7 +600,8 @@ async function loadRecipient(supabase: Db, type: string, id: string): Promise<Re
   } | null;
   if (!r) return null;
   if (type === 'group_participant' && r.status === 'removed') throw new SkipError('participant_removed');
-  const language = type === 'group_participant' ? r.language : r.preferred_language;
+  if (type === 'corporate_member' && r.status !== 'invited' && r.status !== 'active') throw new SkipError('member_removed');
+  const language = r.language ?? r.preferred_language;
   return {
     userId: r.user_id ?? null,
     email: r.email ?? null,
@@ -617,8 +625,8 @@ async function sendEmail(
     email = await customerEmail(supabase, row, profile);
   } else if (row.recipient_type === 'driver') {
     email = profile?.email ?? null;
-  } else if (row.recipient_type === 'group_participant') {
-    // The address the person gave the group (their row), never one from `variables`.
+  } else if (row.recipient_type === 'group_participant' || row.recipient_type.startsWith('corporate_')) {
+    // The address on their own row, never one from `variables`.
     email = sendableEmail(profile?.email);
   } else if (row.recipient_type === 'staff' && profile?.userId) {
     // staff_members.user_id → auth.users.email (requires service role, which we have)

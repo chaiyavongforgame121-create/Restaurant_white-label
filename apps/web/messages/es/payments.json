@@ -37,7 +37,10 @@
     "unavailable": "Los pagos con tarjeta no están disponibles ahora. Contacta con el restaurante.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "tryAgain": "Reintentar",
-    "backToMenu": "Volver al menú"
+    "backToMenu": "Volver al menú",
+    "seeEvent": "Ver tu evento",
+    "seePlan": "Ver tu plan de comidas",
+    "seeInvoice": "Ver la factura"
   },
   "cards": {
     "navLabel": "Tarjetas guardadas",

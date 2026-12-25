@@ -293,6 +293,8 @@ export async function resolveStorefrontPath(
   }
 }
 
+const COURIER_MODES = ['off', 'own_first', 'courier_only', 'manual'] as const;
+
 function parseSettings(raw: unknown): Branch['settings'] {
   const s = (raw ?? {}) as Record<string, unknown>;
   return {
@@ -304,5 +306,6 @@ function parseSettings(raw: unknown): Branch['settings'] {
     serviceFeePercent: s.service_fee_percent as number | undefined,
     timezone: (s.timezone as string | undefined) ?? 'America/New_York',
     distanceUnit: parseDistanceUnit(s.distance_unit),
+    courierMode: COURIER_MODES.find((mode) => mode === s.courier_mode),
   };
 }

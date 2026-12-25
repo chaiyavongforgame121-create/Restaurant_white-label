@@ -7,16 +7,21 @@ import {
   branchSwitchOn,
   currencySymbol,
   dayActionAllowed,
+  deliveryRangesForDay,
   dishGroups,
   formatCurrency,
   hasFeature,
   intlLocaleFor,
   isUiLocale,
   isValidTimeZone,
+  type DayAction,
+  type WeekdayWindow,
 } from '@favornoms/shared';
 import { getBranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { LockedFeature } from '@/components/locked-feature';
+import { CHANNEL_HOURS, type HoursChannel } from '../branch/_components/channel-hours-model';
+import { productionOpen } from '../production/_components/production-model';
 import { addDays, localDay } from '../reports/_components/report-range';
 import type { InstallmentStatus } from '../catering/_components/quote-model';
 import type { CreditAccess } from './_components/meal-credit-sheet';
@@ -27,9 +32,12 @@ import {
   SUBSCRIPTION_STATUSES,
   fitDays,
   isDay,
+  mealMenu,
   needsOptions,
   type CreditReport,
+  type MealMenu,
   type PlanDish,
+  type PlanHours,
   type PlanKind,
   type PlanRow,
   type SubscriptionStatus,
@@ -138,9 +146,10 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
 
   const plansTab = async () => {
     const canEdit = can('menu.manage');
-    const [planRows, dishes] = await Promise.all([
+    const [planRows, dishes, hours] = await Promise.all([
       read('list_meal_plans_admin', { p_branch_id: branchId }),
       canEdit ? readDishes() : null,
+      canEdit ? readHours() : null,
     ]);
     const plans = planRows as unknown as PlanRow[] | null;
     const weekdayFormat = new Intl.DateTimeFormat(intl, { timeZone: 'UTC', weekday: 'short' });
@@ -166,6 +175,7 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
         restaurantId={branch.restaurant_id}
         plans={plans && plans.map((plan) => ({ plan, facts: facts(plan) }))}
         dishes={dishes}
+        hours={hours}
         weekdays={weekdays}
         symbol={symbol}
         savedCards={hasFeature(subscription.entitlements, 'saved_cards')}
@@ -189,6 +199,25 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
       }));
     } catch (error) {
       console.error('[meal-plans] dishes read failed', error);
+      return null;
+    }
+  };
+
+  /** When the branch takes pickup and delivery orders, as is_branch_open_for asks: the channel's own hours while they are on, else opening hours. */
+  const readHours = async (): Promise<PlanHours | null> => {
+    const week = async (table: string): Promise<WeekdayWindow[]> => {
+      const { data, error } = await supabase.from(table as 'branch_hours').select('day_of_week, opens_at, closes_at').eq('branch_id', branchId);
+      if (error) throw error;
+      return data;
+    };
+    const own = (channel: HoursChannel) =>
+      String(settings[CHANNEL_HOURS[channel].settingsKey]) === 'true' ? week(CHANNEL_HOURS[channel].table) : null;
+    try {
+      const [opening, pickup, delivery] = await Promise.all([week('branch_hours'), own('pickup'), own('delivery')]);
+      const byDay = (windows: WeekdayWindow[] | null) => Array.from({ length: 7 }, (_, dow) => deliveryRangesForDay(opening, windows, dow));
+      return { pickup: byDay(pickup), delivery: byDay(delivery) };
+    } catch (error) {
+      console.error('[meal-plans] hours read failed', error);
       return null;
     }
   };
@@ -254,6 +283,22 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
       p_from: range.from,
       p_to: range.to,
     })) as unknown as DayAnswer[] | null;
+    const allows = (r: DayAnswer['days'][number], action: DayAction) =>
+      dayActionAllowed(r, action, 'staff', { nowMs: 0, refundAllowed: r.refund_ok, planKind: r.kind }).ok;
+    // A meal of a day gone by can no longer be cooked, whatever is on it.
+    const canPick = (date: string, r: DayAnswer['days'][number]) => can('orders.refund') && date >= today && allows(r, 'pick');
+    // Two plans may share a name, not what staff may give on them.
+    const menuKey = (r: DayAnswer['days'][number]) => `${r.kind}:${r.plan_name}`;
+    const pickPlans = new Map((answer ?? []).flatMap((d) => d.days.filter((r) => canPick(d.date, r)).map((r) => [menuKey(r), { name: r.plan_name, kind: r.kind }] as const)));
+    // Only then: the dishes staff can put on those meals.
+    const [plans, menuDishes] = pickPlans.size > 0 ? await Promise.all([read('list_meal_plans_admin', { p_branch_id: branchId }), readDishes()]) : [null, null];
+    const menus: Record<string, MealMenu> = {};
+    if (plans && menuDishes) {
+      for (const [key, plan] of pickPlans) {
+        const onMeals = (answer ?? []).flatMap((d) => d.days.filter((r) => menuKey(r) === key).flatMap((r) => r.items.map((x) => x.menu_item_id)));
+        menus[key] = mealMenu(plan, plans as unknown as PlanRow[], menuDishes, onMeals);
+      }
+    }
     const labelFormat = new Intl.DateTimeFormat(intl, { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
     const time = timeFormat(timeZone);
     const days: MealDay[] = (answer ?? []).map((d) => ({
@@ -261,27 +306,30 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
       label: labelFormat.format(new Date(`${d.date}T12:00:00Z`)),
       people: d.days.filter((r) => r.status !== 'paused').length,
       dishes: d.dishes.map((x) => ({ id: x.menu_item_id, name: x.name, count: x.count })),
-      rows: d.days.map((r) => {
-        const allowed = (action: 'move' | 'skip_credit' | 'skip_refund') =>
-          dayActionAllowed(r, action, 'staff', { nowMs: 0, refundAllowed: r.refund_ok, planKind: r.kind }).ok;
-        return {
-          id: r.id,
-          person: r.member || r.customer_name || t('subs.noName'),
-          customer: [r.customer_name, r.customer_phone].filter(Boolean).join(' · '),
-          plan: r.plan_name,
-          dishes: r.items.map((x) => x.name).join(', '),
-          note: r.note,
-          time: plain(time.format(new Date(r.service_at))),
-          channel: r.channel,
-          status: r.status,
-          amount: money(r.amount + r.delivery_fee),
-          fee: r.delivery_fee > 0 ? money(r.delivery_fee) : null,
-          error: r.error,
-          orderNumber: r.order_number,
-          // A meal with no dish left has nothing to cook on another day either.
-          can: { move: allowed('move') && r.items.length > 0, skip: allowed('skip_credit'), card: allowed('skip_refund') },
-        };
-      }),
+      rows: d.days.map((r) => ({
+        id: r.id,
+        person: r.member || r.customer_name || t('subs.noName'),
+        customer: [r.customer_name, r.customer_phone].filter(Boolean).join(' · '),
+        plan: r.plan_name,
+        menu: menuKey(r),
+        dishes: r.items.map((x) => x.name).join(', '),
+        items: r.items.map((x) => x.menu_item_id),
+        note: r.note,
+        time: plain(time.format(new Date(r.service_at))),
+        channel: r.channel,
+        status: r.status,
+        amount: money(r.amount + r.delivery_fee),
+        fee: r.delivery_fee > 0 ? money(r.delivery_fee) : null,
+        error: r.error,
+        orderNumber: r.order_number,
+        // A meal with no dish left has nothing to cook on another day either.
+        can: {
+          pick: canPick(d.date, r) && (menus[menuKey(r)]?.dishes.length ?? 0) > 0,
+          move: allows(r, 'move') && r.items.length > 0,
+          skip: allows(r, 'skip_credit'),
+          card: allows(r, 'skip_refund'),
+        },
+      })),
     }));
     return (
       <MealDays
@@ -290,8 +338,9 @@ export default async function MealPlansPage({ params, searchParams }: Props) {
         currency={currency}
         range={range}
         days={answer && days}
+        menus={menus}
         canChange={can('orders.refund')}
-        production={hasFeature(subscription.entitlements, 'group_ordering') && (can('kitchen.access') || can('reports.view'))}
+        production={productionOpen(subscription.entitlements) && (can('kitchen.access') || can('reports.view'))}
       />
     );
   };

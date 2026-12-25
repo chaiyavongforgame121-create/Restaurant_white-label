@@ -127,6 +127,8 @@
     "over_budget": "Supera el presupuesto de {budget} por persona.",
     "over_group_budget": "Se acabó el presupuesto del grupo.",
     "not_on_group_menu": "{item} no está en el menú de este grupo.",
+    "below_min_qty": "{item} ahora tiene un pedido mínimo y no puede ir en un pedido en grupo. Quítalo y envía de nuevo.",
+    "needs_lead_time": "{item} necesita más anticipación de la que queda. Quítalo y envía de nuevo.",
     "item_unavailable": "{item} no está disponible ahora.",
     "modifier_selection_invalid": "Revisa las opciones de {item}.",
     "too_many_lines": "Son demasiados platos para un pedido.",

@@ -35,7 +35,8 @@
   "paymentMethod": {
     "cash": "Efectivo",
     "card": "Tarjeta",
-    "transfer": "Transferencia QR"
+    "transfer": "Transferencia QR",
+    "invoice": "Factura de empresa"
   },
   "filters": {
     "saved": "Guardadas:",

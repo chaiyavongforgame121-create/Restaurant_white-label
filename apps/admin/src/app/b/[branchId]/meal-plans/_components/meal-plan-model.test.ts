@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ModifierGroup } from '@favornoms/shared';
 import {
+  closedWeekdays,
   creditCsv,
   fitDays,
   formOf,
   isDay,
+  mealMenu,
   needsOptions,
   planPayload,
   planProblem,
+  startPicks,
   type CreditReport,
   type PlanDish,
   type PlanForm,
@@ -98,6 +101,49 @@ describe('the plan form', () => {
   it('charges no delivery fee per day on a pickup plan', () => {
     expect(planPayload(form({ channel: 'pickup' }), null)).toMatchObject({ channel: 'pickup', delivery_fee_mode: 'included' });
   });
+});
+
+it('names the weekdays the branch is closed on at the ready time', () => {
+  const day = (from: number, to: number): [number, number][] => [[from * 60, to * 60]];
+  // Pickup 9:00 to 11:30 but closed on Sunday; delivery overnight, so its tail is open on every early morning.
+  const hours = {
+    pickup: [[], ...Array.from({ length: 6 }, () => day(9, 11.5))],
+    delivery: Array.from({ length: 7 }, (): [number, number][] => [[0, 120], [22 * 60, 1440]]),
+  };
+  const at = (serviceTime: string, over: Partial<PlanForm> = {}) => closedWeekdays(form({ serviceTime, weekdays: [3, 1, 0], channel: 'pickup', ...over }), hours);
+  expect(at('09:00')).toEqual([0]);
+  // Closing time itself is closed.
+  expect(at('11:30')).toEqual([0, 1, 3]);
+  expect(at('01:00', { channel: 'delivery' })).toEqual([]);
+  expect(at('12:00', { channel: 'delivery' })).toEqual([0, 1, 3]);
+  expect(at('')).toEqual([]);
+  expect(at('23:00', { kind: 'credit_pack' })).toEqual([]);
+});
+
+it('offers a meal the dishes its plan allows, or any for a fixed plan, that can still be cooked without a choice', () => {
+  const plan = (over: Partial<PlanRow>): PlanRow => ({ ...saved, ...over });
+  const plans = [
+    plan({ allowed_item_ids: ['b', 'h', 'o'] }),
+    plan({ id: 'p2', name: 'Dinner', allowed_item_ids: ['a'], picks_per_meal: 3 }),
+    plan({ id: 'p3', name: 'Fixed', kind: 'fixed', allowed_item_ids: [] }),
+  ];
+  const lunch = { name: 'Lunch', kind: 'choose' } as const;
+  expect(mealMenu(lunch, plans, dishes)).toEqual({ dishes: [{ id: 'b', name: 'Green curry' }], picks: 2 });
+  // Renamed since it was bought: every plan customers choose on.
+  expect(mealMenu({ ...lunch, name: 'Old name' }, plans, dishes)).toEqual({ dishes: [{ id: 'a', name: 'Pad Thai' }, { id: 'b', name: 'Green curry' }], picks: 3 });
+  expect(mealMenu(lunch, [], dishes)).toEqual({ dishes: [], picks: 1 });
+  // Taken out of the plan since it was bought, still on this customer's meals and still cooked ('h' is off the menu).
+  expect(mealMenu(lunch, plans, dishes, ['a', 'h'])).toEqual({ dishes: [{ id: 'a', name: 'Pad Thai' }, { id: 'b', name: 'Green curry' }], picks: 2 });
+  // A fixed plan names no dishes to choose from ('o' needs options).
+  expect(mealMenu({ name: 'Fixed', kind: 'fixed' }, plans, dishes)).toEqual({ dishes: [{ id: 'a', name: 'Pad Thai' }, { id: 'b', name: 'Green curry' }], picks: 2 });
+});
+
+it('keeps a place for every dish of the meal, and empties only the one that cannot be cooked', () => {
+  const menu = { dishes: [{ id: 'a', name: 'Pad Thai' }, { id: 'b', name: 'Green curry' }], picks: 2 };
+  expect(startPicks(['h', 'b'], menu)).toEqual(['', 'b']);
+  expect(startPicks([], menu)).toEqual(['', '']);
+  // The plan gives fewer dishes a meal now than when this one was bought.
+  expect(startPicks(['a', 'b', 'a'], menu)).toEqual(['a', 'b', 'a']);
 });
 
 it('a dish needs options as the database says it does', () => {

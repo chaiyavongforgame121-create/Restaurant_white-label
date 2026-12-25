@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import {
-  Award, CalendarDays, Check, ChevronRight, ConciergeBell, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
+  Award, Building2, CalendarDays, Check, ChevronRight, ConciergeBell, CreditCard, Heart, LogOut, MapPin, Receipt, Settings,
   ShieldCheck, Sparkles, Users,
 } from 'lucide-react';
 import { getBrowserClient } from '@favornoms/database/client';
@@ -39,6 +39,7 @@ export function AccountView({
   groupOrders = false,
   catering = false,
   mealPlans = false,
+  corporateOn = false,
 }: {
   base: string;
   brandName: string;
@@ -48,9 +49,10 @@ export function AccountView({
   savedCards?: boolean;
   /** status.features.group_ordering, passed the same way; a missing prop hides the row. */
   groupOrders?: boolean;
-  /** status.features.catering and .meal_plans, the same way. */
+  /** status.features.catering, .meal_plans and .corporate, the same way. */
   catering?: boolean;
   mealPlans?: boolean;
+  corporateOn?: boolean;
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -58,6 +60,8 @@ export function AccountView({
   const tf = useTranslations('favorites');
   const tp = useTranslations('payments');
   const tg = useTranslations('group');
+  // The one 'corporate' text this page is sent (ROOT_NAMESPACES), so it is read by its full key.
+  const tAll = useTranslations();
   const rawLocale = useLocale();
   const numberLocale = intlLocaleFor(isUiLocale(rawLocale) ? rawLocale : DEFAULT_UI_LOCALE);
   const [loyalty, setLoyalty] = React.useState<LoyaltyBalance | null>(null);
@@ -247,6 +251,7 @@ export function AccountView({
         {groupOrders && <Row icon={Users} label={tg('list.title')} href={`${base}/group`} />}
         {catering && <Row icon={ConciergeBell} label={t('rows.catering')} href={`${base}/account/catering`} />}
         {mealPlans && <Row icon={CalendarDays} label={t('rows.mealPlans')} href={`${base}/account/meal-plans`} />}
+        {corporateOn && <Row icon={Building2} label={tAll('corporate.accountRow')} href={`${base}/account/company`} />}
         <Row
           icon={MapPin}
           label={t('sections.addresses')}

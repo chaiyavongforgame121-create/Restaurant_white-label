@@ -11,7 +11,12 @@
 //   view   → 200 { status: 'open' | 'paid' | 'expired' | 'cancelled', purpose, kind, amount (cents),
 //                  capture_method, order_number, due_at, expires_at, storefront: { name, path },
 //                  payer_name, policy, save: 'none' | 'required', requires_sign_in,
-//                  card: { publishable_key, stripe_account } | null }
+//                  card: { publishable_key, stripe_account } | null,
+//                  subject: { feature: 'catering' | 'meal_plans' | 'corporate', id } | null }
+//            subject: the event or meal plan this pays for, by its bare id, for a link. Its page signs
+//            the viewer in and shows it to its own customer only, so nothing else is said here. A
+//            company invoice goes by its own link token: whoever may pay it may read it, until staff
+//            replace that link.
 //            No database write and no rate-limit row: the page renders from this on every load.
 //            save 'required': an installment of a schedule that will charge a saved card later and
 //            has none yet; paying here saves the card (the page says so; paying is the consent).
@@ -76,6 +81,7 @@ interface LinkRow {
   expires_at: string;
   used_at: string | null;
   cancelled_at: string | null;
+  created_at: string;
 }
 
 /** An installment link's schedule, as far as the page needs it. */
@@ -87,6 +93,8 @@ interface InstallmentCtx {
   payer_user_id: string | null;
   saved_payment_method_id: string | null;
   policy: unknown;
+  feature: string | null;
+  subject_id: string | null;
 }
 
 interface Body {
@@ -124,7 +132,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: linkData, error: linkErr } = await admin
     .from('pay_links')
-    .select('id, branch_id, purpose, installment_id, order_id, amount, capture_method, payer_user_id, payer_name, payer_email, payment_id, expires_at, used_at, cancelled_at')
+    .select('id, branch_id, purpose, installment_id, order_id, amount, capture_method, payer_user_id, payer_name, payer_email, payment_id, expires_at, used_at, cancelled_at, created_at')
     .eq('token_hash', await payLinkTokenHash(body.token))
     .maybeSingle();
   if (linkErr) {
@@ -150,7 +158,7 @@ Deno.serve(async (req: Request) => {
 async function loadInstallment(admin: SupabaseClient, installmentId: string): Promise<InstallmentCtx | null> {
   const { data, error } = await admin
     .from('payment_installments')
-    .select('kind, due_at, schedule_id, payment_schedules(order_id, payer_user_id, saved_payment_method_id, policy)')
+    .select('kind, due_at, schedule_id, payment_schedules(order_id, payer_user_id, saved_payment_method_id, policy, feature, subject_id)')
     .eq('id', installmentId)
     .maybeSingle();
   if (error) throw new PaymentsError('lookup_failed', 500, error.message);
@@ -159,7 +167,7 @@ async function loadInstallment(admin: SupabaseClient, installmentId: string): Pr
     kind: string;
     due_at: string;
     schedule_id: string;
-    payment_schedules: { order_id: string | null; payer_user_id: string | null; saved_payment_method_id: string | null; policy: unknown } | null;
+    payment_schedules: Pick<InstallmentCtx, 'order_id' | 'payer_user_id' | 'saved_payment_method_id' | 'policy' | 'feature' | 'subject_id'> | null;
   };
   return {
     kind: row.kind,
@@ -169,7 +177,42 @@ async function loadInstallment(admin: SupabaseClient, installmentId: string): Pr
     payer_user_id: row.payment_schedules?.payer_user_id ?? null,
     saved_payment_method_id: row.payment_schedules?.saved_payment_method_id ?? null,
     policy: row.payment_schedules?.policy ?? null,
+    feature: row.payment_schedules?.feature ?? null,
+    subject_id: row.payment_schedules?.subject_id ?? null,
   };
+}
+
+/** The event, meal plan or company invoice an installment pays for; null for anything else, or when it cannot be read. */
+async function installmentSubject(
+  admin: SupabaseClient,
+  link: LinkRow,
+  inst: InstallmentCtx | null,
+): Promise<{ feature: 'catering' | 'meal_plans' | 'corporate'; id: string } | null> {
+  if (inst?.feature === 'meal_plans') return inst.subject_id ? { feature: 'meal_plans', id: inst.subject_id } : null;
+  if (inst?.feature === 'corporate' && inst.subject_id) {
+    // The invoice's page goes by its own link token. Not for a payment link older than "New invoice link": it was made
+    // from the link staff replaced, and must not hand out the new one.
+    const [invoice, replaced] = await Promise.all([
+      admin.from('corporate_invoices').select('view_token').eq('id', inst.subject_id).maybeSingle(),
+      admin
+        .from('audit_logs')
+        .select('id')
+        .eq('entity_type', 'corporate_invoice')
+        .eq('entity_id', inst.subject_id)
+        .eq('action', 'corporate.new_link')
+        .gt('created_at', link.created_at)
+        .limit(1),
+    ]);
+    const error = invoice.error ?? replaced.error;
+    if (error) console.error('pay-link: invoice read failed', error.message);
+    if (error || !invoice.data || replaced.data?.length) return null;
+    return { feature: 'corporate', id: (invoice.data as { view_token: string }).view_token };
+  }
+  // A catering schedule hangs on its order; the event's page goes by the quote.
+  if (inst?.feature !== 'catering' || !inst.order_id) return null;
+  const { data, error } = await admin.from('catering_quotes').select('id').eq('order_id', inst.order_id).maybeSingle();
+  if (error) console.error('pay-link: event read failed', error.message);
+  return data ? { feature: 'catering', id: (data as { id: string }).id } : null;
 }
 
 /**
@@ -214,10 +257,11 @@ async function handleView(
 ): Promise<Response> {
   const status = payLinkStatus(link, Date.now());
   const orderId = link.order_id ?? inst?.order_id ?? null;
-  const [orderRes, branchRes, account] = await Promise.all([
+  const [orderRes, branchRes, account, subject] = await Promise.all([
     orderId ? admin.from('orders').select('order_number').eq('id', orderId).maybeSingle() : Promise.resolve({ data: null }),
     admin.from('branches').select('name, slug, public_slug, settings, restaurants(name, slug)').eq('id', link.branch_id).maybeSingle(),
     status === 'open' ? branchAccount(admin, link.branch_id) : Promise.resolve(null),
+    installmentSubject(admin, link, inst),
   ]);
   const user = saveRequired ? await requestUser(admin, req) : null;
   const publishableKey = Deno.env.get('STRIPE_PUBLISHABLE_KEY');
@@ -236,6 +280,7 @@ async function handleView(
     save: saveRequired ? 'required' : 'none',
     requires_sign_in: saveRequired && (!user || user.id !== inst?.payer_user_id),
     card: account && publishableKey ? { publishable_key: publishableKey, stripe_account: account } : null,
+    subject,
   });
 }
 

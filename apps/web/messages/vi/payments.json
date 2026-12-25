@@ -37,7 +37,10 @@
     "unavailable": "Hiện không thể thanh toán bằng thẻ. Vui lòng liên hệ nhà hàng.",
     "error": "Đã có lỗi. Vui lòng thử lại.",
     "tryAgain": "Thử lại",
-    "backToMenu": "Quay lại thực đơn"
+    "backToMenu": "Quay lại thực đơn",
+    "seeEvent": "Xem sự kiện của bạn",
+    "seePlan": "Xem gói bữa ăn của bạn",
+    "seeInvoice": "Xem hóa đơn"
   },
   "cards": {
     "navLabel": "Thẻ đã lưu",

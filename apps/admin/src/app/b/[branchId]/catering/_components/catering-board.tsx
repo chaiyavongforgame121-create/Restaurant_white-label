@@ -27,7 +27,6 @@ interface Props {
   range: { from: string; to: string };
   /** By event time; null when the read failed: an empty board would read as "nothing booked". */
   rows: BoardRow[] | null;
-  counts: Partial<Record<BoardStatus, number>>;
   days: { day: string; label: string; events: number }[];
   /** Events a day at most; 0 = no limit. */
   limit: number;
@@ -37,9 +36,11 @@ const STATUS_VARIANT: Record<BoardStatus, React.ComponentProps<typeof Badge>['va
   inquiry: 'warning',
   quoted: 'info',
   accepted: 'warning',
+  payment_due: 'warning',
   deposit_paid: 'info',
   balance_due: 'danger',
   paid: 'success',
+  billed: 'success',
   confirmed: 'success',
   completed: 'neutral',
   cancelled: 'neutral',
@@ -54,7 +55,7 @@ export function StatusBadge({ status }: { status: BoardStatus }) {
 const DATE_CLS =
   'h-11 rounded-xl border border-border bg-background px-3 text-sm tabular-nums outline-none transition-colors focus-visible:border-primary';
 
-export function CateringBoard({ branchId, range, rows, counts, days, limit }: Props) {
+export function CateringBoard({ branchId, range, rows, days, limit }: Props) {
   const t = useTranslations('catering');
   const tRange = useTranslations('reports.range');
   const router = useRouter();
@@ -73,7 +74,7 @@ export function CateringBoard({ branchId, range, rows, counts, days, limit }: Pr
   };
   const href = (row: BoardRow) => `/b/${branchId}/catering/${row.id}`;
   const shown = (rows ?? []).filter((r) => !status || r.status === status);
-  const total = Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
+  const count = (s: BoardStatus | null) => (rows ?? []).filter((r) => !s || r.status === s).length;
 
   // 'failed': the pay link ran out.
   const inTrouble = (r: BoardRow) => !!r.due && (r.due.declined || r.due.status === 'retry' || r.due.status === 'failed');
@@ -151,7 +152,7 @@ export function CateringBoard({ branchId, range, rows, counts, days, limit }: Pr
                   status === s ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-muted',
                 )}
               >
-                {s ? t(`status.${s}`) : t('board.all')} <span className="tabular-nums">({s ? (counts[s] ?? 0) : total})</span>
+                {s ? t(`status.${s}`) : t('board.all')} <span className="tabular-nums">({count(s)})</span>
               </button>
             ))}
           </div>

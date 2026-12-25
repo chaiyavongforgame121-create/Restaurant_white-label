@@ -17,6 +17,7 @@ import {
   formatDistance,
   formatMoney,
   isUiLocale,
+  localDay,
   mealCreditOf,
   parseDeliverySettings,
   parseDistanceUnit,
@@ -36,6 +37,7 @@ import {
   placeOrder,
   quoteDelivery,
   upsertCustomerAddress,
+  type CorporateCheckoutAccount,
   type DeliveryQuote,
   type LoyaltyReward,
   type PlaceOrderInput,
@@ -69,6 +71,7 @@ import {
   type CardFormApi,
   type CardFormState,
 } from '@/components/card-payment/stripe-card-form';
+import { courierProviderKey, quoteCourier, type CourierDropoff, type CourierQuote } from '@/lib/courier-quote';
 import { resolveMyCustomerId } from '@/lib/customer';
 import { clearClickId, readClickId } from '@/lib/link-click';
 import { buildScheduleDays, type ClosurePeriod, type OpeningWindow } from '@/lib/schedule-slots';
@@ -85,6 +88,15 @@ import { pickerLabels } from '@/lib/picker-labels';
 import { linesUsing, useCart, useCartHydrated } from '@/store/cart';
 import { orderErrorKey, placeOrderBody, refusedCartPart } from './order-errors';
 import { orderLinesFromCart } from './cart-order-lines';
+import {
+  billedCompany,
+  CompanyBillCard,
+  companyErrorKey,
+  companySplit,
+  CompanySplitLines,
+  hasDropTimes,
+  type CompanyBill,
+} from './company-bill-card';
 import { useAuth } from '@/components/auth/use-auth';
 import { useApplicationName } from '@/components/install-prompt';
 import { LeaveTableButton, useTablePin } from '../../_components/table-pin';
@@ -306,7 +318,21 @@ interface Props {
    * where meal plans are on. 0, the default, shows no switch and sends nothing about credit.
    */
   mealCreditAvailable?: number;
+  /**
+   * The companies this diner can bill an order to (corporate_checkout_context), read by the server
+   * page only where company accounts are on. Empty, the default, shows nothing and sends nothing.
+   */
+  corporate?: readonly CorporateCheckoutAccount[];
+  /**
+   * Every delivery here goes by outside courier (settings.courierMode 'courier_only', the feature on):
+   * the fee is the courier's price (courier-quote) and only a card pays it. False, the default, is the
+   * branch's own fee (quoteDelivery).
+   */
+  courierOnly?: boolean;
 }
+
+/** The courier's price on screen. place-order's own new price does not name the company. */
+type CourierPrice = Pick<CourierQuote, 'courier_quote_id' | 'delivery_fee' | 'eta_min'> & Partial<Pick<CourierQuote, 'provider'>>;
 
 type BookingPolicy = { windows: OpeningWindow[] | null; closures: ClosurePeriod[] };
 
@@ -346,6 +372,8 @@ export function CheckoutView({
   schedulePolicy = null,
   branchGeo = null,
   mealCreditAvailable = 0,
+  corporate = [],
+  courierOnly: courierOnlyAtRender = false,
 }: Props) {
   const t = useTranslations();
   const rawLocale = useLocale();
@@ -443,6 +471,13 @@ export function CheckoutView({
   const [customerId, setCustomerId] = React.useState<string | null>(null);
   const [quote, setQuote] = React.useState<DeliveryQuote | null>(null);
   const [quoting, setQuoting] = React.useState(false);
+  // Off once courier-quote says this branch is not on couriers after all.
+  const [courierOnly, setCourierOnly] = React.useState(courierOnlyAtRender);
+  const [courierPrice, setCourierPrice] = React.useState<CourierPrice | null>(null);
+  /** Why there is no price: courier-quote's code. */
+  const [courierError, setCourierError] = React.useState<string | null>(null);
+  /** The `error` on screen that is about the courier; it goes when the trip changes. */
+  const courierNotice = React.useRef<string | null>(null);
   // The browser's own read of branches.settings, only when the server page could not read it.
   const [fetchedSettings, setFetchedSettings] = React.useState<Record<string, unknown> | null>(null);
   const settings = serverSettings || fetchedSettings;
@@ -701,6 +736,7 @@ export function CheckoutView({
       setScheduledFor('');
       setScheduleDate('');
       setAsapChoice(null);
+      setDropAt('');
       return;
     }
     if (!scheduledFor) return;
@@ -733,6 +769,9 @@ export function CheckoutView({
     | { status: 'error'; code: string }
   >({ status: 'idle' });
   const [mealCreditOn, setMealCreditOn] = React.useState(false);
+  const [companyBill, setCompanyBill] = React.useState<CompanyBill | null>(null);
+  /** The chosen office's own delivery time (UTC ISO), '' for none; it replaces the pickers' time. */
+  const [dropAt, setDropAt] = React.useState('');
 
   // Distance-based quote when the address has coordinates (server-authoritative —
   // place-order runs the same quote_delivery formula); legacy flat fee otherwise.
@@ -747,13 +786,17 @@ export function CheckoutView({
     quote != null &&
     !quote.deliverable &&
     quote.reason === 'delivery_not_entitled';
+  const courierDelivery = courierOnly && channel === 'delivery';
+  const courierPricePending = courierDelivery && !courierPrice;
   const deliveryFeeBase =
-    channel !== 'delivery' || deliveryNotSold ? 0 : quote?.deliverable ? quote.fee : legacyFlatFee;
+    channel !== 'delivery' || deliveryNotSold
+      ? 0
+      : courierDelivery
+        ? (courierPrice?.delivery_fee ?? 0)
+        : quote?.deliverable
+          ? quote.fee
+          : legacyFlatFee;
   const promoFreeDelivery = promoState.status === 'applied' && promoState.free_delivery;
-  // Coordinates are required only while ENTERING a new address (the autofill is on screen and
-  // actionable). A previously-saved address that happens to lack coords must not trap checkout —
-  // it falls back to the flat delivery fee.
-  const enteringNewAddress = savedAddresses.length === 0 || selectedAddressId === 'new';
   // Dine-in is ASAP only and has no payment step — the diner settles at the
   // restaurant. Both cards are hidden below, so every consumer reads through
   // the derived values (bookedFor, paymentModeKey, effectivePaymentMethod) instead
@@ -797,6 +840,37 @@ export function CheckoutView({
     asapChoice,
     scheduledFor,
   });
+  const tipAmount = computeTipAmount(subtotal, tipPercent, customTip);
+  const promoDiscount = promoState.status === 'applied' ? promoState.amount_off : 0;
+  // The same order billed to a company: no card service fee, and none of the diner's own credits
+  // (reward, gift card, meal credit), which place-order refuses beside a company. Null while the diner
+  // has not asked for it or the company cannot pay; everything below is then the ordinary checkout.
+  // shortcut: `timing` still wants a payment method of the branch's own, even when the company pays it
+  // all; upgrade when a branch without one takes company orders.
+  const companyOffered = corporate.length > 0 && (channel === 'pickup' || channel === 'delivery');
+  const branchTimezone = scheduling?.timezone ?? 'America/New_York';
+  const companyFood = Math.max(0, subtotal - promoDiscount);
+  const companyTotalCents = toCents(
+    companyFood +
+      (promoFreeDelivery ? 0 : deliveryFeeBase) +
+      tipAmount +
+      computeSalesTax(companyFood, salesTaxRate),
+  );
+  const serviceTime = dropAt || timing.bookedFor;
+  const companyDay = companyOffered
+    ? localDay(serviceTime ? Date.parse(serviceTime) : slotClock.getTime(), branchTimezone)
+    : '';
+  const billed = companyOffered
+    ? billedCompany(corporate, companyBill, companyTotalCents, companyDay, channel)
+    : null;
+  // The company's office takes the place of the address form, and its drop times that of the pickers.
+  const office = billed?.office ?? null;
+  const dropTimed = hasDropTimes(office);
+  const dropCoords = office?.address ?? addressCoords;
+  // Coordinates are required only while ENTERING a new address (the autofill is on screen and
+  // actionable). A previously-saved address that happens to lack coords must not trap checkout —
+  // it falls back to the flat delivery fee.
+  const enteringNewAddress = !office && (savedAddresses.length === 0 || selectedAddressId === 'new');
   const deliveryAsapAvailable = timing.delivery.asapAvailable;
   const deliveryBookable = timing.delivery.bookable;
   // "You can still schedule a delivery" is only said when a slot is actually there to book.
@@ -813,23 +887,48 @@ export function CheckoutView({
   // ASAP is ticked when it is available and the diner has neither unticked it nor chosen a time.
   // With no time to choose (scheduling off, no slot left, no payment method for bookings) it is
   // the only order there is, so it stays ticked and the box is disabled.
-  const asapTicked = timing.asapTicked;
+  const asapTicked = !dropTimed && timing.asapTicked;
   // The time this order is booked for, '' when it is not booked. Everything that sends or checks
   // a time reads this: a time left in state after ASAP was ticked, after the order type changed,
   // or after booking stopped being possible, never reaches place-order.
-  const bookedFor = timing.bookedFor;
+  const bookedFor = dropTimed ? dropAt : timing.bookedFor;
+  // What the courier is asked to price: the address as place-order will read it (a saved one from its
+  // row), and the time. Not before there is a time. A string, so it is asked again only when one changes.
+  const savedRow = savedAddresses.find((a) => a.id === selectedAddressId);
+  const dropPlace = office?.address ?? savedRow ?? addressMeta;
+  const courierTrip =
+    courierDelivery && dropCoords && (asapTicked || bookedFor)
+      ? JSON.stringify([
+          {
+            line1: office?.address.line1 ?? savedRow?.address_line1 ?? address,
+            lat: dropCoords.lat,
+            lng: dropCoords.lng,
+            city: dropPlace?.city ?? null,
+            state: dropPlace?.state ?? null,
+            postal_code: dropPlace?.postal_code ?? null,
+          },
+          bookedFor || null,
+        ])
+      : null;
+  // A saved address with no map pin cannot be sent a courier either: place-order answers the same.
+  const courierUnavailable =
+    courierDelivery && (courierError === 'courier_unavailable' || (!dropCoords && !enteringNewAddress));
   // Payment follows the timing, as place-order does (it derives the mode from scheduled_for): an
   // order that is not ASAP is a booking — chosen, or about to be, since ASAP is unticked or
   // unavailable — and is paid under the merchant's "scheduled" column; an ASAP order, a pickup
   // that cannot be booked and dine-in under "asap".
-  const paymentModeKey: PaymentMode = timing.paymentModeKey;
+  const paymentModeKey: PaymentMode = dropTimed ? 'scheduled' : timing.paymentModeKey;
   // The sentences of the chosen order type's timing (pickup has its own: "the time you collect it").
   const copy = timingCopy(channel === 'pickup' ? 'pickup' : 'delivery');
   // What place-order will actually be told. Dine-in has no payment step, so it is sent
-  // as 'cash' — and everything priced off the method has to read this, not `method`.
-  const effectivePaymentMethod: PaymentMethod = isDineIn ? 'cash' : method;
+  // as 'cash' — and everything priced off the method has to read this, not `method`. With a company
+  // the rest is always the diner's card. Nothing left to pay is 'cash' too, so if the company's share
+  // shrank meanwhile the order is refused rather than placed with a part the diner was not shown.
+  const effectivePaymentMethod: PaymentMethod =
+    isDineIn || billed?.split.employeeCents === 0 ? 'cash' : billed ? 'card' : method;
+  // A courier collects no money. Not in paymentMatrix, which also says whether a pickup can be paid.
   const enabledMethods = (['card', 'cash', 'transfer'] as const).filter(
-    (m) => paymentMatrix[paymentModeKey][m],
+    (m) => paymentMatrix[paymentModeKey][m] && (m === 'card' || !courierDelivery),
   );
   // The restaurant does sell card at this mode; this storefront just cannot take one.
   // Worth saying rather than silently dropping a method the diner may have been told to
@@ -857,7 +956,7 @@ export function CheckoutView({
   // Card-only, and derived from the SELECTED tile so the summary row and the
   // "Place order" button re-price the instant the diner switches to cash or QR
   // transfer. Mirrors the same rule in place-order.
-  const serviceFee = computeServiceFee(subtotal, serviceFeePercent, effectivePaymentMethod);
+  const serviceFee = billed ? 0 : computeServiceFee(subtotal, serviceFeePercent, effectivePaymentMethod);
   // Why a reward may not be redeemable right now. Returning the reason (not just
   // a boolean) lets each card say what to DO about it instead of being mutely
   // greyed out. `free_item` needs its item actually in the cart — the reward pays
@@ -878,18 +977,19 @@ export function CheckoutView({
         return r.menu_item_name
           ? t('checkout.rewards.addItem', { item: r.menu_item_name })
           : t('checkout.rewards.addTheItem');
-      if (r.kind === 'free_delivery' && (channel !== 'delivery' || deliveryFeeBase <= 0))
+      // A courier's price still to come is not "no fee": place-order shows it before it takes the reward.
+      if (r.kind === 'free_delivery' && (channel !== 'delivery' || (deliveryFeeBase <= 0 && !courierPricePending)))
         return t('checkout.rewards.deliveryOnly');
       return null;
     },
-    [pointsBalance, subtotal, lines, channel, deliveryFeeBase, t],
+    [pointsBalance, subtotal, lines, channel, deliveryFeeBase, courierPricePending, t],
   );
   const selectedReward = rewards.find((r) => r.id === rewardId) ?? null;
   // Zero without a verified identity, and zero the moment the cart changes out
   // from under a selection, so the summary total matches what the server will
   // actually charge instead of promising a discount place-order would reject.
   const appliedReward =
-    selectedReward && identityVerified && !rewardBlocker(selectedReward) ? selectedReward : null;
+    selectedReward && !billed && identityVerified && !rewardBlocker(selectedReward) ? selectedReward : null;
   // Mirrors the switch in place-order. The server is authoritative; this only
   // keeps the on-screen total honest. The cart goes in so a free item is priced
   // at the unit this cart charges for it (a happy-hour $7.995 is $8.00 off), not
@@ -902,24 +1002,23 @@ export function CheckoutView({
   // — which in turn is measured against deliveryFeeBase, never against this.
   const deliveryFee =
     promoFreeDelivery || appliedReward?.kind === 'free_delivery' ? 0 : deliveryFeeBase;
-  const tipAmount = computeTipAmount(subtotal, tipPercent, customTip);
   // Product-fixed 18 / 20 / 25 — parseTipConfig ignores any presets on the row. The card opens on
   // TIP_DEFAULT_PERCENT, which is one of them, so the tip in the total always has a chip lit.
   const tipPresets = tipPresetsForChannel(tipConfig, channel ?? 'pickup');
   const noTipSelected = !tipCustom && !customTip && tipPercent === 0;
-  const tipWorkerPct = (tipConfig[channel ?? 'pickup'] ?? tipConfig.dine_in).workerPct;
-  const promoDiscount = promoState.status === 'applied' ? promoState.amount_off : 0;
+  // The courier gets the whole tip, whatever the branch's own split (couriers spec D4).
+  const tipWorkerPct = courierDelivery ? 100 : (tipConfig[channel ?? 'pickup'] ?? tipConfig.dine_in).workerPct;
   // The discounted food line. Tax is charged on it, and the gift card can only
   // ever cover it — fees, tip and delivery are never bought with card balance.
   // Discounts can exceed the food, hence the clamp before anything reads it.
   const taxableBase = Math.max(0, subtotal - loyaltyDollarsOff - promoDiscount);
   const taxAmount = computeSalesTax(taxableBase, salesTaxRate);
   const giftCardCredit =
-    giftCardState.status === 'valid' ? Math.min(giftCardState.balance, taxableBase) : 0;
+    giftCardState.status === 'valid' && !billed ? Math.min(giftCardState.balance, taxableBase) : 0;
   // After the gift card, on the food, tax and delivery left; never on the tip or the card fee. Not on
   // a table's order, where place-order refuses it.
   const mealCredit =
-    mealCreditOn && !isDineIn
+    mealCreditOn && !isDineIn && !billed
       ? mealCreditOf(mealCreditAvailable, taxableBase, giftCardCredit, taxAmount, deliveryFee)
       : 0;
   const total = r2(
@@ -928,13 +1027,15 @@ export function CheckoutView({
       taxableBase + deliveryFee + serviceFee + tipAmount + taxAmount - giftCardCredit - mealCredit,
     ),
   );
+  // What the diner pays of it: all, unless a company pays its part.
+  const dueCents = billed ? billed.split.employeeCents : toCents(total);
   // A card is charged only when there is something to charge: a gift card or reward that covers
   // the whole order places it with no payment at all, card or not, exactly as place-order does.
-  const payingByCard = !isDineIn && effectivePaymentMethod === 'card' && total > 0;
+  const payingByCard = !isDineIn && effectivePaymentMethod === 'card' && dueCents > 0;
   // Stripe's form is drawn once the branch's account is known, and stays mounted (hidden) while the
   // diner looks at another method, so switching back does not lose what they typed.
   const cardFormShown =
-    !isDineIn && cardConfig.status === 'ready' && paymentMatrix[paymentModeKey].card && total > 0;
+    !isDineIn && cardConfig.status === 'ready' && paymentMatrix[paymentModeKey].card && dueCents > 0;
   const cardFormPending = payingByCard && (!cardFormShown || cardFormState !== 'ready');
 
   const checkGiftCard = async () => {
@@ -1093,10 +1194,10 @@ export function CheckoutView({
   // Dine-in opts out entirely: it has no payment step on screen.
   React.useEffect(() => {
     if (isDineIn) return;
-    const enabled = (['card', 'cash', 'transfer'] as const).filter((m) => paymentMatrix[paymentModeKey][m]);
-    const fallback = enabled[0];
-    if (fallback && !enabled.includes(method)) setMethod(fallback);
-  }, [paymentModeKey, paymentMatrix, method, isDineIn]);
+    const fallback = enabledMethods[0];
+    if (fallback && !enabledMethods.includes(method)) setMethod(fallback);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- enabledMethods is made of these
+  }, [paymentModeKey, paymentMatrix, method, isDineIn, courierDelivery]);
 
   // The restaurant's own coordinates make a sensible default centre for the map
   // picker when the customer hasn't entered an address yet. The server page passes them
@@ -1175,18 +1276,42 @@ export function CheckoutView({
     }
   };
 
-  // Live delivery quote whenever we know the dropoff coordinates.
+  // Live delivery quote whenever we know the dropoff coordinates: the branch's own fee, or the
+  // courier's price in its place.
+  const ownFeeCoords = channel === 'delivery' && !courierOnly ? dropCoords : null;
   React.useEffect(() => {
-    if (channel !== 'delivery' || !addressCoords) {
-      setQuote(null);
+    // "No courier" and "the price changed" were about another trip.
+    setError((cur) => (cur === courierNotice.current ? null : cur));
+    if (!ownFeeCoords) setQuote(null);
+    if (!courierTrip) {
+      setCourierPrice(null);
+      setCourierError(null);
+    }
+    if (!ownFeeCoords && !courierTrip) {
       setQuoting(false);
       return;
     }
     let cancelled = false;
     setQuoting(true);
     const timer = setTimeout(() => {
+      if (courierTrip) {
+        const [to, at] = JSON.parse(courierTrip) as [CourierDropoff, string | null];
+        void quoteCourier(branchId, to, at).then(({ data, error: code }) => {
+          if (cancelled) return;
+          // The branch's own fee is what place-order charges then: this effect asks for it next.
+          if (code === 'feature_not_entitled') {
+            setCourierOnly(false);
+            return;
+          }
+          setCourierPrice(data);
+          setCourierError(code);
+          setQuoting(false);
+        });
+        return;
+      }
+      if (!ownFeeCoords) return;
       const supabase = getBrowserClient();
-      void quoteDelivery(supabase, branchId, addressCoords.lat, addressCoords.lng).then((q) => {
+      void quoteDelivery(supabase, branchId, ownFeeCoords.lat, ownFeeCoords.lng).then((q) => {
         if (!cancelled) {
           setQuote(q);
           setQuoting(false);
@@ -1197,7 +1322,7 @@ export function CheckoutView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [channel, addressCoords, branchId]);
+  }, [ownFeeCoords, courierTrip, branchId]);
 
   // Wait for this branch's stored cart before showing an "empty" cart —
   // otherwise the page renders empty on first mount before localStorage loads.
@@ -1510,7 +1635,11 @@ export function CheckoutView({
       !asapTicked &&
       !bookedFor
     )
-      errs.schedule = currentTiming.asapAvailable ? t('checkout.errors.timingRequired') : t(copy.required);
+      errs.schedule = dropTimed
+        ? t('corporate.errors.office_time_invalid')
+        : currentTiming.asapAvailable
+          ? t('checkout.errors.timingRequired')
+          : t(copy.required);
     // The list was measured when the order type was chosen, and filling in the form can take long
     // enough for the picked slot to fall inside the minimum lead time. Refresh the list (the
     // re-point effect moves a stale time to the next valid slot) and ask the diner to confirm
@@ -1528,8 +1657,10 @@ export function CheckoutView({
       const nowClock = new Date();
       const fresh = slotsFor(channel, nowClock);
       setSlotClock(nowClock);
-      errs.schedule =
-        fresh.length > 0
+      if (dropTimed) setDropAt('');
+      errs.schedule = dropTimed
+        ? t('corporate.errors.office_time_invalid')
+        : fresh.length > 0
           ? t(copy.stale)
           : currentTiming?.asapAvailable
             ? t(copy.noneLeftAsap)
@@ -1537,11 +1668,12 @@ export function CheckoutView({
     }
     if (!name.trim()) errs.name = t('checkout.errors.nameRequired');
     const phoneDigits = phone.replace(/\D/g, '');
-    if (!phone.trim()) errs.phone = t('checkout.errors.phoneRequired');
+    if (!phone.trim())
+      errs.phone = t(courierDelivery ? 'courier.checkout.phoneRequired' : 'checkout.errors.phoneRequired');
     else if (phoneDigits.length < 10) errs.phone = t('checkout.errors.phoneInvalid');
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
       errs.email = t('checkout.errors.emailInvalid');
-    if (channel === 'delivery') {
+    if (channel === 'delivery' && !office) {
       if (!address.trim()) errs.address = t('checkout.errors.addressRequired');
       else if (enteringNewAddress && !addressCoords)
         errs.address = t('checkout.errors.addressUnconfirmed');
@@ -1603,7 +1735,7 @@ export function CheckoutView({
       // checkout opens with can be the whole total: say how to get past it instead of "pay
       // another way", which a card-only branch does not have. Synchronous, so card.submit() below
       // is still the first thing awaited in the tap.
-      if (toCents(total) < CARD_MIN_CHARGE_CENTS) {
+      if (dueCents < CARD_MIN_CHARGE_CENTS) {
         setError(
           tipAmount > 0
             ? t('checkout.card.belowMinimumTip', { minimum: CARD_MINIMUM })
@@ -1688,8 +1820,10 @@ export function CheckoutView({
         // Structured too, so place-order can resolve it to a real tables row and
         // the kitchen/floor plan stop relying on the notes prefix above.
         table_number: atTable ? pinnedTable!.number : undefined,
-        delivery_address:
-          channel === 'delivery'
+        delivery_address: office
+          ? // Only the notes are read: the address and the drop point are the office's own.
+            { line1: office.address.line1, notes: addressNotes.trim() || undefined }
+          : channel === 'delivery'
             ? {
                 line1: address,
                 line2: addressMeta?.line2,
@@ -1706,7 +1840,7 @@ export function CheckoutView({
               }
             : undefined,
         saved_address_id:
-          selectedAddressId && selectedAddressId !== 'new' ? selectedAddressId : undefined,
+          !office && selectedAddressId && selectedAddressId !== 'new' ? selectedAddressId : undefined,
         // Dine-in has no payment step: 'cash' is "pay at the restaurant", and the
         // only value that neither trips the card_payment entitlement nor breaks
         // the NOT NULL payments.method column.
@@ -1722,11 +1856,16 @@ export function CheckoutView({
         // scheduled_for onto them — and with none, place-order takes the "now" path. A booked
         // pickup is held until its kitchen time, ready for collection at this time.
         scheduled_for: bookedFor || undefined,
-        gift_card_code: giftCardState.status === 'valid' ? giftCardCode.trim() : undefined,
+        gift_card_code: giftCardState.status === 'valid' && !billed ? giftCardCode.trim() : undefined,
         // Only when the total on screen has credit taken off it; every other payload is as before.
         use_meal_credit: mealCredit > 0 || undefined,
         // What it took off, so place-order never charges more than this screen's total for it.
         meal_credit_shown: mealCredit || undefined,
+        corporate: billed ? { account_id: billed.account.account_id, office_id: office?.id } : undefined,
+        // The courier's price on screen. With none, place-order asks for one and answers
+        // courier_price_changed, so it is always seen before it is charged.
+        courier_quote_id: courierDelivery ? courierPrice?.courier_quote_id : undefined,
+        courier_fee_shown: courierDelivery ? courierPrice?.delivery_fee : undefined,
         items: orderLines.items,
         combos: orderLines.combos,
         // place-order v12.1 keeps it as the diner's language; older servers ignore both fields.
@@ -1743,7 +1882,7 @@ export function CheckoutView({
       // customer is signed in. Best-effort — the order already went through. Nothing in the card
       // payment needs the saved row, so the two run side by side.
       const savingAddress =
-        channel === 'delivery' && selectedAddressId === 'new' && address && customerId
+        channel === 'delivery' && !office && selectedAddressId === 'new' && address && customerId
           ? upsertCustomerAddress(supabase, {
               customer_id: customerId,
               line1: address,
@@ -1775,7 +1914,7 @@ export function CheckoutView({
           result.order_id,
           result.order_number,
           card,
-          toCents(total),
+          dueCents,
           addressSaved,
           clickId,
         );
@@ -1821,6 +1960,56 @@ export function CheckoutView({
         setMealCreditOn(false);
         router.refresh();
         setError(t('checkout.mealCreditChanged'));
+        setSubmitting(false);
+        return;
+      }
+      // The courier's price moved by more than the store absorbs: the new one goes on screen, and the next
+      // press accepts it. Or no courier takes the trip any more. A page from before the branch went over to
+      // couriers falls through to the "refresh" sentence instead.
+      if (courierDelivery && (body?.error === 'courier_price_changed' || body?.error === 'courier_unavailable')) {
+        const changed = body.error === 'courier_price_changed';
+        const fee = Number(body.delivery_fee);
+        setCourierPrice(
+          changed
+            ? {
+                courier_quote_id: String(body.courier_quote_id),
+                delivery_fee: fee,
+                eta_min: typeof body.eta_min === 'number' ? body.eta_min : null,
+              }
+            : null,
+        );
+        setCourierError(changed ? null : 'courier_unavailable');
+        courierNotice.current = changed
+          ? t('courier.checkout.priceChanged', { fee: formatCurrency(fee) })
+          : t('courier.checkout.unavailable');
+        setError(courierNotice.current);
+        setSubmitting(false);
+        return;
+      }
+      if (courierDelivery && body?.error === 'courier_needs_phone') {
+        setFieldErrors({ phone: t('courier.checkout.phoneRequired') });
+        phoneRef.current?.focus();
+        setSubmitting(false);
+        return;
+      }
+      // The company's part was refused: its limits or its account changed since this page read them. They
+      // are read again, with today as the day of an order for now, and an office's time is picked again,
+      // since its day may have nothing left.
+      const companyKey =
+        billed &&
+        (body?.error === 'corporate_sign_in_required'
+          ? 'errors.order.signInToOrder'
+          : companyErrorKey(
+              body?.error === 'feature_not_entitled' && body.feature === 'corporate'
+                ? 'corporate_off'
+                : String(body?.error),
+              body?.limited_by,
+            ));
+      if (companyKey) {
+        setDropAt('');
+        if (!timing.bookedFor) setSlotClock(new Date());
+        router.refresh();
+        setError(t(companyKey));
         setSubmitting(false);
         return;
       }
@@ -2009,7 +2198,7 @@ export function CheckoutView({
                 the plain pickup again), so the sentence saying the time is gone would vanish with
                 the block and the next press would place the order for now unexplained. Said here
                 instead. Delivery keeps its block (an ASAP-only delivery shows its fixed box). */}
-            {!timing.whenShown && fieldErrors.schedule && (
+            {!timing.whenShown && !dropTimed && fieldErrors.schedule && (
               <p role="alert" className="mt-2 text-xs text-danger">
                 {fieldErrors.schedule}
               </p>
@@ -2072,7 +2261,7 @@ export function CheckoutView({
                 ASAP deliveries ("Accept ASAP delivery orders" off), and for a pickup that cannot be
                 had now (closed, no payment method for "now"): the pickers stand alone, and each of
                 them brings its own top margin. */}
-            {timing.whenShown && (
+            {timing.whenShown && !dropTimed && (
               <div ref={scheduleSectionRef} className={timing.asapBoxShown ? 'mt-3' : undefined}>
                 {timing.asapBoxShown && (
                   <label
@@ -2241,7 +2430,24 @@ export function CheckoutView({
         {channel === 'delivery' && (
           <Card className="p-5">
             <h2 className="font-display text-lg font-semibold">{t('checkout.deliveryAddress')}</h2>
-            {savedAddresses.length > 0 && (
+            {office && (
+              <div className="mt-3 break-words rounded-xl border border-border bg-muted/30 p-3 text-sm">
+                <p className="flex items-center gap-2 font-medium">
+                  <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" /> {office.name}
+                </p>
+                <p className="text-muted-foreground">
+                  {[office.address.line1, office.address.line2, office.address.city, office.address.state, office.address.postal_code]
+                    .filter(Boolean)
+                    .join(', ')}
+                </p>
+                {office.drop_point && (
+                  <p className="text-muted-foreground">
+                    {t('corporate.checkout.dropPoint', { place: office.drop_point })}
+                  </p>
+                )}
+              </div>
+            )}
+            {!office && savedAddresses.length > 0 && (
               <div className="mt-3 space-y-2">
                 {savedAddresses.map((a) => (
                   <label
@@ -2363,7 +2569,40 @@ export function CheckoutView({
                 )}
               </div>
             )}
-            {quoting && (
+            {courierDelivery && (
+              <div role="status" className="text-xs text-muted-foreground">
+                {quoting ? (
+                  <p className="mt-2">{t('courier.checkout.quoting')}</p>
+                ) : courierPrice ? (
+                  <>
+                    {/* As below: the minutes are an ASAP order's; a booked one has its own time. */}
+                    <p className="mt-2">
+                      {asapTicked && courierPrice.eta_min
+                        ? t('courier.checkout.fee', {
+                            fee: formatCurrency(courierPrice.delivery_fee),
+                            minutes: Math.round(courierPrice.eta_min),
+                          })
+                        : t('courier.checkout.feeOnly', { fee: formatCurrency(courierPrice.delivery_fee) })}
+                    </p>
+                    {courierPrice.provider && (
+                      <p>
+                        {t('courier.checkout.deliveredBy', {
+                          provider: t(`courier.${courierProviderKey(courierPrice.provider)}`),
+                        })}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  courierError && !courierUnavailable && <p className="mt-2">{t('checkout.quote.courierNoPrice')}</p>
+                )}
+              </div>
+            )}
+            {courierUnavailable && !quoting && (
+              <p className="mt-2 text-sm font-medium text-danger" role="alert">
+                {t('courier.checkout.unavailable')}
+              </p>
+            )}
+            {quoting && !courierDelivery && (
               <p className="mt-2 text-xs text-muted-foreground">{t('checkout.quote.calculating')}</p>
             )}
             {!quoting && quote?.deliverable && (
@@ -2402,7 +2641,7 @@ export function CheckoutView({
               </p>
             )}
 
-            <div className="mt-4" ref={dropoffSectionRef}>
+            <div className="mt-4" ref={dropoffSectionRef} hidden={!!office}>
               <label className="mb-1 block text-sm font-medium">{t('checkout.dropoff.title')}</label>
               <div className="grid grid-cols-2 gap-2">
                 {DROPOFF_OPTIONS.map((value) => (
@@ -2519,25 +2758,69 @@ export function CheckoutView({
           </Card>
         )}
 
+        {companyOffered && (
+          <div ref={dropTimed ? scheduleSectionRef : undefined}>
+            <CompanyBillCard
+              accounts={corporate}
+              value={companyBill}
+              onChange={(next) => {
+                setCompanyBill(next);
+                setDropAt('');
+                clearFieldError('schedule');
+              }}
+              channel={channel}
+              totalCents={companyTotalCents}
+              day={companyDay}
+              timezone={branchTimezone}
+              now={slotClock}
+              scheduling={scheduling?.enabled ? scheduling : null}
+              bookedFor={bookedFor}
+              onBook={(iso) => {
+                // A day with nothing left cannot be taken: the company would stop paying, and the
+                // office's times would go with it.
+                const refused =
+                  billed &&
+                  companySplit(billed.account, companyTotalCents, localDay(Date.parse(iso), branchTimezone)).unavailable;
+                if (refused) {
+                  setFieldErrors((cur) => ({ ...cur, schedule: t(`corporate.checkout.unavailable.${refused}`) }));
+                  return;
+                }
+                setDropAt(iso);
+                clearFieldError('schedule');
+              }}
+              cardReady={paymentMatrix[paymentModeKey].card}
+            />
+            {dropTimed && fieldErrors.schedule && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                {fieldErrors.schedule}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Dine-in never picks a method — it is paid at the restaurant, and the
-            checkout sends 'cash' on its behalf. */}
-        {!isDineIn && (
+            checkout sends 'cash' on its behalf. Nor does an order the company pays in full; one it
+            pays in part leaves the card alone to pick. */}
+        {!isDineIn && billed?.split.employeeCents !== 0 && (
           <Card className="p-5">
             <h2 className="font-display text-lg font-semibold">{t('checkout.paymentMethod')}</h2>
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {paymentMatrix[paymentModeKey].card && (
-                <PaymentChoice icon={<CreditCard className="h-5 w-5" />} label={t('checkout.payment.card')} active={method === 'card'} onClick={() => setMethod('card')} />
+                <PaymentChoice icon={<CreditCard className="h-5 w-5" />} label={t('checkout.payment.card')} active={effectivePaymentMethod === 'card'} onClick={() => setMethod('card')} />
               )}
-              {paymentMatrix[paymentModeKey].cash && (
-                <PaymentChoice icon={<Banknote className="h-5 w-5" />} label={t('checkout.payment.cash')} active={method === 'cash'} onClick={() => setMethod('cash')} />
+              {enabledMethods.includes('cash') && (
+                <PaymentChoice icon={<Banknote className="h-5 w-5" />} label={t('checkout.payment.cash')} active={effectivePaymentMethod === 'cash'} disabled={!!billed} onClick={() => setMethod('cash')} />
               )}
-              {paymentMatrix[paymentModeKey].transfer && (
-                <PaymentChoice icon={<QrCode className="h-5 w-5" />} label={t('checkout.payment.transfer')} active={method === 'transfer'} onClick={() => setMethod('transfer')} />
+              {enabledMethods.includes('transfer') && (
+                <PaymentChoice icon={<QrCode className="h-5 w-5" />} label={t('checkout.payment.transfer')} active={effectivePaymentMethod === 'transfer'} disabled={!!billed} onClick={() => setMethod('transfer')} />
               )}
             </div>
+            {courierDelivery && (
+              <p className="mt-2 text-xs text-muted-foreground">{t('courier.checkout.cardOnly')}</p>
+            )}
             {/* Said once, next to the tiles, rather than only in the summary — the fee
                 is the reason the total moves when they tap another method. */}
-            {serviceFeePercent > 0 && paymentMatrix[paymentModeKey].card && (
+            {serviceFeePercent > 0 && !billed && paymentMatrix[paymentModeKey].card && (
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('checkout.payment.cardFeeNote', { percent: serviceFeePercent })}
               </p>
@@ -2547,7 +2830,7 @@ export function CheckoutView({
                 to quote in the transfer note, and no way back if checkout then failed. Here
                 they only choose the method; the code, the amount and the upload all live on
                 the tracking screen a moment later. */}
-            {method === 'transfer' && (
+            {enabledMethods.includes('transfer') && effectivePaymentMethod === 'transfer' && (
               <p className="mt-3 rounded-2xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
                 {t('checkout.payment.transferNote')}
               </p>
@@ -2556,7 +2839,7 @@ export function CheckoutView({
                 order is placed and charged straight after; until Stripe says it is paid, the
                 order waits off the kitchen board. */}
             {cardFormShown && cardConfig.status === 'ready' && (
-              <div className={method === 'card' ? 'mt-3' : 'hidden'} aria-hidden={method !== 'card'}>
+              <div className={effectivePaymentMethod === 'card' ? 'mt-3' : 'hidden'} aria-hidden={effectivePaymentMethod !== 'card'}>
                 {cardFormState === 'loading' && (
                   <p role="status" className="mb-2 text-xs text-muted-foreground">
                     {t('checkout.card.loading')}
@@ -2566,7 +2849,7 @@ export function CheckoutView({
                   publishableKey={cardConfig.config.publishable_key}
                   stripeAccount={cardConfig.config.stripe_account}
                   locale={locale}
-                  amountCents={Math.max(toCents(total), CARD_MIN_CHARGE_CENTS)}
+                  amountCents={Math.max(dueCents, CARD_MIN_CHARGE_CENTS)}
                   // Saved cards (demo store only): both come back null/false everywhere else.
                   customerSessionClientSecret={cardConfig.config.customer_session_client_secret ?? null}
                   saveOption={cardConfig.config.saved_cards === true ? { storefront: storefrontName } : null}
@@ -2578,19 +2861,20 @@ export function CheckoutView({
                 <p className="mt-2 text-xs text-muted-foreground">{t('checkout.card.securedNote')}</p>
               </div>
             )}
-            {method === 'card' && cardConfig.status === 'loading' && paymentMatrix[paymentModeKey].card && (
+            {effectivePaymentMethod === 'card' && cardConfig.status === 'loading' && paymentMatrix[paymentModeKey].card && (
               <p role="status" className="mt-3 text-xs text-muted-foreground">
                 {t('checkout.card.loading')}
               </p>
             )}
             {cardFormState === 'failed' && merchantPaymentMatrix[paymentModeKey].card && !isDineIn ? (
               <p role="status" className="mt-3 rounded-2xl bg-warning/10 px-4 py-3 text-xs text-warning">
-                {enabledMethods.length > 0
+                {enabledMethods.length > 0 && !billed
                   ? t('checkout.card.loadFailedChooseOther')
                   : t('checkout.card.loadFailedOnly')}
               </p>
             ) : (
-              cardWithheld && (
+              // Billed to a company, its own card says there is no card here for the rest.
+              cardWithheld && !billed && (
                 <p role="status" className="mt-3 rounded-2xl bg-warning/10 px-4 py-3 text-xs text-warning">
                   {enabledMethods.length > 0
                     ? t('checkout.payment.cardWithheldChooseOther')
@@ -2649,7 +2933,7 @@ export function CheckoutView({
           )}
         </Card>
 
-        <Card className="p-5">
+        <Card className="p-5" hidden={!!billed}>
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
             {t('checkout.giftCard.title')}
           </h2>
@@ -2688,7 +2972,7 @@ export function CheckoutView({
           )}
         </Card>
 
-        {mealCreditAvailable > 0 && !isDineIn && (
+        {mealCreditAvailable > 0 && !isDineIn && !billed && (
           <Card className="p-5">
             <label className="flex min-h-touch cursor-pointer items-center gap-3 text-sm font-medium">
               <input
@@ -2786,7 +3070,7 @@ export function CheckoutView({
           )}
         </Card>
 
-        {rewards.length > 0 && (
+        {rewards.length > 0 && !billed && (
           <Card className="p-5">
             <div className="flex items-baseline justify-between">
               <h2 className="font-display text-lg font-semibold">{t('checkout.rewards.title')}</h2>
@@ -2867,7 +3151,7 @@ export function CheckoutView({
                 value={
                   quoting
                     ? t('checkout.summary.calculating')
-                    : enteringNewAddress && !addressCoords
+                    : (enteringNewAddress && !addressCoords) || courierPricePending
                       ? '—'
                       : formatCurrency(deliveryFee)
                 }
@@ -2895,11 +3179,12 @@ export function CheckoutView({
             {mealCredit > 0 && <Row label={t('mealPlans.creditLine')} value={`-${formatCurrency(mealCredit)}`} />}
             <div className="my-2 h-px bg-border" />
             <Row label={t('cart.total')} value={formatCurrency(total)} bold />
+            {billed && <CompanySplitLines split={billed.split} />}
           </dl>
         </Card>
 
         {error && (
-          <Card className="border-danger/30 bg-danger/5 p-4 text-sm text-danger">
+          <Card role="alert" className="border-danger/30 bg-danger/5 p-4 text-sm text-danger">
             {t.rich('checkout.submitError', {
               error,
               strong: (chunks) => <strong>{chunks}</strong>,
@@ -2923,13 +3208,15 @@ export function CheckoutView({
               !channel ||
               outOfRange ||
               deliveryNotSold ||
+              courierUnavailable ||
               // Dine-in doesn't pay online, so an all-off ASAP matrix must not
               // disable it — the card that explains why is hidden for dine-in,
               // and a dead button with no reason is worse than no button.
-              (!isDineIn && enabledMethods.length === 0) ||
+              (!isDineIn && !billed && enabledMethods.length === 0) ||
               // A pickup or a delivery with neither ASAP nor a slot to book. A missing choice between
               // the two is not a dead button: submit says "Tick ASAP or choose a time" at the field.
-              (currentTiming !== null && !currentTiming.orderable) ||
+              // An office's drop times are booked, so only a booking counts there.
+              (currentTiming !== null && !(dropTimed ? currentTiming.bookable : currentTiming.orderable)) ||
               (channel === 'delivery' && quoting) ||
               (channel === 'delivery' && enteringNewAddress && !addressCoords) ||
               // Paying by card needs Stripe's form on screen and ready to be checked.
@@ -2941,7 +3228,7 @@ export function CheckoutView({
                 as the last step of a transaction that has not happened yet. */}
             {atTable
               ? t('checkout.sendToKitchen', { amount: formatCurrency(total) })
-              : t('checkout.placeOrder', { amount: formatCurrency(total) })}
+              : t('checkout.placeOrder', { amount: formatCurrency(dueCents / 100) })}
           </Button>
         </motion.div>
       </form>
@@ -2995,13 +3282,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function PaymentChoice({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+function PaymentChoice({ icon, label, active, disabled, onClick }: { icon: React.ReactNode; label: string; active: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <motion.button
       type="button"
       whileTap={{ scale: 0.97 }}
+      disabled={disabled}
       onClick={onClick}
-      className={`focus-ring flex min-h-touch items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all ${
+      className={`focus-ring flex min-h-touch items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
         active ? 'border-primary bg-primary/10 text-primary shadow-soft' : 'border-border bg-card text-foreground hover:border-primary/40'
       }`}
     >

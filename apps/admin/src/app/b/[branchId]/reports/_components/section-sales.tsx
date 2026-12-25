@@ -147,6 +147,12 @@ export function SectionSales({
                   <Row label={t('serviceCharges')} value={money(data.totals.service_charges ?? 0)} />
                 )}
                 <Row label={t('tips')} value={money(data.totals.tips)} />
+                {(data.totals.gift_cards ?? 0) > 0 && (
+                  <Row label={t('giftCards')} value={`− ${money(data.totals.gift_cards ?? 0)}`} />
+                )}
+                {(data.totals.meal_credits ?? 0) > 0 && (
+                  <Row label={t('mealCredits')} value={`− ${money(data.totals.meal_credits ?? 0)}`} />
+                )}
                 <Row
                   label={t('grossReceipts')}
                   value={money(data.totals.gross_receipts)}

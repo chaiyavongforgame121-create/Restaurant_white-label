@@ -51,7 +51,8 @@ function clock(hour: number, minute: number, locale: UiLocale): string {
 
 /**
  * When an 86 lifts, in the branch's time zone: the time alone today, the weekday and time within
- * the week, the date and time beyond it. Null for an unreadable timestamp or zone.
+ * the week, the date and time beyond it. Null for an unreadable timestamp or zone, and for one more
+ * than a year ahead: no end was given (a dish sold out in Square gets 2099, NO_END in pos-core.ts).
  */
 export function formatSoldOutUntil(
   iso: string,
@@ -68,6 +69,7 @@ export function formatSoldOutUntil(
     const days = Math.round(
       (Date.UTC(when.y, when.m - 1, when.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000,
     );
+    if (days > 366) return null;
     if (days <= 0) return time;
     const day = new Intl.DateTimeFormat(
       intlLocaleFor(locale),

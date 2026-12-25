@@ -75,6 +75,7 @@
     "title": "Encabezado (opcional)",
     "categories": "Categorías",
     "allCategories": "Todas las categorías",
+    "allButCatering": "“Todas las categorías” no incluye las que solo se muestran en Catering. Para mostrar una de esas, elige las categorías que quieras.",
     "columns": "Columnas",
     "showImages": "Mostrar fotos",
     "showDescriptions": "Mostrar descripciones",

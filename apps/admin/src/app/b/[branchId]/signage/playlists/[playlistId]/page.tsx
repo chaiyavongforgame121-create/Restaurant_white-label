@@ -40,7 +40,7 @@ export default async function PlaylistPage({ params }: Props) {
     // Inactive ones too: a board keeps a category that is only switched off for now.
     supabase
       .from('menu_categories')
-      .select('id, name, is_active')
+      .select('id, name, is_active, menu_scope')
       .eq('branch_id', branchId)
       .order('display_order')
       .order('name'),

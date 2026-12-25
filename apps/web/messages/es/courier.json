@@ -1,0 +1,25 @@
+{
+  "checkout": {
+    "deliveredBy": "Entregado por {provider}",
+    "fee": "Envío {fee} · unos {minutes} min",
+    "feeOnly": "Envío {fee}",
+    "quoting": "Consultando el precio del repartidor…",
+    "unavailable": "Ningún repartidor puede entregar aquí ahora. Prueba recoger o con otra dirección.",
+    "cardOnly": "La entrega con repartidor se paga con tarjeta.",
+    "priceChanged": "El precio del envío cambió a {fee}. Toca Hacer pedido para aceptarlo.",
+    "phoneRequired": "Agrega un teléfono para que el repartidor pueda contactarte."
+  },
+  "tracking": {
+    "deliveredBy": "Entregado por {provider}",
+    "courier": "{name} · {vehicle}",
+    "searching": "Buscando un repartidor para tu pedido",
+    "openLive": "Abrir seguimiento en vivo",
+    "support": "Referencia de soporte {ref}",
+    "proof": "Foto de entrega"
+  },
+  "provider": {
+    "uber_direct": "Uber",
+    "doordash_drive": "DoorDash",
+    "partner": "un socio de entrega"
+  }
+}

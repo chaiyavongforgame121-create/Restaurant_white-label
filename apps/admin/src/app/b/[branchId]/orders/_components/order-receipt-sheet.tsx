@@ -58,7 +58,7 @@ export function OrderReceiptButton({
           .select(
             `order_number, status, channel, created_at,
              subtotal, delivery_fee, service_fee, service_charge, tax_amount, tip_amount,
-             discount_amount, meal_credit_amount, total, customer_name, customer_phone, delivery_address,
+             discount_amount, meal_credit_amount, total, corporate_amount, customer_name, customer_phone, delivery_address,
              order_items(id, item_name, quantity, unit_price, subtotal, modifier_total, notes, modifiers,
                category_position, item_position, created_at),
              payments(method, status),
@@ -96,7 +96,9 @@ export function OrderReceiptButton({
       // may not see with [] rather than an error — so a kitchen account gets a receipt with
       // no payment line instead of a broken sheet.
       const payments = data.payments ?? [];
-      const settled = payments.find((p) => p.status === 'completed') ?? payments[0];
+      // A company's part has its own row below, so with one it is the diner's card that is named here.
+      const completed = payments.filter((p) => p.status === 'completed');
+      const settled = completed.find((p) => p.method !== 'invoice') ?? completed[0] ?? payments[0];
       setPaymentMethod(settled?.method ?? null);
 
       // tax_invoices is readable only through a staff_members row, so the restaurant's
@@ -324,6 +326,9 @@ function ReceiptCard({
         <Row label={t('receipt.total', { currency })} value={money(n(order.total))} emphasize />
         {paymentMethod && (
           <Row label={t('receipt.paidVia')} value={labels.paymentMethod(paymentMethod)} />
+        )}
+        {n(order.corporate_amount ?? 0) > 0 && n(order.corporate_amount ?? 0) < n(order.total) && (
+          <Row label={labels.paymentMethod('invoice')} value={money(n(order.corporate_amount ?? 0))} />
         )}
         {refunds.map((r, i) => (
           <Row

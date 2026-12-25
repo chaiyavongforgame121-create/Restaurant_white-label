@@ -1,0 +1,99 @@
+{
+  "page": {
+    "title": "POS",
+    "hint": "Trae tu menú, precios, opciones y agotados desde tu POS."
+  },
+  "locked": "La integración con POS no está activada para este restaurante.",
+  "noAccess": "Tu rol en {branch} no permite cambiar la conexión con el POS. Si lo necesitas, pídeselo al propietario o a un administrador.",
+  "loadFailed": "No se pudo cargar la conexión con el POS. Recarga la página.",
+  "enable": {
+    "label": "Usar un POS en esta sucursal",
+    "offNote": "Apagado: tu menú no sigue a ningún POS."
+  },
+  "square": {
+    "title": "Square",
+    "connect": "Conectar Square",
+    "connectTest": "Conectar la cuenta de prueba",
+    "again": "Conectar otra vez",
+    "connected": "Conectado a {merchant}",
+    "ready": "Square está conectado.",
+    "none": "Aún no está conectado.",
+    "location": "Ubicación: {location}",
+    "test": "Cuenta de prueba"
+  },
+  "location": {
+    "label": "Ubicación de Square para esta sucursal",
+    "choose": "Elige una ubicación",
+    "save": "Usar esta ubicación",
+    "loading": "Leyendo tus ubicaciones de Square…",
+    "none": "Esta cuenta de Square no tiene ninguna ubicación abierta.",
+    "again": "Conecta Square otra vez para elegir su ubicación."
+  },
+  "import": {
+    "button": "Importar menú de Square",
+    "newItems": "{count, plural, one {# plato nuevo en Square} other {# platos nuevos en Square}}",
+    "banner": "De Square. Nombres, precios, opciones y agotados seguirán a Square.",
+    "allergens": "Los alérgenos no vienen de Square. Agrégalos en cada plato antes de venderlo.",
+    "noAccess": "Solo quien puede editar el menú puede importarlo.",
+    "discardConfirm": "¿Descartar esta importación? No se agregará nada a tu menú.",
+    "linking": "Vinculando los platos nuevos con Square…",
+    "linkFailed": "Los platos están en tu menú, pero aún no siguen a Square. Reinténtalo antes de salir de esta página."
+  },
+  "sync": {
+    "now": "Sincronizar ahora",
+    "last": "Última sincronización {when}",
+    "never": "Aún sin sincronizar",
+    "linked": "{count} platos vinculados",
+    "started": "Sincronización iniciada. Los cambios aparecerán en un momento."
+  },
+  "jobs": {
+    "title": "Problemas",
+    "none": "Sin problemas.",
+    "retry": "Reintentar",
+    "kind": {
+      "pos_catalog_pull": "Actualización del menú",
+      "pos_reconcile": "Revisión nocturna",
+      "pos_order_push": "Enviar pedido",
+      "pos_order_status": "Estado del pedido"
+    },
+    "reason": {
+      "token_revoked": "Se quitó el acceso a Square.",
+      "square_unreachable": "No se pudo contactar con Square tras varios intentos.",
+      "square_refused": "Square rechazó la solicitud.",
+      "worker_stopped": "Se detuvo antes de terminar.",
+      "integration_inactive": "Square no estaba conectado en ese momento.",
+      "order_moved": "El pedido cambió en ese mismo momento.",
+      "other": "No se pudo completar."
+    }
+  },
+  "push": {
+    "label": "Enviar pedidos pagados a Square",
+    "waiting": "Desactivado hasta que FavorNoms confirme quién paga la tarifa del 1% de Square."
+  },
+  "others": {
+    "title": "Clover y Toast",
+    "hint": "Llegarán cuando Clover y Toast aprueben FavorNoms."
+  },
+  "disconnect": "Desconectar Square",
+  "disconnectConfirm": "¿Desconectar Square? Los platos siguen en tu menú pero dejan de seguir a Square. Si lo conectas de nuevo, no se podrán volver a vincular.",
+  "disconnected": "Square está desconectado.",
+  "errors": {
+    "oauth_denied": "Se canceló la conexión con Square.",
+    "oauth_expired": "Ese enlace caducó. Empieza de nuevo.",
+    "token_revoked": "Se quitó el acceso a Square. Conéctalo otra vez.",
+    "square_unreachable": "No se pudo contactar con Square. Lo reintentaremos.",
+    "try_again": "No se pudo contactar con Square. Inténtalo de nuevo en un momento.",
+    "square_refused": "Square rechazó la solicitud. Si sigue pasando, contacta con FavorNoms.",
+    "sync_failed": "La última sincronización no terminó. Lo reintentaremos.",
+    "no_location": "Elige primero una ubicación de Square.",
+    "location_not_found": "Esa ubicación ya no está abierta en Square. Elige otra.",
+    "nothing_to_import": "Square no tiene platos nuevos para importar.",
+    "push_not_available": "Enviar pedidos a Square aún no está disponible.",
+    "order_access_missing": "Conecta Square otra vez para permitir el envío de pedidos.",
+    "square_not_configured": "Square aún no está configurado para FavorNoms.",
+    "worker_not_configured": "La sincronización aún no está configurada para FavorNoms.",
+    "feature_off": "El POS está desactivado en esta sucursal. Actívalo primero.",
+    "test_off": "La cuenta de prueba no está activada.",
+    "stale": "Esto cambió mientras tanto. Revisa la página e inténtalo de nuevo."
+  }
+}

@@ -66,6 +66,7 @@ export default async function PayPage({ params }: Props) {
       loadFailed={loaded.failed}
       signedIn={!!session}
       timeZone={status.known ? status.timezone : null}
+      features={status.features ?? {}}
       renderedAt={Date.now()}
     />
   );

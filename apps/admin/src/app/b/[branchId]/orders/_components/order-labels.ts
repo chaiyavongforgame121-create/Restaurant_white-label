@@ -17,7 +17,7 @@ export const ORDER_STATUSES = [
 
 export const ORDER_CHANNELS = ['dine_in', 'pickup', 'delivery', 'qr_ordering'] as const;
 
-const PAYMENT_METHODS = ['cash', 'card', 'transfer'] as const;
+const PAYMENT_METHODS = ['cash', 'card', 'transfer', 'invoice'] as const;
 
 const includes = (list: readonly string[], value: string) => list.includes(value);
 

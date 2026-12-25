@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DENIED_ENTITLEMENTS, type Entitlements } from '@favornoms/shared';
 import { NO_STATION } from '@/lib/kitchen-stations';
 import {
   eventsOf,
@@ -6,6 +7,7 @@ import {
   optionLabels,
   packList,
   parseProduction,
+  productionOpen,
   productionSummary,
   stockWarnings,
   type ProductionLine,
@@ -60,6 +62,24 @@ describe('parseProduction', () => {
     expect(data.stock).toEqual([{ menu_item_id: 'pad', name: 'Pad Thai', stock_quantity: 5 }]);
     expect(parseProduction(null)).toEqual({ lines: [], stock: [] });
   });
+
+  it('without group ordering keeps every booked order and drops the picks nothing will send', () => {
+    const lines = [
+      { source: 'order', due_at: 'T', order_id: 'catering', item_name: 'Tray', quantity: 1 },
+      { source: 'group', due_at: 'T', round_id: 'r2', item_name: 'Soup', quantity: 1 },
+    ];
+    expect(parseProduction({ lines }, false).lines.map((l) => l.order_id)).toEqual(['catering']);
+    expect(parseProduction({ lines }, true).lines).toHaveLength(2);
+  });
+});
+
+it('the page opens for group ordering or catering, and for nothing else', () => {
+  const having = (...keys: string[]): Entitlements =>
+    ({ ...DENIED_ENTITLEMENTS, entitled: true, features: Object.fromEntries(keys.map((k) => [k, true])) as Entitlements['features'] });
+  expect(productionOpen(having('group_ordering'))).toBe(true);
+  expect(productionOpen(having('catering'))).toBe(true);
+  expect(productionOpen(having('meal_plans'))).toBe(false);
+  expect(productionOpen(DENIED_ENTITLEMENTS)).toBe(false);
 });
 
 describe('optionLabels', () => {

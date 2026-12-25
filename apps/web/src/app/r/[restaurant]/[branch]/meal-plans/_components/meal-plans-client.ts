@@ -23,7 +23,16 @@ async function edge<T>(body: Record<string, unknown>): Promise<MealPlanResult<T>
   return { data: null, error: { code: typeof code === 'string' ? code : 'generic', detail } };
 }
 
-export const buyPlan = (body: { plan_id: string; members: { name: string; note?: string }[]; address_id?: string; auto_renew: boolean }) =>
+/** With `bill_to` the company is invoiced for the whole plan: it starts at once and never renews itself. */
+export const buyPlan = (body: {
+  plan_id: string;
+  members: { name: string; note?: string }[];
+  address_id?: string;
+  auto_renew: boolean;
+  bill_to?: { account_id: string };
+  /** The same one when a company purchase is sent again: it is billed once. */
+  request_id?: string;
+}) =>
   edge<{ subscription_id: string; pay_path: string | null }>({
     action: 'buy',
     ...body,
@@ -77,6 +86,7 @@ const SAME_AS: Record<string, string> = {
   address_required: 'stale',
   not_scheduled: 'stale',
   not_active: 'stale',
+  not_open: 'stale',
   not_paused: 'stale',
   renewal_open: 'stale',
   renewal_not_open: 'stale',
@@ -86,7 +96,7 @@ const SAME_AS: Record<string, string> = {
 const ERROR_KEYS = new Set([
   'deadline_passed', 'refund_not_allowed', 'date_taken', 'out_of_range', 'address_unconfirmed', 'no_delivery', 'members', 'date_not_allowed',
   'item_not_allowed', 'refund_in_progress', 'refund_too_large', 'auto_renew_unavailable', 'plan_changed', 'stale', 'card_unavailable',
-  'nothing_due', 'too_many_links', 'too_many_requests', 'feature_off',
+  'nothing_due', 'too_many_links', 'too_many_requests', 'feature_off', 'payment_in_progress',
 ]);
 
 /** The mealPlans.err key that explains a refusal. */

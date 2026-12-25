@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { quoteTotals, type ModifierGroup, type QuoteLine } from '@favornoms/shared';
 import {
+  BOARD_STATUSES,
   boardDates,
   cardDeclined,
   draftOf,
@@ -52,6 +53,14 @@ describe('STORED_CANCEL_REASONS', () => {
       expect(key.split('.').reduce((o, k) => o?.[k], editor), key).toEqual(expect.any(String));
     }
   });
+});
+
+it.each(['en', 'es', 'vi', 'th'])('has words for every status in %s, on the board and on the customer’s page', (locale) => {
+  for (const app of ['admin', 'web']) {
+    const file = resolve(process.cwd(), `../${app}/messages/${locale}/catering.json`);
+    const { status } = JSON.parse(readFileSync(file, 'utf8')) as { status: Record<string, string> };
+    expect(BOARD_STATUSES.filter((s) => !status[s]), app).toEqual([]);
+  }
 });
 
 describe('noWayToPay', () => {

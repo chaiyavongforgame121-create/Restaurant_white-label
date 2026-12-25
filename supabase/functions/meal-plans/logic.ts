@@ -1,7 +1,10 @@
 // The meal-plans function's rules with no I/O (docs/phase2/wave4-catering-meal-plans.md §7.2): who is on
-// a plan, when auto-renew may be sold, what is owed and when. Tested in ./meal-plans.test.ts.
+// a plan, when auto-renew may be sold, what is owed and when, and what a company takes on its bill
+// (wave5-corporate.md §4.3). Tested in ./meal-plans.test.ts.
 
+import { wholeBillRefusal } from '../_shared/corporate-math.ts';
 import { firstStartDate, MEAL_PLAN_RENEW_CONSENT_VERSION, type PlanRules, termDates } from '../_shared/meal-plan-math.ts';
+import { isUuid, roundHalfUp } from '../_shared/order-pricing.ts';
 
 export type Refusal = { error: string; [k: string]: unknown };
 
@@ -53,6 +56,31 @@ export function checkMembers(
     members.push({ name, note: note || null });
   }
   return { ok: true, members };
+}
+
+/** `buy`'s `bill_to`: the company account that pays, or null when the customer pays. */
+export interface BillTo {
+  accountId: string;
+  /** null: the member's own department. */
+  departmentId: string | null;
+}
+export function readBillTo(raw: unknown): { billTo: BillTo | null } | { refusal: Refusal } {
+  if (raw == null) return { billTo: null };
+  const { account_id, department_id = null } = raw as Record<string, unknown>;
+  if (!isUuid(account_id) || (department_id !== null && !isUuid(department_id))) return { refusal: { error: 'bad_request', field: 'bill_to' } };
+  return { billTo: { accountId: account_id, departmentId: department_id } };
+}
+
+/** corporate_order_context's answer, in dollars; `error` alone when this person may not bill the company here. */
+export type CompanyContext =
+  | { error: string }
+  | { error?: undefined; member: { id: string }; department: { id: string }; dept_left: number | null; credit_left: number };
+
+/** Why the company cannot take the whole bill, or null. corporate_pay_installment judges again under the company's lock. */
+export function companyRefusal(c: { dept_left: number | null; credit_left: number }, total: number): Refusal | null {
+  const cents = (dollars: number) => roundHalfUp(dollars * 100);
+  const error = wholeBillRefusal(cents(total), c.dept_left === null ? null : cents(c.dept_left), cents(c.credit_left));
+  return error && { error, left: error === 'corporate_credit_limit' ? c.credit_left : c.dept_left };
 }
 
 /** Auto-renew charges a card the customer saves while paying, after they ticked this exact text. */

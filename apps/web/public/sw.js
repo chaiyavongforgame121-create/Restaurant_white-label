@@ -53,7 +53,10 @@
 //
 // v8 — navigation preload: the HTML request starts while this worker boots instead of after, so
 // a launch no longer waits for the worker thread first.
-const CACHE_VERSION = 'favornoms-web-v8';
+//
+// v9: a company's invoice (/invoice/<token>) is never written down either, nor a group order's, a
+// payment link's, a catering or a meal plan page.
+const CACHE_VERSION = 'favornoms-web-v9';
 
 // Icons only. Deliberately no HTML: see (2) above.
 // The 512px and maskable icons are fetched on demand (install, the manifest): precaching them
@@ -74,7 +77,7 @@ const STATIC_EXTENSIONS = /\.(?:css|js|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avi
 // not caught by it. (A long-form branch slugged like one of these pages is: its pages are then
 // not kept for offline, which is the safe way to be wrong.)
 const NO_STORE_NAV =
-  /^(?:\/r\/[^/]+(?:\/[^/]+)?)?\/(?:orders|account|checkout|sign-in|sign-up|auth)(?:\/|$)/;
+  /^(?:\/r\/[^/]+(?:\/[^/]+)?)?\/(?:orders|account|checkout|sign-in|sign-up|auth|invoice|g|group|pay|catering|meal-plans)(?:\/|$)/;
 
 // Roughly one build's worth of chunks plus a handful of pages. Cache.keys() returns insertion
 // order, so trimming from the front drops the oldest entries — in practice the previous
@@ -90,7 +93,8 @@ function isStaticAsset(url) {
 
 // What follows a web address: the storefront's own pages. Under a short address the second
 // segment is always one of these (or nothing); under the long form it is the branch slug.
-const STOREFRONT_PAGES = /^(?:cart|checkout|orders|account|sign-in|sign-up|manifest\.webmanifest|app-icon)$/;
+const STOREFRONT_PAGES =
+  /^(?:cart|checkout|orders|account|sign-in|sign-up|invoice|g|group|pay|catering|meal-plans|manifest\.webmanifest|app-icon)$/;
 
 /**
  * The storefront a path belongs to: /r/<web-address> or /r/<restaurant>/<branch>. Null off a

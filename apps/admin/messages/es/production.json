@@ -31,6 +31,6 @@
   "empty": "Nada reservado para este día.",
   "popupBlocked": "Permite ventanas emergentes para imprimir.",
   "loadFailed": "No se pudo cargar este día. Recarga la página para intentarlo de nuevo.",
-  "locked": "Los pedidos en grupo no están activados para este restaurante.",
+  "locked": "Los pedidos en grupo y el catering no están activados para este restaurante.",
   "noAccess": "Tu rol en {branch} no permite ver la producción. Si lo necesitas, pídeselo al propietario o a un administrador."
 }

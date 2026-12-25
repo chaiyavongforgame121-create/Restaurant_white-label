@@ -42,6 +42,10 @@ export interface PlatformDefaults {
 export interface FeatureFlags {
   combos: boolean;
   giftCards: boolean;
+  /** Stores may send paid orders to Square, which takes 1% of each. Off until it is settled who pays that. */
+  posOrderPush: boolean;
+  /** The DoorDash Drive sandbox demo. */
+  doordashDrive: boolean;
 }
 
 export interface PlatformSettings {
@@ -66,7 +70,7 @@ export const PLATFORM_SETTING_DEFAULTS: PlatformSettings = {
     driverBasePay: 2,
     driverPerMilePay: 1,
   },
-  features: { combos: true, giftCards: true },
+  features: { combos: true, giftCards: true, posOrderPush: false, doordashDrive: false },
 };
 
 function num(v: unknown, fallback: number): number {
@@ -106,6 +110,8 @@ export function parsePlatformSettings(raw: Json): PlatformSettings {
     features: {
       combos: bool(f.combos, def.features.combos),
       giftCards: bool(f.gift_cards, def.features.giftCards),
+      posOrderPush: bool(f.pos_order_push, def.features.posOrderPush),
+      doordashDrive: bool(f.doordash_drive, def.features.doordashDrive),
     },
   };
 }
@@ -130,6 +136,8 @@ export function serializePlatformSettings(s: PlatformSettings): Record<string, u
     features: {
       combos: s.features.combos,
       gift_cards: s.features.giftCards,
+      pos_order_push: s.features.posOrderPush,
+      doordash_drive: s.features.doordashDrive,
     },
   };
 }

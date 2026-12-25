@@ -15,6 +15,7 @@ import { getBranchAccess, type BranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { LockedFeature } from '@/components/locked-feature';
 import { localDay } from '../../reports/_components/report-range';
+import { productionOpen } from '../../production/_components/production-model';
 import { CateringQuoteEditor } from '../_components/catering-quote-editor';
 import { noWayToPay, type CateringQuote, type Dish, type OptionServes } from '../_components/quote-model';
 
@@ -99,7 +100,7 @@ export default async function CateringQuotePage({ params }: Props) {
   const labels = Object.fromEntries(instants.map((iso) => [iso, format.format(new Date(iso)).replace(/[\u202f\u00a0]/g, ' ')]));
   const settings = (branch.settings ?? {}) as Record<string, unknown>;
   // The production page's own gate: a link it would refuse is not shown.
-  const production = hasFeature(subscription.entitlements, 'group_ordering') && (can('kitchen.access') || can('reports.view'));
+  const production = productionOpen(subscription.entitlements) && (can('kitchen.access') || can('reports.view'));
 
   return (
     <CateringQuoteEditor

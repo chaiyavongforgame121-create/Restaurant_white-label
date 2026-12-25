@@ -34,6 +34,8 @@ export interface ReceiptOrder {
   discount_amount: number | string;
   meal_credit_amount?: number | string;
   total: number | string;
+  /** What the diner's company pays of the total, by invoice; their card pays the rest. */
+  corporate_amount?: number | string;
   customer_name: string | null;
   customer_phone: string | null;
   delivery_address: Record<string, unknown> | null;
@@ -86,6 +88,7 @@ export function toReceiptInput(order: ReceiptOrder, ctx: ReceiptContext): Receip
   const discount = num(order.discount_amount);
   const mealCredit = num(order.meal_credit_amount ?? 0);
   const total = num(order.total);
+  const company = num(order.corporate_amount ?? 0);
 
   // ReceiptInput carries subtotal/delivery/service and nothing else, so a taxed or tipped
   // order would print a TOTAL its own lines never reach. Until the printer package grows
@@ -103,6 +106,7 @@ export function toReceiptInput(order: ReceiptOrder, ctx: ReceiptContext): Receip
     tax > 0 ? `Tax ${tax.toFixed(2)}` : null,
     tip > 0 ? `Tip ${tip.toFixed(2)}` : null,
     discount > 0 ? `Discount -${discount.toFixed(2)}` : null,
+    company > 0 && company < total ? `Company invoice ${company.toFixed(2)}` : null,
     refunded > 0 ? `Refunded -${refunded.toFixed(2)}` : null,
     refundPending > 0 ? `Refund pending -${refundPending.toFixed(2)}` : null,
   ].filter((line): line is string => line !== null);
@@ -147,7 +151,7 @@ export function toReceiptInput(order: ReceiptOrder, ctx: ReceiptContext): Receip
     mealCredit: mealCredit || undefined,
     total,
     // An order the credit covered in full has no payments row, and is not unpaid.
-    paymentMethod: ctx.paymentMethod ?? (mealCredit > 0 && total === 0 ? 'Meal credit' : 'unpaid'),
+    paymentMethod: ctx.paymentMethod === 'invoice' ? 'Company invoice' : ctx.paymentMethod ?? (mealCredit > 0 && total === 0 ? 'Meal credit' : 'unpaid'),
     customerName: order.customer_name,
     customerPhone: order.customer_phone,
     customerAddress: formatReceiptAddress(order.delivery_address),

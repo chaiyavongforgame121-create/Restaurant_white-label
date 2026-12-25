@@ -24,9 +24,11 @@
     "inquiry": "Yêu cầu mới",
     "quoted": "Đã báo giá",
     "accepted": "Chờ đặt cọc",
+    "payment_due": "Chờ thanh toán",
     "deposit_paid": "Đã đặt cọc",
     "balance_due": "Chờ trả phần còn lại",
     "paid": "Đã thanh toán",
+    "billed": "Đã xác nhận (tính cho công ty)",
     "confirmed": "Đã xác nhận (trả tại sự kiện)",
     "completed": "Hoàn tất",
     "cancelled": "Đã hủy",
@@ -180,6 +182,10 @@
     "item": "Món"
   },
   "errors": {
+    "not_found": "Sự kiện này không còn nữa. Hãy quay lại danh sách sự kiện.",
+    "nothing_due": "Sự kiện này không còn khoản hoàn tiền nào cần xử lý. Hãy tải lại trang.",
+    "not_signed_in": "Bạn đã bị đăng xuất. Hãy đăng nhập lại rồi thực hiện lại.",
+    "delivery_off": "Chi nhánh này hiện không giao hàng. Hãy đổi sự kiện sang đến lấy, hoặc bật giao hàng trong cài đặt chi nhánh.",
     "not_open": "Sự kiện này đã thay đổi và không sửa được nữa. Hãy tải lại trang.",
     "no_draft": "Hãy lưu nháp trước rồi mới gửi.",
     "event_too_soon": "Sự kiện quá gần so với thời gian báo trước tối thiểu của chi nhánh. Hãy chọn giờ muộn hơn.",

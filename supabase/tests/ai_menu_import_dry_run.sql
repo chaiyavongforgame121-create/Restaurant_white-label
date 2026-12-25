@@ -278,7 +278,7 @@ begin
     perform pg_temp.as_(v_owner);
     v_res := public.import_menu_batch(v_job, v_plan, false);
     v_out := pg_temp.ck(v_out, 'batch: the answer',
-      v_res = jsonb_build_object('job_id', v_job, 'categories', 1, 'items', 2, 'groups', 2, 'options', 4, 'rules', 1), v_res::text);
+      v_res - 'maps' = jsonb_build_object('job_id', v_job, 'categories', 1, 'items', 2, 'groups', 2, 'options', 4, 'rules', 1), v_res::text);
     select c.id into v_cat from public.menu_categories c where c.import_job_id = v_job;
     v_out := pg_temp.ck(v_out, 'batch: the new category, trimmed, after the branch''s last',
       exists (select 1 from public.menu_categories c where c.id = v_cat and c.branch_id = v_branch
@@ -322,7 +322,7 @@ begin
                    where mi.name = 'DRYRUN Poke Bowl' and mi.import_job_id = v_job and l.modifier_group_id = v_g2 and l.display_order = 1));
     v_out := pg_temp.ck(v_out, 'batch: job committed with its summary',
       exists (select 1 from public.menu_import_jobs j where j.id = v_job and j.status = 'committed'
-                and j.committed_at is not null and j.summary = v_res - 'job_id'));
+                and j.committed_at is not null and j.summary = v_res - 'job_id' - 'maps'));
 
     v_txt := pg_temp.try_(format('select public.import_menu_batch(%L, %L, true)', v_job, v_plan));
     v_out := pg_temp.ck(v_out, 'batch: a second commit -> import_closed', v_txt = 'import_closed', v_txt);

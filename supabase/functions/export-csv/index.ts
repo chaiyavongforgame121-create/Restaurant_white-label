@@ -129,14 +129,14 @@ Deno.serve(async (req) => {
     const { data, error } = await windowed(
       admin
         .from('orders')
-        .select('order_number, channel, source, status, customer_name, customer_phone, subtotal, discount_amount, promo_code, promo_discount, tax_amount, delivery_fee, service_fee, tip_amount, total, created_at, completed_at')
+        .select('order_number, channel, source, status, customer_name, customer_phone, subtotal, discount_amount, promo_code, promo_discount, tax_amount, delivery_fee, service_fee, tip_amount, total, created_at, completed_at, service_charge, meal_credit_amount, gift_card_redemptions(amount)')
         .eq('branch_id', branchId),
       'created_at',
     )
       .order('created_at', { ascending: false })
       .limit(10000);
-    rows = data ?? []; queryError = error?.message ?? queryError;
-    headers = ['order_number', 'channel', 'source', 'status', 'customer_name', 'customer_phone', 'subtotal', 'discount_amount', 'promo_code', 'promo_discount', 'tax_amount', 'delivery_fee', 'service_fee', 'tip_amount', 'total', 'created_at', 'completed_at'];
+    rows = (data ?? []).map(withCredits); queryError = error?.message ?? queryError;
+    headers = ['order_number', 'channel', 'source', 'status', 'customer_name', 'customer_phone', 'subtotal', 'discount_amount', 'promo_code', 'promo_discount', 'tax_amount', 'delivery_fee', 'service_fee', 'tip_amount', 'total', 'created_at', 'completed_at', ...ADDED_MONEY];
     filename = `orders-${stamp}.csv`;
   } else if (kind === 'customers') {
     // This branch's customer records with this branch's totals (completed orders), wallet and
@@ -197,15 +197,15 @@ Deno.serve(async (req) => {
     const { data, error } = await windowed(
       admin
         .from('orders')
-        .select('created_at, channel, subtotal, discount_amount, tax_amount, delivery_fee, service_fee, tip_amount, total')
+        .select('created_at, channel, subtotal, discount_amount, tax_amount, delivery_fee, service_fee, tip_amount, total, service_charge, meal_credit_amount, gift_card_redemptions(amount)')
         .eq('branch_id', branchId)
         .eq('status', 'completed'),
       'created_at',
     )
       .order('created_at', { ascending: false })
       .limit(50000);
-    rows = data ?? []; queryError = error?.message ?? queryError;
-    headers = ['created_at', 'channel', 'subtotal', 'discount_amount', 'tax_amount', 'delivery_fee', 'service_fee', 'tip_amount', 'total'];
+    rows = (data ?? []).map(withCredits); queryError = error?.message ?? queryError;
+    headers = ['created_at', 'channel', 'subtotal', 'discount_amount', 'tax_amount', 'delivery_fee', 'service_fee', 'tip_amount', 'total', ...ADDED_MONEY];
     filename = `revenue-${stamp}.csv`;
   } else if (kind === 'payments') {
     // !inner so the window applies to the ORDER's date, matching the Payments section.
@@ -392,6 +392,21 @@ interface CustomerExportRow {
 
 const asList = <T>(value: unknown): T[] =>
   Array.isArray(value) ? (value as T[]) : value ? [value as T] : [];
+
+// subtotal - discount + tax + fees + tip + service_charge - gift_card_credit - meal_credit_amount = total.
+// Last in the file, so a sheet that reads the older columns by position still does.
+const ADDED_MONEY = ['service_charge', 'gift_card_credit', 'meal_credit_amount'];
+
+/**
+ * An orders row whose columns add up to its total: what gift cards took off it (one given back since, returned_at,
+ * counts: the total still leaves it out), and a discount no larger than the food, as get_branch_sales_report counts it.
+ */
+const withCredits = (order: Record<string, unknown>): Record<string, unknown> => ({
+  ...order,
+  discount_amount: Math.min(Number(order.discount_amount), Number(order.subtotal)),
+  gift_card_credit:
+    asList<{ amount: number }>(order.gift_card_redemptions).reduce((cents, g) => cents + Math.round(Number(g.amount) * 100), 0) / 100,
+});
 
 const joinParts = (parts: unknown[]): string =>
   parts

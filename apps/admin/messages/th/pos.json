@@ -1,0 +1,99 @@
+{
+  "page": {
+    "title": "ระบบ POS",
+    "hint": "ดึงเมนู ราคา ตัวเลือก และสถานะของหมดจาก POS ของร้าน"
+  },
+  "locked": "ร้านนี้ยังไม่ได้เปิดการเชื่อมต่อ POS",
+  "noAccess": "ตำแหน่งของคุณที่ {branch} แก้ไขการเชื่อมต่อ POS ไม่ได้ หากจำเป็นโปรดติดต่อเจ้าของหรือผู้ดูแล",
+  "loadFailed": "โหลดข้อมูลการเชื่อมต่อ POS ไม่ได้ โปรดโหลดหน้านี้ใหม่",
+  "enable": {
+    "label": "ใช้ POS ที่สาขานี้",
+    "offNote": "ปิด: เมนูจะไม่อัปเดตตาม POS"
+  },
+  "square": {
+    "title": "Square",
+    "connect": "เชื่อมต่อ Square",
+    "connectTest": "เชื่อมต่อบัญชีทดสอบ",
+    "again": "เชื่อมต่อใหม่",
+    "connected": "เชื่อมต่อกับ {merchant} แล้ว",
+    "ready": "เชื่อมต่อ Square แล้ว",
+    "none": "ยังไม่ได้เชื่อมต่อ",
+    "location": "สาขาใน Square: {location}",
+    "test": "บัญชีทดสอบ"
+  },
+  "location": {
+    "label": "สาขาใน Square ที่ตรงกับสาขานี้",
+    "choose": "เลือกสาขา",
+    "save": "ใช้สาขานี้",
+    "loading": "กำลังอ่านรายชื่อสาขาใน Square…",
+    "none": "บัญชี Square นี้ไม่มีสาขาที่เปิดใช้งาน",
+    "again": "เชื่อมต่อ Square ใหม่เพื่อเลือกสาขา"
+  },
+  "import": {
+    "button": "นำเข้าเมนูจาก Square",
+    "newItems": "มีรายการใหม่ใน Square {count} รายการ",
+    "banner": "มาจาก Square ชื่อ ราคา ตัวเลือก และสถานะของหมดจะอัปเดตตาม Square เสมอ",
+    "allergens": "Square ไม่ได้ส่งข้อมูลสารก่อภูมิแพ้มาให้ เพิ่มเองในแต่ละเมนูก่อนเปิดขาย",
+    "noAccess": "เฉพาะผู้ที่แก้ไขเมนูได้เท่านั้นที่นำเข้าเมนูได้",
+    "discardConfirm": "ยกเลิกการนำเข้านี้ไหม จะไม่มีอะไรเพิ่มเข้าเมนูของคุณ",
+    "linking": "กำลังเชื่อมเมนูใหม่กับ Square…",
+    "linkFailed": "เพิ่มเมนูแล้ว แต่ยังไม่อัปเดตตาม Square โปรดลองใหม่ก่อนออกจากหน้านี้"
+  },
+  "sync": {
+    "now": "ซิงก์ตอนนี้",
+    "last": "ซิงก์ล่าสุด {when}",
+    "never": "ยังไม่เคยซิงก์",
+    "linked": "เชื่อมแล้ว {count} รายการ",
+    "started": "เริ่มซิงก์แล้ว การเปลี่ยนแปลงจะแสดงในอีกสักครู่"
+  },
+  "jobs": {
+    "title": "ปัญหา",
+    "none": "ไม่มีปัญหา",
+    "retry": "ลองใหม่",
+    "kind": {
+      "pos_catalog_pull": "อัปเดตเมนู",
+      "pos_reconcile": "ตรวจทุกคืน",
+      "pos_order_push": "ส่งออเดอร์",
+      "pos_order_status": "สถานะออเดอร์"
+    },
+    "reason": {
+      "token_revoked": "สิทธิ์เข้าถึง Square ถูกถอน",
+      "square_unreachable": "ลองหลายครั้งแล้วแต่ติดต่อ Square ไม่ได้",
+      "square_refused": "Square ปฏิเสธคำขอ",
+      "worker_stopped": "หยุดก่อนทำเสร็จ",
+      "integration_inactive": "ตอนนั้นยังไม่ได้เชื่อมต่อ Square",
+      "order_moved": "ออเดอร์เปลี่ยนสถานะในจังหวะเดียวกัน",
+      "other": "ทำไม่สำเร็จ"
+    }
+  },
+  "push": {
+    "label": "ส่งออเดอร์ที่จ่ายแล้วเข้า Square",
+    "waiting": "ปิดไว้จนกว่า FavorNoms จะยืนยันว่าใครจ่ายค่าธรรมเนียม 1% ของ Square"
+  },
+  "others": {
+    "title": "Clover และ Toast",
+    "hint": "จะเปิดใช้หลัง Clover และ Toast อนุมัติ FavorNoms"
+  },
+  "disconnect": "ยกเลิกการเชื่อมต่อ Square",
+  "disconnectConfirm": "ยกเลิก Square ไหม เมนูยังอยู่ แต่จะไม่อัปเดตตาม Square อีก และถ้าเชื่อมต่อใหม่ภายหลัง เมนูเดิมจะกลับมาอัปเดตตาม Square ไม่ได้",
+  "disconnected": "ยกเลิกการเชื่อมต่อ Square แล้ว",
+  "errors": {
+    "oauth_denied": "การเชื่อมต่อ Square ถูกยกเลิก",
+    "oauth_expired": "ลิงก์หมดอายุ เริ่มใหม่อีกครั้ง",
+    "token_revoked": "สิทธิ์เข้าถึง Square ถูกถอน เชื่อมต่อใหม่",
+    "square_unreachable": "ติดต่อ Square ไม่ได้ ระบบจะลองใหม่",
+    "try_again": "ติดต่อ Square ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
+    "square_refused": "Square ปฏิเสธคำขอ หากยังเป็นอยู่โปรดติดต่อ FavorNoms",
+    "sync_failed": "การซิงก์ล่าสุดไม่สำเร็จ ระบบจะลองใหม่",
+    "no_location": "เลือกสาขาใน Square ก่อน",
+    "location_not_found": "สาขานั้นไม่ได้เปิดใช้งานใน Square แล้ว โปรดเลือกสาขาอื่น",
+    "nothing_to_import": "ไม่มีเมนูใหม่ใน Square ให้นำเข้า",
+    "push_not_available": "ยังส่งออเดอร์เข้า Square ไม่ได้",
+    "order_access_missing": "เชื่อมต่อ Square ใหม่เพื่ออนุญาตให้ส่งออเดอร์",
+    "square_not_configured": "FavorNoms ยังไม่ได้ตั้งค่า Square",
+    "worker_not_configured": "FavorNoms ยังไม่ได้ตั้งค่าการซิงก์",
+    "feature_off": "สาขานี้ปิดการใช้ POS อยู่ โปรดเปิดก่อน",
+    "test_off": "ยังไม่ได้เปิดใช้บัญชีทดสอบ",
+    "stale": "ข้อมูลเปลี่ยนไปแล้ว โปรดตรวจสอบหน้านี้แล้วลองใหม่"
+  }
+}

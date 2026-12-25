@@ -43,6 +43,8 @@ export default async function MenuImportPage({ params }: Props) {
           .select(`id, source_kind, files_purged_at, units:menu_import_units(${UNIT_COLUMNS})`)
           .eq('branch_id', branchId)
           .eq('status', 'open')
+          // A POS import is worked on from the POS page.
+          .neq('source_kind', 'pos')
           .gte('created_at', since)
           .order('created_at', { ascending: false })
           .limit(1)

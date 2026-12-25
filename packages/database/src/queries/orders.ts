@@ -81,6 +81,26 @@ export interface PlaceOrderInput {
    */
   meal_credit_shown?: number;
   /**
+   * place-order v12.5: bill a pickup or delivery to the diner's company (corporate_checkout_context).
+   * The company pays up to its limits (companyShare) and the diner's card the rest, with no card
+   * service fee; `payment_method` is not read when the company pays everything. With `office_id` a
+   * delivery goes to the office at one of its drop times, and only `delivery_address.notes` is read.
+   * 400 corporate_field_refused with a reward, gift card, meal credit or table; 409
+   * corporate_nothing_left (`limited_by`), corporate_overage_card_only, corporate_budget_changed
+   * (`reason`), office_time_invalid; 403 corporate_not_member; else the company's own code.
+   */
+  corporate?: { account_id: string; department_id?: string; office_id?: string };
+  /**
+   * place-order v12.6: at a branch that delivers only with outside couriers (settings.courierMode
+   * 'courier_only'), the id and `delivery_fee` of the courier-quote answer on screen, that fee before
+   * any free-delivery promo or reward. Ignored everywhere else. When the quote no longer holds, a new
+   * price up to $1 above the one shown is absorbed; more is 409 courier_price_changed
+   * (`delivery_fee`, `courier_quote_id`, `eta_min`): show it, and send the new pair on the next tap.
+   * 409 courier_unavailable; 400 courier_needs_card, courier_needs_phone.
+   */
+  courier_quote_id?: string;
+  courier_fee_shown?: number;
+  /**
    * Staff only (403 discount_requires_staff otherwise): a percentage 0..100 taken off the food
    * before tax and the card service fee, as min(subtotal, round2(subtotal x pct / 100)). Recorded
    * in orders.discount_amount and in audit_logs. 400 invalid_discount_percent when out of range.
@@ -139,6 +159,10 @@ export interface PlaceOrderResult {
   payment_method: string;
   /** Present only when `customer_lookup_phone` was sent: whether it found this branch's customer. */
   customer_matched?: boolean;
+  /** Present only when `corporate` was sent: what the company pays of `total`, in dollars. */
+  corporate_amount?: number;
+  /** Present only when `corporate` was sent: what the diner's card still owes; 0 = nothing to pay. */
+  amount_due?: number;
 }
 
 /**
@@ -181,10 +205,11 @@ export async function getOrderByNumber(
   // scheduled_for and held say an order was booked for a time and is waiting for its kitchen time:
   // the page reads the time back ("Pickup booked for Sun 5:30 PM") so a diner who booked one does
   // not watch "Order received" and wonder why nothing is moving.
+  // corporate_amount is what the diner's company pays of the total; their card owes the rest.
   const { data } = await supabase
     .from('orders')
     .select(
-      `id, order_number, branch_id, channel, status, total, subtotal,
+      `id, order_number, branch_id, channel, status, total, corporate_amount, subtotal,
        delivery_fee, service_fee, customer_name, customer_phone,
        delivery_address, customer_notes, created_at, confirmed_at, completed_at,
        cancellation_reason, awaiting_payment, session_id, scheduled_for, held,
@@ -192,7 +217,9 @@ export async function getOrderByNumber(
          category_position, item_position, created_at),
        payments(id, method, status, proof_image_url, gateway_metadata),
        deliveries(id, status, driver_id, distance_km, estimated_duration_min, assigned_at, accepted_at, picked_up_at, delivered_at,
-         driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq)`,
+         driver_lat, driver_lng, driver_location_updated_at, current_eta_min, arriving_at, dropoff_lat, dropoff_lng, batch_seq,
+         courier_provider, courier_fleet, courier_name, courier_vehicle, courier_tracking_url, courier_ref, courier_pickup_eta,
+         pod_photo_url)`,
     )
     .eq('branch_id', branchId)
     .eq('order_number', orderNumber)

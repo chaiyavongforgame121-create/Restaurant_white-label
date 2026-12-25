@@ -145,7 +145,8 @@
     "distanceFeeEta": "{distance} away · delivery {fee} · arrives in about {minutes} min",
     "outOfRangeMax": "Sorry, this address is outside the delivery area (max {max}).",
     "notSold": "Delivery is not offered at this branch. Please choose pickup instead.",
-    "pickSuggestion": "Select your address from the suggestions to confirm delivery and see the exact fee."
+    "pickSuggestion": "Select your address from the suggestions to confirm delivery and see the exact fee.",
+    "courierNoPrice": "We could not get the delivery price yet. Tap Place order and you will see it before you pay."
   },
   "dropoff": {
     "title": "Where should we leave it?",

@@ -7,6 +7,7 @@ import {
   agingTierKey,
   batchGroups,
   boardHealth,
+  courierLine,
   deliveryChangedForBoard,
   dishStationKeys,
   dueTimeLabel,
@@ -487,6 +488,38 @@ describe('delivery realtime rows', () => {
     expect(deliveryChangedForBoard(held, { ...held, batch_seq: 2 })).toBe(true);
     expect(deliveryChangedForBoard(held, { ...held, dispatch_history: [] })).toBe(true);
     expect(deliveryChangedForBoard(undefined, { id: 'd1' })).toBe(true);
+  });
+});
+
+describe('outside courier', () => {
+  const job: Delivery = { id: 'd1', status: 'dispatching', driver_id: null, accepted_at: null, courier_job_id: 'j1' };
+  const eta = (ms: number) => ({ ...job, status: 'assigned', courier_pickup_eta: new Date(T0 + ms).toISOString() });
+
+  it('says nothing for a delivery no courier has', () => {
+    expect(courierLine(undefined, T0)).toBeNull();
+    expect(courierLine({ ...job, courier_job_id: null, status: 'assigned', driver_id: 'r1' }, T0)).toBeNull();
+  });
+
+  it('counts down to the pickup, then says the courier is here', () => {
+    expect(courierLine(job, T0)).toEqual({ kind: 'searching' });
+    expect(courierLine(eta(8 * 60_000), T0)).toEqual({ kind: 'arriving', minutes: 8 });
+    expect(courierLine(eta(1), T0)).toEqual({ kind: 'arriving', minutes: 1 });
+    expect(courierLine(eta(0), T0)).toEqual({ kind: 'here' });
+    expect(courierLine({ ...job, status: 'assigned' }, T0)).toEqual({ kind: 'booked' });
+  });
+
+  it('follows the job to its end', () => {
+    expect(courierLine({ ...eta(0), status: 'picked_up' }, T0)).toEqual({ kind: 'left' });
+    expect(courierLine({ ...eta(0), status: 'failed' }, T0)).toEqual({ kind: 'failed' });
+  });
+
+  it('repaints for the courier columns, not for the courier’s GPS', () => {
+    const held = { ...eta(8 * 60_000), courier_provider: 'nash', courier_name: 'Kim' };
+    expect(deliveryChangedForBoard(held, { ...held, driver_lat: 13.7 } as Partial<Delivery>)).toBe(false);
+    expect(deliveryChangedForBoard(held, { ...held, courier_pickup_eta: eta(9 * 60_000).courier_pickup_eta })).toBe(true);
+    expect(deliveryChangedForBoard(held, { ...held, courier_name: 'Lee' })).toBe(true);
+    expect(deliveryChangedForBoard(held, { ...held, courier_provider: 'uber_direct' })).toBe(true);
+    expect(deliveryChangedForBoard({ ...job, courier_job_id: null }, job)).toBe(true);
   });
 });
 

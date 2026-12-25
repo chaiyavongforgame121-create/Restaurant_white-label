@@ -1,0 +1,121 @@
+{
+  "card": {
+    "title": "Tài xế bên ngoài",
+    "hint": "Đặt tài xế Uber Direct hoặc Nash cho đơn giao hàng. Tài khoản của quán trả tiền.",
+    "locked": "Nhà hàng này chưa bật tài xế bên ngoài."
+  },
+  "mode": {
+    "off": "Tắt",
+    "own_first": "Ưu tiên tài xế của quán",
+    "own_firstHint": "Nếu không tài xế nào nhận trong {minutes} phút, hệ thống đặt tài xế bên ngoài.",
+    "courier_only": "Chỉ tài xế bên ngoài",
+    "courier_onlyHint": "Khách trả đúng giá của tài xế khi thanh toán. Chỉ nhận thẻ.",
+    "manual": "Nhân viên tự đặt",
+    "manualHint": "Nút Đặt tài xế xuất hiện ở Đơn đang giao."
+  },
+  "fallback": {
+    "label": "Chờ tài xế của quán (phút)"
+  },
+  "fee": {
+    "adjustLabel": "Cộng hoặc trừ vào giá tài xế ({symbol})",
+    "adjustHint": "Dùng dấu trừ để quán trả bớt phí cho khách.",
+    "capLabel": "Khách trả tối đa ({symbol}, để trống = không giới hạn)",
+    "example": "Giá tài xế {price} → khách trả {customer}, quán trả {store}.",
+    "exampleKeep": "Giá tài xế {price} → khách trả {customer}, quán giữ {store}."
+  },
+  "provider": {
+    "label": "Đơn vị nào",
+    "cheapest": "Rẻ nhất mà kịp giờ",
+    "uber_direct": "Uber Direct",
+    "nash": "Nash",
+    "doordash_drive": "DoorDash Drive (thử nghiệm)",
+    "stub": "Tài xế thử nghiệm"
+  },
+  "pickup": {
+    "phone": "Số điện thoại lấy hàng cho tài xế",
+    "phoneHint": "Kèm mã quốc gia, ví dụ +1 555 123 4567. Bắt buộc.",
+    "notes": "Ghi chú lấy hàng cho tài xế"
+  },
+  "connections": {
+    "title": "Tài khoản giao hàng",
+    "hint": "Dùng chung cho mọi chi nhánh của {restaurant}. Chỉ chủ quán mới kết nối được.",
+    "connect": "Kết nối",
+    "connected": "Đã kết nối · kiểm tra {when}",
+    "failing": "Không hoạt động: {error}",
+    "retest": "Kiểm tra lại",
+    "disconnect": "Ngắt kết nối",
+    "disconnectConfirm": "Ngắt kết nối {provider}?",
+    "notConnected": "Chưa kết nối",
+    "change": "Đổi thông tin",
+    "disconnectBody": "Không thể đặt tài xế bằng tài khoản này cho đến khi bạn kết nối lại với đầy đủ thông tin.",
+    "webhookHint": "Không bắt buộc: cập nhật sẽ đến ngay thay vì chậm khoảng một phút. Sau khi dán, thêm khóa ký ở mục Đổi thông tin.",
+    "loadFailed": "Không tải được tài khoản giao hàng. Hãy tải lại trang."
+  },
+  "connect": {
+    "title": "Kết nối {provider}",
+    "customerId": "Mã khách hàng",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret",
+    "apiKey": "Khóa API",
+    "orgId": "Mã tổ chức (không bắt buộc)",
+    "webhookSecret": "Khóa ký webhook (không bắt buộc)",
+    "webhookUrl": "Dán địa chỉ webhook này vào trang quản lý {provider}:",
+    "copy": "Sao chép",
+    "terms": "Tôi cho phép FavorNoms đặt giao hàng bằng tài khoản {provider} của tôi, và tài khoản của tôi trả phí. (Điều khoản tạm)",
+    "testAndSave": "Kiểm tra và lưu",
+    "testing": "Đang kiểm tra…",
+    "enterAll": "Nhập lại toàn bộ thông tin, kể cả phần không đổi.",
+    "secretNote": "Chúng tôi kiểm tra thông tin này ngay, lưu dưới dạng mã hóa và không hiển thị lại.",
+    "webhookLater": "Sau khi kết nối, tài khoản sẽ hiện địa chỉ webhook cho trang quản lý {provider}. Lúc đó bạn có thể thêm khóa ký.",
+    "copied": "Đã sao chép",
+    "copyFailed": "Không sao chép được. Hãy chọn địa chỉ rồi sao chép."
+  },
+  "errors": {
+    "credentials_rejected": "{provider} không chấp nhận thông tin này. Kiểm tra rồi thử lại.",
+    "provider_unreachable": "Không kết nối được {provider}. Thử lại sau một phút.",
+    "owner_only": "Chỉ chủ quán mới đổi được tài khoản giao hàng.",
+    "phone_required": "Hãy thêm số điện thoại lấy hàng trước.",
+    "no_connection": "Hãy kết nối tài khoản giao hàng trước.",
+    "courier_unavailable": "Hiện không có tài xế nhận chuyến này.",
+    "rider_assigned": "Đã có tài xế nhận chuyến này.",
+    "courier_active": "Chuyến này đã đặt tài xế.",
+    "courier_jobs_active": "Vẫn còn chuyến đang giao bằng tài khoản này. Thử lại khi xong.",
+    "demo_off": "Tài khoản thử nghiệm này đang tắt hoặc chưa được thiết lập trên máy chủ.",
+    "delivery_closed": "Chuyến này đã thay đổi. Hãy xem lại trạng thái rồi thử lại.",
+    "courier_picked_up": "Tài xế đã lấy món nên không hủy được.",
+    "worker_not_configured": "Nền tảng này chưa bật tính năng đặt tài xế."
+  },
+  "board": {
+    "searching": "Đang tìm tài xế {provider}",
+    "courier": "{name} · {vehicle}",
+    "pickupEta": "Lấy hàng {time}",
+    "book": "Đặt tài xế",
+    "cancel": "Hủy tài xế",
+    "cancelConfirm": "Hủy tài xế? {provider} có thể tính phí hủy vì tài xế đang đến.",
+    "rebook": "Đặt lại",
+    "useOwn": "Dùng tài xế của quán",
+    "track": "Mở theo dõi",
+    "ref": "Mã {ref}",
+    "failed": "Tài xế không hoàn tất được chuyến này.",
+    "failedAfterPickup": "Món đã được lấy. Làm lại và giao lại, hoặc hoàn tiền cho khách.",
+    "notCardPaid": "Đơn này không trả bằng thẻ. Tài xế sẽ không thu tiền.",
+    "cancelRequested": "Đang chờ {provider} xác nhận hủy"
+  },
+  "kitchen": {
+    "arriving": "Tài xế {provider} đến sau {minutes} phút",
+    "searching": "Đang tìm tài xế",
+    "here": "Tài xế đã đến"
+  },
+  "report": {
+    "title": "Tài xế bên ngoài",
+    "deliveries": "Chuyến giao",
+    "customerPaid": "Khách đã trả",
+    "courierCost": "Chi phí tài xế",
+    "storeNet": "Quán trả (−) hoặc giữ (+)",
+    "tips": "Tiền boa chuyển cho tài xế",
+    "cancelFees": "Phí hủy",
+    "failed": "Thất bại hoặc trả lại",
+    "byProvider": "Theo đơn vị",
+    "avgMinutes": "Số phút trung bình"
+  }
+}

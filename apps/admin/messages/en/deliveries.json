@@ -153,6 +153,7 @@
     "notFailed": "Only a failed delivery can be re-dispatched.",
     "notSelfDelivery": "This branch uses platform riders; the rider moves the delivery from their app.",
     "badTransition": "That step is not available for this delivery any more.",
+    "courierActive": "An outside courier has this delivery; it moves on the courier’s own updates.",
     "orderNotFound": "That order no longer exists.",
     "notAuthorized": "Your account cannot cancel this order.",
     "cannotCancelStatus": "This order can no longer be cancelled.",

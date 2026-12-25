@@ -127,6 +127,8 @@ export interface ReviewDraft {
   currency: string | null;
   notes: string[];
   categories: DraftCategory[];
+  /** The keys name rows of an outside menu (a POS): the plan keeps them, so what it adds can be linked. */
+  keepKeys?: boolean;
 }
 
 /** import_menu_batch caps (§3.8). */
@@ -186,6 +188,16 @@ const FUZZY_MIN = 8;
 // Draft
 // ---------------------------------------------------------------------------------------------
 
+/** The existing category with a name, compared as dish names are; of two with the same one, the first. */
+export function categoryFinder(existing: ExistingCategory[]): (name: string) => string | null {
+  const byName = new Map<string, string>();
+  for (const c of existing) {
+    const n = normalizeName(c.name);
+    if (n && !byName.has(n)) byName.set(n, c.id);
+  }
+  return (name) => byName.get(normalizeName(name)) ?? null;
+}
+
 /**
  * Units in idx order into one draft. Categories merge by normalized name (first seen order) and
  * match an existing category the same way. A dish read twice in one category (overlapping photos)
@@ -196,11 +208,7 @@ export function mergeUnits(
   existingCategories: ExistingCategory[],
   existingItems: ExistingDish[],
 ): ReviewDraft {
-  const existingByName = new Map<string, string>();
-  for (const c of existingCategories) {
-    const n = normalizeName(c.name);
-    if (!existingByName.has(n)) existingByName.set(n, c.id);
-  }
+  const existingId = categoryFinder(existingCategories);
   const cats = new Map<string, DraftCategory>();
   const notes = new Set<string>();
   let currency: string | null = null;
@@ -213,7 +221,7 @@ export function mergeUnits(
       const norm = normalizeName(c.name) || c.name.trim().toLowerCase();
       let cat = cats.get(norm);
       if (!cat) {
-        cat = { key: `c${cats.size + 1}`, name: c.name, existingId: existingByName.get(norm) ?? null, station: null, items: [] };
+        cat = { key: `c${cats.size + 1}`, name: c.name, existingId: existingId(c.name), station: null, items: [] };
         cats.set(norm, cat);
       }
       for (const it of c.items) {
@@ -427,6 +435,8 @@ export interface PlanRule {
 }
 
 export interface PlanItem {
+  /** Only with keepKeys: import_menu_batch answers which row it became. */
+  key?: string;
   category_key: string;
   name: string;
   description: string | null;
@@ -531,8 +541,12 @@ export function groupSignature(group: GroupShape, rulesOut: string[]): string {
 /**
  * The plan import_menu_batch takes: accepted dishes only, categories that keep at least one,
  * every option group a library group shared by the dishes that have the same one.
+ *
+ * With keepKeys "the same" is the same key: two POS lists that read alike today are two groups, or a
+ * price or a sold-out size of one dish would later change the other's.
  */
 export function buildImportPlan(draft: ReviewDraft): ImportPlan {
+  const keep = draft.keepKeys === true;
   const plan: ImportPlan = { categories: [], groups: [], rules: [], items: [] };
   const bySignature = new Map<string, string[]>();
   const optionKeys = new Map<string, string[]>(); // plan group key → its option keys by position
@@ -578,11 +592,11 @@ export function buildImportPlan(draft: ReviewDraft): ImportPlan {
         }
         visiting.delete(gk);
         const shape = planGroupOf(g);
-        const sig = loop ? null : groupSignature(shape, rulesOut);
+        const sig = keep ? gk : loop ? null : groupSignature(shape, rulesOut);
         let key = sig ? bySignature.get(sig)?.find((k) => !usedHere.has(k)) : undefined;
         if (!key) {
-          key = `g${plan.groups.length + 1}`;
-          const options = shape.options.map((o) => ({ key: `o${++optionCount}`, ...o }));
+          key = keep ? gk : `g${plan.groups.length + 1}`;
+          const options = shape.options.map((o, i) => ({ key: keep ? g.options[i]!.key : `o${++optionCount}`, ...o }));
           plan.groups.push({ ...shape, key, options });
           optionKeys.set(key, options.map((o) => o.key));
           if (sig) bySignature.set(sig, [...(bySignature.get(sig) ?? []), key]);
@@ -592,7 +606,7 @@ export function buildImportPlan(draft: ReviewDraft): ImportPlan {
         planKeyOf.set(gk, key);
         return key;
       };
-      const groupKeys = groups.map((g) => resolve(g.key)!);
+      const groupKeys = [...new Set(groups.map((g) => resolve(g.key)!))];
 
       // A shared group's rules were written by the dish that created it, to the same targets.
       for (const gk of created) {
@@ -609,6 +623,7 @@ export function buildImportPlan(draft: ReviewDraft): ImportPlan {
       }
 
       plan.items.push({
+        ...(keep && { key: it.key }),
         category_key: c.key,
         name: it.name.trim(),
         description: it.description?.trim() || null,

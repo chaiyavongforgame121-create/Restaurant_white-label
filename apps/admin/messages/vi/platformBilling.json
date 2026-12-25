@@ -137,7 +137,9 @@
       "title": "Bật/tắt tính năng",
       "description": "Bật hoặc tắt tính năng của nền tảng cho toàn hệ thống.",
       "combos": "Combo",
-      "giftCards": "Thẻ quà tặng"
+      "giftCards": "Thẻ quà tặng",
+      "posOrderPush": "Gửi đơn sang POS (Square)",
+      "doordashDrive": "DoorDash Drive thử nghiệm (sandbox)"
     },
     "save": "Lưu cài đặt nền tảng",
     "saved": "Đã lưu ✓",

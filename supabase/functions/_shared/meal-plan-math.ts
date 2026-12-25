@@ -217,7 +217,7 @@ export function dayActionAllowed(
 ): { ok: true } | { ok: false; reason: 'deadline_passed' | 'not_scheduled' | 'refund_not_allowed' | 'not_choose_plan' } {
   const skip = a === 'skip_credit' || a === 'skip_refund';
   if (d.order_id !== null || !(d.status === 'scheduled' || (skip && d.status === 'paused'))) return { ok: false, reason: 'not_scheduled' };
-  if (a === 'pick' && o.planKind !== 'choose') return { ok: false, reason: 'not_choose_plan' };
+  if (a === 'pick' && who === 'customer' && o.planKind !== 'choose') return { ok: false, reason: 'not_choose_plan' };
   // The tick orders at deadline_at <= now.
   if ((who === 'customer' || a === 'pause') && Date.parse(d.deadline_at) <= o.nowMs) return { ok: false, reason: 'deadline_passed' };
   if (a === 'skip_refund' && !o.refundAllowed) return { ok: false, reason: 'refund_not_allowed' };

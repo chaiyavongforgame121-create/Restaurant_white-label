@@ -236,6 +236,18 @@ describe('toReceiptInput', () => {
     ).toBe('card');
   });
 
+  it('says what a company pays: all of it by invoice, or its part beside the card', () => {
+    const ctx = { branchName: 'Coastal Grill' };
+    const whole = toReceiptInput({ ...order, corporate_amount: '27.60' }, { ...ctx, paymentMethod: 'invoice' });
+    expect(whole.paymentMethod).toBe('Company invoice');
+    expect(whole.footerNote).toBe('Tax 1.60 · Tip 4.00 · Discount -2.00');
+    const part = toReceiptInput({ ...order, corporate_amount: '15.00' }, { ...ctx, paymentMethod: 'card' });
+    expect(part.paymentMethod).toBe('card');
+    expect(part.footerNote).toBe('Tax 1.60 · Tip 4.00 · Discount -2.00 · Company invoice 15.00');
+    // Every other order prints as it did: the column is 0.
+    expect(toReceiptInput({ ...order, corporate_amount: '0.00' }, ctx)).toEqual(toReceiptInput(order, ctx));
+  });
+
   it('prints card refunds, so a reprint of a refunded card order does not read as fully paid', () => {
     const input = toReceiptInput(order, {
       branchName: 'Coastal Grill',

@@ -40,7 +40,8 @@
       "depositUnpaid": "Khoản thanh toán để giữ chỗ cho sự kiện này không đến kịp nên đơn hàng đã bị hủy.",
       "groupReopened": "Người tổ chức đã mở lại đơn nhóm để thay đổi nên đơn này đã bị hủy.",
       "groupPayment": "Không phải khoản thanh toán nào của đơn nhóm này cũng thành công nên đơn đã bị hủy.",
-      "groupCancelled": "Đơn nhóm này đã bị hủy trước khi chuyển đến bếp."
+      "groupCancelled": "Đơn nhóm này đã bị hủy trước khi chuyển đến bếp.",
+      "companyBillFailed": "Không thể ghi đơn này vào tài khoản của công ty nên đơn đã bị hủy."
     }
   },
   "driver": {

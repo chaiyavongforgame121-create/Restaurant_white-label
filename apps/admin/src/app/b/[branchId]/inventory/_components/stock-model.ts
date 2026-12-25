@@ -3,6 +3,7 @@ import {
   intlLocaleFor,
   isUiLocale,
   isValidTimeZone,
+  type UiLocale,
 } from '@favornoms/shared';
 
 /**
@@ -105,9 +106,18 @@ export function inventoryErrorKey(err: { code?: string; message?: string } | nul
   return 'generic';
 }
 
+/** In place of a time, after "Sold out until". */
+export const NO_END: Record<UiLocale, string> = {
+  en: 'further notice',
+  es: 'nuevo aviso',
+  vi: 'khi có thông báo mới',
+  th: 'วันที่เปิดขายอีกครั้ง',
+};
+
 /**
  * "Sold out until …" in the branch's own clock: the time alone when it lifts later today, with
- * the weekday otherwise (the kitchen's default 86 lifts at midnight, which is tomorrow).
+ * the weekday otherwise (the kitchen's default 86 lifts at midnight, which is tomorrow). More than
+ * a year ahead no end was given (a dish sold out in Square gets 2099, NO_END in pos-core.ts).
  */
 export function formatSoldOutUntil(
   iso: string,
@@ -117,6 +127,8 @@ export function formatSoldOutUntil(
 ): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  const lang = isUiLocale(locale) ? locale : DEFAULT_UI_LOCALE;
+  if (date.getTime() - nowMs > 366 * 86_400_000) return NO_END[lang];
   const zone = isValidTimeZone(tz) ? tz : 'UTC';
   const dayKey = new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -125,7 +137,7 @@ export function formatSoldOutUntil(
     day: '2-digit',
   });
   const sameDay = dayKey.format(date) === dayKey.format(new Date(nowMs));
-  const text = new Intl.DateTimeFormat(intlLocaleFor(isUiLocale(locale) ? locale : DEFAULT_UI_LOCALE), {
+  const text = new Intl.DateTimeFormat(intlLocaleFor(lang), {
     timeZone: zone,
     ...(sameDay ? {} : { weekday: 'short' as const }),
     hour: 'numeric',

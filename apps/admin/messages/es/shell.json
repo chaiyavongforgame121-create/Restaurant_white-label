@@ -6,6 +6,7 @@
   "nav": {
     "dashboard": "Panel",
     "orders": "Pedidos",
+    "companies": "Empresas",
     "liveDeliveries": "Entregas en curso",
     "liveDeliveriesHint": "Dónde están ahora tus repartidores y los pedidos en curso",
     "menu": "Menú",
@@ -29,6 +30,7 @@
     "loyaltyRewards": "Recompensas de fidelidad",
     "activityLog": "Registro de actividad",
     "branchSettings": "Configuración de sucursal",
+    "pos": "POS",
     "brandAndBranches": "Marca y sucursales",
     "franchise": "Franquicia",
     "planBilling": "Plan y facturación",

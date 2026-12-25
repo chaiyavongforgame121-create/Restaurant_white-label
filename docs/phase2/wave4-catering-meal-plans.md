@@ -478,7 +478,7 @@ card service fee are never paid with credit.
 
 First match: quote `requested` → `inquiry`; `sent` → `quoted`; `declined`/`expired` → `closed`; `cancelled` → `cancelled`;
 accepted with order `completed` → `completed`; order `cancelled`/`refunded` → `cancelled`; no schedule →
-`confirmed` (pay at event); first installment not `paid`/`waived` → `accepted` (deposit due); every installment
+`billed` when a company pays by invoice (20261224140000_wave5_close), else `confirmed` (pay at event); first installment not `paid`/`waived` → `accepted` (deposit due), or `payment_due` when it is the whole amount; every installment
 `paid`/`waived` → `paid`; balance `link_sent`/`retry`/`processing`/`failed` or `due_at <= now` → `balance_due`; else
 `deposit_paid`.
 
@@ -500,7 +500,7 @@ accepted with order `completed` → `completed`; order `cancelled`/`refunded` �
 
 | From | Event | To | Who / when | Ledger |
 |---|---|---|---|---|
-| `scheduled` | pick dishes (`choose` only, ids in `allowed_item_ids`, ≤ `picks_per_meal`) | `scheduled` | customer before `deadline_at`; staff any time before the order | — |
+| `scheduled` | pick dishes (`choose`: ids in `allowed_item_ids`; `fixed`: staff only, any dish the branch can cook; ≤ `picks_per_meal`) | `scheduled` | customer before `deadline_at`; staff any time before the order | — |
 | `scheduled` | move to an allowed weekday whose deadline is ahead | `scheduled` (new date, `service_at`, `deadline_at`) | customer before the old deadline; staff before the order | — |
 | `scheduled`, `paused` | skip as credit | `credited` | customer before the deadline; staff any time before the order | `skip` −(food+tax) earmarked, `skip` +(food+tax) general (no expiry); plus the date's delivery fee when no other row of that date is left scheduled |
 | `scheduled`, `paused` | skip as card refund | `refunded` | customer before the deadline when `allow_card_refund` and `payment_id` is a Stripe card payment; staff any time before the order | `refund` −amount earmarked; `payments.refund_due += amount` (§6.4) |
@@ -1609,6 +1609,12 @@ The registry steps absorb the spec-local ones:
 - insights' "R4-2" is now R4-2 plus R4-3;
 - corporate's R5-2 is now R5-2 plus R5-3;
 - couriers' "Z" is now R5-1 plus R5-3.
+
+**Adding a storefront namespace** (since FU0 the root layout sends only `ROOT_NAMESPACES`, `apps/web/src/i18n/sections.ts`)
+
+1. Register it (`scripts/i18n/namespaces.json`, `node scripts/i18n/scaffold.mjs`) and fill its four language files; server components can read it at once, always in the visitor's language: `request.ts` ignores the `locale` of `getTranslations({locale})`, so a page in another language (the company invoice) uses `createTranslator` with `messagesFor(locale)`, and gives its client components a `NextIntlClientProvider` in that language.
+2. For client components, list it in the `layout.tsx` of the route folder that reads it: `<RouteMessages namespaces={['corporate']}>`, or only a group (`'corporate.checkout'`, read with `useTranslations('corporate.checkout')`) on a page every diner opens; it goes into `ROOT_NAMESPACES` only when the menu, the cart, the account page or a shared component reads it.
+3. `apps/web/src/i18n/sections.test.tsx` fails with the key and the file when a route lacks a text; the wave 5 layouts already exist (`checkout`, `account/company`, `invoice`, `orders/[orderNumber]`, `group`, `g`, `catering`, `meal-plans`).
 
 **Migration versions**
 

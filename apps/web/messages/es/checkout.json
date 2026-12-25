@@ -145,7 +145,8 @@
     "distanceFeeEta": "A {distance} · envío {fee} · llega en unos {minutes} min",
     "outOfRangeMax": "Lo sentimos, esta dirección está fuera del área de entrega (máx. {max}).",
     "notSold": "Esta sucursal no ofrece entrega a domicilio. Elige recoger en tienda.",
-    "pickSuggestion": "Elige tu dirección de las sugerencias para confirmar la entrega y ver el costo exacto."
+    "pickSuggestion": "Elige tu dirección de las sugerencias para confirmar la entrega y ver el costo exacto.",
+    "courierNoPrice": "Aún no pudimos obtener el precio del envío. Toca Hacer pedido y lo verás antes de pagar."
   },
   "dropoff": {
     "title": "¿Dónde lo dejamos?",

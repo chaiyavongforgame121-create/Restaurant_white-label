@@ -7,6 +7,7 @@ import { DEFAULT_UI_LOCALE, isUiLocale } from '@favornoms/shared';
 import { ServiceWorkerRegistrar } from '@/components/service-worker';
 import { CookieBanner } from '@/components/cookie-banner';
 import { InstallPrompt } from '@/components/install-prompt';
+import { ROOT_NAMESPACES, pickMessages } from '@/i18n/sections';
 import './globals.css';
 
 // Vietnamese needs the extended subsets; Thai has no glyphs in Inter or Playfair at all, so it
@@ -100,7 +101,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
-  const messages = await getMessages();
+  const messages = pickMessages(await getMessages(), ROOT_NAMESPACES);
   const t = await getTranslations('landing');
 
   return (

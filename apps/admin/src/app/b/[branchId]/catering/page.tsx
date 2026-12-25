@@ -28,7 +28,6 @@ interface BoardAnswer {
     due_next: { amount: number; due_at: string; status: InstallmentStatus; last_error: string | null } | null;
     refund_open: boolean;
   }[];
-  counts: Partial<Record<BoardStatus, number>>;
   events_per_day: { date: string; events: number }[];
 }
 
@@ -112,7 +111,6 @@ export default async function CateringPage({ params, searchParams }: Props) {
       branchId={branchId}
       range={range}
       rows={board && rows}
-      counts={board?.counts ?? {}}
       days={days}
       limit={board?.max_events_per_day ?? 0}
     />

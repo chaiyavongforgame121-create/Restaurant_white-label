@@ -12,7 +12,7 @@ import {
 import { getBranchAccess } from '@/lib/capabilities';
 import { AccessDenied } from '@/components/access-denied';
 import { LockedFeature } from '@/components/locked-feature';
-import { parseProduction } from './_components/production-model';
+import { parseProduction, productionOpen } from './_components/production-model';
 import { ProductionView } from './_components/production-view';
 
 interface Props {
@@ -42,7 +42,7 @@ export default async function ProductionPage({ params, searchParams }: Props) {
     const tAccess = await getTranslations('shell.pageAccess');
     return <AccessDenied title={tAccess('title')} reason={t('noAccess', { branch: branch.name })} />;
   }
-  if (!hasFeature(subscription.entitlements, 'group_ordering')) {
+  if (!productionOpen(subscription.entitlements)) {
     return <LockedFeature feature="group_ordering" description={t('locked')} />;
   }
 
@@ -65,7 +65,7 @@ export default async function ProductionPage({ params, searchParams }: Props) {
     }),
   ]);
   if (production.error) console.error('[production] read failed', production.error.message);
-  const data = production.error ? null : parseProduction(production.data);
+  const data = production.error ? null : parseProduction(production.data, hasFeature(subscription.entitlements, 'group_ordering'));
 
   // Every date and time is written here, so the browser's first render matches this HTML.
   const intl = intlLocaleFor(locale);

@@ -127,6 +127,8 @@
     "over_budget": "That's over the budget of {budget} per person.",
     "over_group_budget": "The group budget is used up.",
     "not_on_group_menu": "{item} isn't on this group's menu.",
+    "below_min_qty": "{item} has a minimum order now, so it can't be in a group order. Take it out and send again.",
+    "needs_lead_time": "{item} needs more notice than there is left. Take it out and send again.",
     "item_unavailable": "{item} isn't available right now.",
     "modifier_selection_invalid": "Check the options for {item}.",
     "too_many_lines": "That's too many dishes for one order.",

@@ -2,8 +2,10 @@
 //
 // Stripe Connect, Standard-type accounts, DIRECT CHARGES (docs/PAYMENTS-STRIPE-CONNECT-2026-09-24.md).
 // Every PaymentIntent this function creates lives on the order's branch's connected account (the
-// Stripe-Account header), for exactly the order's server-side total, with no application fee: the
-// charge, its fee, its payout, refunds and disputes are the branch's, and the platform takes nothing.
+// Stripe-Account header), for exactly the order's server-side total, less what a company pays of it
+// (orders.corporate_amount, place-order v12.5: deploy after 20261224100000_corporate), with no
+// application fee: the charge, its fee, its payout, refunds and disputes are the branch's, and the
+// platform takes nothing.
 //
 // It REPLACES the old function of the same name, which created the intent on the platform's own
 // account: with STRIPE_SECRET_KEY set for the subscription billing, that sent diners' money to the
@@ -117,6 +119,7 @@ interface OrderRow {
   customer_id: string | null;
   status: string;
   total: number | string;
+  corporate_amount: number | string | null;
   awaiting_payment: boolean | null;
   created_at: string;
   source: string | null;
@@ -401,7 +404,7 @@ async function loadDinerOrder(
 ): Promise<{ order: OrderRow; payment: PaymentRow | null } | null> {
   const { data: order } = await admin
     .from('orders')
-    .select('id, order_number, branch_id, customer_id, status, total, awaiting_payment, created_at, source, payment_plan')
+    .select('id, order_number, branch_id, customer_id, status, total, corporate_amount, awaiting_payment, created_at, source, payment_plan')
     .eq('id', orderId)
     .maybeSingle();
   const o = order as OrderRow | null;
@@ -540,9 +543,9 @@ async function createIntent(
   const savedCards = edgeHasFeature(ent, 'saved_cards');
   const saveCard = savedCards && saveCardAsked;
 
-  const cents = toCents(order.total)!;
-  // The payment row was written by place-order with the order's total. If the two ever disagree,
-  // charging either one would be a guess.
+  const cents = toCents(order.total)! - (toCents(order.corporate_amount) ?? 0);
+  // The payment row was written by place-order with the order's total, less the company's part. If
+  // the two ever disagree, charging either one would be a guess.
   if (toCents(payment.amount) !== cents) {
     console.error('payment_amount_mismatch', { order_id: order.id, payment_id: payment.id });
     return json(409, { error: 'payment_mismatch' });

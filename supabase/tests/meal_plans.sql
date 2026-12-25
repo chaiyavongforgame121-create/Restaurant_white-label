@@ -6,7 +6,7 @@
 -- Run (PowerShell, repo root, telemetry off), with --yes:
 --   before the apply: one file = "begin;" + 20261223120000_catering when it is not live yet + the migration, each
 --                     without its own "begin;" and "commit;" + this block;
---   after the apply:  this file alone.
+--   after the apply:  this file alone. Check 1 needs 20261224140000_wave5_close too (staff on a fixed plan).
 -- Expected: ERROR "DRYRUN meal_plans ok {"checks": 40, "results": [...]}". "DRYRUN meal_plans FAILED {...}" lists
 -- each failing check with what it expected and got; any other error means the block itself broke.
 --
@@ -129,7 +129,7 @@ begin
                 t(n, a, staff, s, ahead, o, r, k));
   v_r := v_r || jsonb_build_object('check', '1 who may change a day, and when', 'got', v_got,
     'expect', 'ok ok ok ok ok deadline_passed deadline_passed ok ok deadline_passed ok deadline_passed ok not_scheduled not_scheduled not_scheduled '
-              || 'not_scheduled not_scheduled not_choose_plan refund_not_allowed');
+              || 'not_scheduled not_scheduled ok refund_not_allowed');
 
   -- 2. A tick with nothing due -------------------------------------------------------------------------------
   v_n := (select sum(n_tup_ins + n_tup_upd + n_tup_del) from pg_stat_xact_user_tables

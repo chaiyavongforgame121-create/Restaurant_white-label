@@ -29,6 +29,7 @@ import {
   policyLines,
   showsCountdown,
   statusResult,
+  subjectLink,
   validEmail,
   whatKey,
   type PayLinkView,
@@ -44,6 +45,8 @@ interface Props {
   loadFailed: boolean;
   signedIn: boolean;
   timeZone: string | null;
+  /** What the branch has switched on: the event's or plan's page opens only while it is. */
+  features: { catering?: boolean; meal_plans?: boolean };
   /** The server's clock at render, so the first paint is the same on both sides. */
   renderedAt: number;
 }
@@ -66,7 +69,7 @@ async function callPayLink(body: Record<string, unknown>): Promise<{ ok: boolean
 }
 
 /** The public pay page (money core §10.1): one payment for one purpose, paid by card. */
-export function PayView({ token, base, view, loadFailed, signedIn, timeZone, renderedAt }: Props) {
+export function PayView({ token, base, view, loadFailed, signedIn, timeZone, features, renderedAt }: Props) {
   const t = useTranslations('payments.pay');
   const locale = useLocale();
   const router = useRouter();
@@ -225,10 +228,24 @@ export function PayView({ token, base, view, loadFailed, signedIn, timeZone, ren
     }
   };
 
+  const linkClass = 'focus-ring mt-4 inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline';
   const backLink = (
-    <Link href={backHref} className="focus-ring mt-4 inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">
+    <Link href={backHref} className={linkClass}>
       {t('backToMenu')}
     </Link>
+  );
+  const subject = view && subjectLink(view, backHref, features);
+  // Once there is nothing to pay here: the event or plan first, as well as the menu. A closed link has it too, for its
+  // payment may have been made another way.
+  const links = (
+    <div className="flex flex-wrap gap-x-6">
+      {subject && (
+        <Link href={subject.href} className={linkClass}>
+          {t(subject.label)}
+        </Link>
+      )}
+      {backLink}
+    </div>
   );
 
   const shell = (children: React.ReactNode) => (
@@ -246,7 +263,7 @@ export function PayView({ token, base, view, loadFailed, signedIn, timeZone, ren
         <p role={role} className="mt-4 text-base">
           {text}
         </p>
-        {backLink}
+        {links}
       </>,
     );
 
@@ -280,7 +297,7 @@ export function PayView({ token, base, view, loadFailed, signedIn, timeZone, ren
             {t('paidDetail', { amount: amountLabel, storefront: view.storefront.name })}
           </p>
         )}
-        {backLink}
+        {links}
       </div>,
     );
   }

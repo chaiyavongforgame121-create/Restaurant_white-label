@@ -8,12 +8,14 @@ import { INPUT_CLS, Labeled } from '../../catering/_components/quote-lines';
 import { useMealAction } from './meal-client';
 import {
   PLAN_KINDS,
+  closedWeekdays,
   cycleDays,
   formOf,
   planPayload,
   planProblem,
   type PlanDish,
   type PlanForm,
+  type PlanHours,
   type PlanRow,
 } from './meal-plan-model';
 import { Problem } from './meal-plans-view';
@@ -23,6 +25,7 @@ interface Props {
   restaurantId: string;
   plan: PlanRow | null;
   dishes: PlanDish[] | null;
+  hours: PlanHours | null;
   weekdays: string[];
   symbol: string;
   savedCards: boolean;
@@ -45,7 +48,7 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   );
 }
 
-export function MealPlanEditor({ branchId, restaurantId, plan, dishes, weekdays, symbol, savedCards, onClose, onSaved }: Props) {
+export function MealPlanEditor({ branchId, restaurantId, plan, dishes, hours, weekdays, symbol, savedCards, onClose, onSaved }: Props) {
   const t = useTranslations('mealPlans');
   const tCommon = useTranslations('common');
   const confirm = useConfirm();
@@ -59,6 +62,7 @@ export function MealPlanEditor({ branchId, restaurantId, plan, dishes, weekdays,
   };
 
   const pack = form.kind === 'credit_pack';
+  const closed = hours ? closedWeekdays(form, hours) : [];
   const dishById = React.useMemo(() => new Map((dishes ?? []).map((d) => [d.id, d])), [dishes]);
   const label = (d: PlanDish) => (d.state === 'ok' ? d.name : `${d.name} (${t(`editor.dish_${d.state}`)})`);
   // The same elements in every select: a menu of 31 days would otherwise build them all again on each key.
@@ -182,6 +186,12 @@ export function MealPlanEditor({ branchId, restaurantId, plan, dishes, weekdays,
                   {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </Labeled>
+              {/* Said, not refused: the branch's hours may be about to change. */}
+              {closed.length > 0 && (
+                <p role="status" className="rounded-xl bg-warning/10 px-4 py-3 text-sm sm:col-span-2">
+                  {t(`editor.closed_${form.channel}`, { days: closed.map((d) => weekdays[d]).join(', ') })}
+                </p>
+              )}
             </div>
             <fieldset className="grid gap-4 sm:grid-cols-2">
               <legend className="mb-1 text-sm font-medium">{t('editor.cutoff')}</legend>

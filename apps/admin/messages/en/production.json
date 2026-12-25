@@ -31,6 +31,6 @@
   "empty": "Nothing booked for this day.",
   "popupBlocked": "Allow pop-ups to print.",
   "loadFailed": "Couldn’t load this day. Reload the page to try again.",
-  "locked": "Group ordering isn’t on for this restaurant.",
+  "locked": "Group ordering and catering aren’t on for this restaurant.",
   "noAccess": "Your role at {branch} can’t see production. Ask the owner or an admin if you need to."
 }

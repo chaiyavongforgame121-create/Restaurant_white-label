@@ -37,7 +37,10 @@
     "unavailable": "Card payments aren't available right now. Please contact the restaurant.",
     "error": "Something went wrong. Try again.",
     "tryAgain": "Try again",
-    "backToMenu": "Back to the menu"
+    "backToMenu": "Back to the menu",
+    "seeEvent": "See your event",
+    "seePlan": "See your meal plan",
+    "seeInvoice": "See the invoice"
   },
   "cards": {
     "navLabel": "Saved cards",

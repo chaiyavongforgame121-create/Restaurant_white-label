@@ -24,9 +24,11 @@
     "inquiry": "Inquiry",
     "quoted": "Quoted",
     "accepted": "Deposit due",
+    "payment_due": "Payment due",
     "deposit_paid": "Deposit paid",
     "balance_due": "Balance due",
     "paid": "Paid",
+    "billed": "Confirmed (billed to company)",
     "confirmed": "Confirmed (pay at event)",
     "completed": "Completed",
     "cancelled": "Cancelled",
@@ -180,6 +182,10 @@
     "item": "Item"
   },
   "errors": {
+    "not_found": "This event no longer exists. Go back to the list of events.",
+    "nothing_due": "There is no refund left to settle on this event. Reload the page.",
+    "not_signed_in": "You have been signed out. Sign in again, then repeat this.",
+    "delivery_off": "This branch isn’t delivering now. Change the event to pickup, or turn delivery on in branch settings.",
     "not_open": "This event has changed and can’t be edited any more. Reload the page.",
     "no_draft": "Save the draft first, then send it.",
     "event_too_soon": "The event is too soon for this branch’s minimum notice. Choose a later time.",

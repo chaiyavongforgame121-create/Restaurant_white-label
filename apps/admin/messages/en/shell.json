@@ -6,6 +6,7 @@
   "nav": {
     "dashboard": "Dashboard",
     "orders": "Orders",
+    "companies": "Companies",
     "liveDeliveries": "Live deliveries",
     "liveDeliveriesHint": "Where your riders and live orders are right now",
     "menu": "Menu",
@@ -29,6 +30,7 @@
     "loyaltyRewards": "Loyalty rewards",
     "activityLog": "Activity log",
     "branchSettings": "Branch settings",
+    "pos": "POS",
     "brandAndBranches": "Brand & branches",
     "franchise": "Franchise",
     "planBilling": "Plan & billing",
